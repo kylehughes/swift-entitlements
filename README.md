@@ -1,0 +1,388 @@
+# Entitlements
+
+[![Platform Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2FEntitlements%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/kylehughes/Entitlements)
+[![Swift Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2FEntitlements%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/kylehughes/Entitlements)
+
+*Type-safe StoreKit entitlements for Swift and SwiftUI.*
+
+## About
+
+Entitlements provides a small, app-defined layer between StoreKit transactions and feature access. It centralizes product
+loading, current entitlement resolution, transaction observation, cached launch state, and SwiftUI access around the
+types that matter to an app.
+
+The framework encourages:
+
+- Defining StoreKit product identifiers as Swift types
+- Mapping transactions into domain-specific entitlements
+- Expressing gated capabilities as `EntitledFeature` values
+- Driving purchase UI from entitlements instead of raw product identifiers
+
+Entitlements stays close to StoreKit. Product setup, cache persistence, logging, and server-side policy remain
+application concerns.
+
+All constraints of [`Product`][product-docs], [`Transaction`][transaction-docs], and StoreKit configuration apply.
+Familiarity with StoreKit products, purchases, subscriptions, and transaction verification is recommended.
+
+[product-docs]: https://developer.apple.com/documentation/storekit/product
+[transaction-docs]: https://developer.apple.com/documentation/storekit/transaction
+
+### Capabilities
+
+- [x] Strongly-typed StoreKit product identifiers.
+- [x] Domain-specific entitlement models.
+- [x] Observable authority for loaded products and active entitlements.
+- [x] Resolution of `Transaction.currentEntitlements`.
+- [x] Observation of `Transaction.updates`.
+- [x] App-owned entitlement caching and debug logging.
+- [x] Feature gating through `EntitledFeature`.
+- [x] SwiftUI access through `@Entitled`.
+- [x] StoreKit `ProductView` and `PurchaseAction` conveniences.
+- [x] Debug-only locked and unlocked authorities.
+- [x] Swift 6 language mode support.
+
+## Supported Platforms
+
+- iOS 26.0+
+- macOS 26.0+
+
+## Requirements
+
+- Swift 6.2+
+- Xcode 26.0+
+
+## Documentation
+
+Documentation is currently provided by this README and the public API documentation in source.
+
+## Installation
+
+### Swift Package Manager
+
+Until a version tag exists, depend on `main`.
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/kylehughes/Entitlements.git", branch: "main"),
+]
+```
+
+Add the products needed by the target.
+
+```swift
+dependencies: [
+    .product(name: "Entitlements", package: "Entitlements"),
+    .product(name: "EntitlementsUI", package: "Entitlements"),
+]
+```
+
+## Quick Start
+
+Define product identifiers that can grant an entitlement.
+
+```swift
+import Entitlements
+import StoreKit
+
+enum AppProductIdentifier: String, CaseIterable, StoreProductIdentifier {
+    case proMonthly = "com.example.app.pro.monthly"
+    case proAnnual = "com.example.app.pro.annual"
+
+    static var allIDs: Set<String> {
+        Set(allCases.map(\.id))
+    }
+
+    var id: String {
+        rawValue
+    }
+
+    init?(transaction: Transaction) {
+        self.init(rawValue: transaction.productID)
+    }
+}
+```
+
+Map StoreKit transactions into app entitlements.
+
+```swift
+import Entitlements
+import StoreKit
+
+enum AppEntitlement: StoreEntitlement {
+    case pro
+
+    var id: Self {
+        self
+    }
+
+    init?(transaction: Transaction) {
+        switch AppProductIdentifier(transaction: transaction) {
+        case .some(.proMonthly), .some(.proAnnual):
+            self = .pro
+        case .none:
+            return nil
+        }
+    }
+
+    var idealProductIdentifier: AppProductIdentifier {
+        .proAnnual
+    }
+
+    var title: String {
+        "Pro"
+    }
+}
+```
+
+Describe feature access in terms of entitlements.
+
+```swift
+import Entitlements
+
+enum AppFeature: EntitledFeature {
+    typealias Entitlement = AppEntitlement
+    typealias AlternativeCondition = Never
+
+    case export
+
+    var entitlements: Set<AppEntitlement> {
+        [.pro]
+    }
+
+    var idealEntitlement: AppEntitlement {
+        .pro
+    }
+}
+```
+
+Create an authority and put it in the SwiftUI environment.
+
+```swift
+import Entitlements
+import SwiftUI
+
+@MainActor
+func makeEntitlementAuthority() -> EntitlementAuthority<AppEntitlement> {
+    EntitlementAuthority(
+        configuration: .init(
+            loadCachedEntitlements: { .completed(.success([])) },
+            storeCachedEntitlements: { _ in }
+        )
+    )
+}
+
+struct RootView: View {
+    @State private var entitlementAuthority = makeEntitlementAuthority()
+
+    var body: some View {
+        ContentView()
+            .environment(entitlementAuthority)
+            .task {
+                await entitlementAuthority.start()
+            }
+    }
+}
+```
+
+Use the entitlement from a view.
+
+```swift
+import EntitlementsUI
+import SwiftUI
+
+struct ContentView: View {
+    @Entitled(feature: AppFeature.export)
+    private var export
+
+    var body: some View {
+        if export.isEntitled() {
+            ExportView()
+        } else {
+            UpgradeView()
+        }
+    }
+}
+```
+
+## Usage
+
+### Product Identifiers
+
+A `StoreProductIdentifier` maps StoreKit's string product identifiers into an app-defined type. The type provides every
+identifier that should be loaded from StoreKit and decodes identifiers from transactions.
+
+e.g.
+
+```swift
+Product.products(for: AppProductIdentifier.allIDs)
+```
+
+`EntitlementAuthority` performs this product load when `start()` is called.
+
+### Entitlements
+
+A `StoreEntitlement` represents access granted by one or more StoreKit products. The entitlement type owns the mapping
+from transaction product identifiers to app access.
+
+e.g.
+
+```swift
+entitlementAuthority.has(.pro)
+```
+
+`idealProductIdentifier` is used when presenting or purchasing the entitlement.
+
+### Features
+
+An `EntitledFeature` describes app functionality that requires one or more entitlements. Use features when UI code should
+ask about the capability, not the product that unlocks it.
+
+e.g.
+
+```swift
+entitlementAuthority.isEntitled(to: AppFeature.export)
+```
+
+Features can also accept an app-defined alternative condition. This is useful for access granted outside of StoreKit,
+such as team plans, staff accounts, migrations, or temporary promotions.
+
+### Entitlement Authority
+
+`EntitlementAuthority` is a `@MainActor`, `@Observable` object that loads products, resolves current transactions, and
+observes transaction updates. Its configuration supplies application-specific persistence and logging.
+
+```swift
+let authority = EntitlementAuthority<AppEntitlement>(
+    configuration: .init(
+        loadCachedEntitlements: loadCachedEntitlements,
+        storeCachedEntitlements: storeCachedEntitlements,
+        shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
+        logDebug: logDebug
+    )
+)
+```
+
+`loadCachedEntitlements` should return synchronously so launch UI can reflect the last known entitlement state before
+StoreKit finishes loading.
+
+### SwiftUI
+
+`@Entitled` resolves an entitlement or feature from the SwiftUI environment.
+
+```swift
+@Entitled(entitlement: .pro)
+private var pro
+```
+
+```swift
+@Entitled(feature: AppFeature.export)
+private var export
+```
+
+Use the resolver to gate UI.
+
+```swift
+export.isEntitled()
+```
+
+`EntitlementsUI` also includes convenience APIs for purchase animations, purchase error alerts, `ProductView`, and typed
+subscription group identifiers.
+
+### Purchases
+
+`PurchaseAction` extensions allow purchase calls to be made with entitlements, features, product identifiers, or
+`@Entitled` resolvers. Successful purchase results are processed by the authority so local entitlement state updates.
+
+```swift
+import EntitlementsUI
+import StoreKit
+import SwiftUI
+
+struct UpgradeView: View {
+    @Environment(\.purchase)
+    private var purchase
+
+    @Entitled(feature: AppFeature.export)
+    private var export
+
+    @State private var purchaseResult: EntitlementPurchaseResult?
+
+    var body: some View {
+        Button("Upgrade") {
+            Task {
+                purchaseResult = await purchase(export)
+            }
+        }
+        .purchaseErrorAlert(for: $purchaseResult)
+    }
+}
+```
+
+Present StoreKit product UI from an entitlement resolver.
+
+```swift
+@Entitled(entitlement: .pro)
+private var pro
+
+var body: some View {
+    ProductView(for: pro)
+}
+```
+
+## Important Behavior Differences
+
+Entitlements is type-safe infrastructure on top of StoreKit. Behavior is changed only where the package needs a stable,
+app-shaped interface.
+
+### Cache Persistence Is App-Owned
+
+The authority stores every entitlement state change through `storeCachedEntitlements`, but it does not choose a storage
+mechanism. Apps decide whether cached state belongs in `UserDefaults`, a file, the keychain, or nowhere.
+
+The cache is launch-time state, not an independent source of truth. StoreKit resolution should still run unless an app
+has a deliberate reason to skip it.
+
+### Unknown Transactions Are Not Entitlements
+
+Transactions only grant access if the app's `StoreEntitlement` can decode them. This keeps unexpected or retired product
+identifiers from silently unlocking features.
+
+### Development Transactions Can Leave Cached State
+
+StoreKit does not surface transactions deleted during development through Xcode. A cached entitlement tied to a deleted
+development transaction can remain until the app's cache is reset.
+
+### Feature Purchases Use Ideal Entitlements
+
+Purchasing a feature uses `idealEntitlement`, then that entitlement's `idealProductIdentifier`. If a feature can be
+unlocked by multiple products, choose the product that should be displayed and purchased by default.
+
+## Contributions
+
+Entitlements is not accepting source contributions at this time. Bug reports will be considered.
+
+## Author
+
+[Kyle Hughes](https://kylehugh.es)
+
+[![Bluesky][bluesky_image]][bluesky_url]
+[![LinkedIn][linkedin_image]][linkedin_url]
+[![Mastodon][mastodon_image]][mastodon_url]
+
+[bluesky_image]: https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff
+[bluesky_url]: https://bsky.app/profile/kylehugh.es
+[linkedin_image]: https://img.shields.io/badge/LinkedIn-0A66C2?logo=linkedin&logoColor=fff
+[linkedin_url]: https://www.linkedin.com/in/kyle-hughes
+[mastodon_image]: https://img.shields.io/mastodon/follow/109356914477272810?domain=https%3A%2F%2Fmister.computer&style=social
+[mastodon_url]: https://mister.computer/@kyle
+
+## Resources
+
+- Apple: [Product](https://developer.apple.com/documentation/storekit/product)
+- Apple: [Transaction](https://developer.apple.com/documentation/storekit/transaction)
+- Apple: [ProductView](https://developer.apple.com/documentation/storekit/productview)
+- Apple: [Offering, completing, and restoring in-app purchases](https://developer.apple.com/documentation/storekit/offering-completing-and-restoring-in-app-purchases)
+
+## License
+
+No license file is present. All rights reserved.
