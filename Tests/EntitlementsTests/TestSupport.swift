@@ -62,7 +62,6 @@ enum TestFeature: EntitledFeature {
 }
 
 enum StoreOnlyFeature: EntitledFeature {
-    typealias AlternativeCondition = Never
     typealias Entitlement = TestEntitlement
 
     case archive

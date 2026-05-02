@@ -14,7 +14,7 @@ public protocol EntitledFeature<Entitlement>: Sendable {
     /// The condition to evaluate for feature entitlement if the associated store entitlements are not present.
     ///
     /// Use `Never` when a feature has no alternative access path.
-    associatedtype AlternativeCondition
+    associatedtype AlternativeCondition = Never
 
     /// The StoreKit-backed requirement that unlocks this feature.
     var entitlementRequirement: EntitlementRequirement<Entitlement> { get }

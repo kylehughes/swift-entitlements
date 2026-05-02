@@ -87,7 +87,7 @@ extension Entitled.Resolver where Value: EntitledFeature<Entitlement> {
     @MainActor
     @inlinable
     public func isEntitled(including alternativeCondition: Value.AlternativeCondition) -> Bool {
-        entitlementAuthority.isEntitled(to: value) || value.isAlternativelyEntitled(basedOn: alternativeCondition)
+        entitlementAuthority.isEntitled(to: value, including: alternativeCondition)
     }
 
     /// Returns whether the feature is unavailable through both StoreKit entitlements and the alternative condition.

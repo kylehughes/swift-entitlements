@@ -16,6 +16,10 @@ struct EntitlementAuthorityTests {
 
         #expect(!authority.has(.pro))
         #expect(!authority.has(anyOf: [.pro, .lifetime]))
+        #expect(!authority.isEntitled(to: TestFeature.sync, including: false))
+        #expect(authority.isEntitled(to: TestFeature.sync, including: true))
+        #expect(authority.isNotEntitled(to: TestFeature.sync, including: false))
+        #expect(!authority.isNotEntitled(to: TestFeature.sync, including: true))
         #expect(authority.isNotEntitled(to: StoreOnlyFeature.archive))
     }
 
@@ -71,6 +75,50 @@ struct EntitlementAuthorityTests {
 
         #expect(authority.has(.pro))
         #expect(recorder.values.isEmpty)
+    }
+
+    @Test("Cancelled state observations stop rerunning")
+    func cancelledStateObservationsStopRerunning() async {
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration()
+        )
+        var productLookups = 0
+        let observation = authority.observeState {
+            _ = $0.product(for: EmptyProductIdentifier.unused)
+            productLookups += 1
+        }
+
+        observation.cancel()
+
+        await authority.refreshProducts()
+        await Task.yield()
+
+        #expect(observation.isCancelled)
+        #expect(productLookups == 1)
+    }
+
+    @Test("State observations run immediately and rerun when read product state changes")
+    func stateObservationsRunImmediatelyAndRerunWhenReadProductStateChanges() async {
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration()
+        )
+        var productLookups = 0
+        let observation = authority.observeState {
+            _ = $0.product(for: EmptyProductIdentifier.unused)
+            productLookups += 1
+        }
+
+        #expect(!observation.isCancelled)
+        #expect(productLookups == 1)
+
+        await authority.refreshProducts()
+        for _ in 0..<10 where productLookups == 1 {
+            await Task.yield()
+        }
+
+        #expect(productLookups == 2)
+
+        observation.cancel()
     }
 
     @Test("Product lookup returns nil before products load")

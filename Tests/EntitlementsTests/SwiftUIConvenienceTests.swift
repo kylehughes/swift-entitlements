@@ -32,6 +32,75 @@ struct SwiftUIConvenienceTests {
         _ = ProductView(for: TestEntitlement.pro)
     }
 
+    @Test("Product views can use custom icons from entitlement and feature resolvers")
+    func productViewsCanUseCustomIconsFromResolvers() {
+        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
+            with: [.pro],
+            configuration: makeConfiguration()
+        )
+        let entitlement = Entitled<TestEntitlement, TestEntitlement>.Resolver(
+            entitlementAuthority: authority,
+            value: .pro
+        )
+        let feature = Entitled<TestFeature, TestEntitlement>.Resolver(
+            entitlementAuthority: authority,
+            value: .sync
+        )
+
+        _ = ProductView(for: entitlement) {
+            Text("Icon")
+        }
+        _ = ProductView(for: entitlement, prefersPromotionalIcon: true) {
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: entitlement) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: feature) {
+            Text("Icon")
+        }
+        _ = ProductView(for: feature, prefersPromotionalIcon: true) {
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: feature) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: TestFeature.sync) {
+            Text("Icon")
+        }
+        _ = ProductView(for: TestFeature.sync, prefersPromotionalIcon: true) {
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: TestFeature.sync) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: TestEntitlement.pro) {
+            Text("Icon")
+        }
+        _ = ProductView(for: TestEntitlement.pro, prefersPromotionalIcon: true) {
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: TestEntitlement.pro) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+    }
+
     @Test("Purchase animations can be keyed to entitlement and feature resolvers")
     func purchaseAnimationsCanBeKeyedToResolvers() {
         let authority = EntitlementAuthority<TestEntitlement>.unlocked(
@@ -69,6 +138,14 @@ struct SwiftUIConvenienceTests {
         }
 
         _ = EmptyView().purchaseErrorAlert(for: result)
+    }
+
+    @Test("Views can install and manage entitlement authorities")
+    func viewsCanInstallAndManageEntitlementAuthorities() {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+
+        _ = EmptyView().entitlementAuthority(authority)
+        _ = EmptyView().entitlementAuthority(authority, startsAutomatically: false)
     }
 
     @Test("Purchasing a feature resolver without a loaded product reports its preferred entitlement")

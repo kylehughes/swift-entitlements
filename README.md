@@ -36,6 +36,7 @@ package surfaces.
 - [x] Domain-specific entitlement models.
 - [x] Feature requirements that keep preferred purchase options inside the unlocking entitlement set.
 - [x] Observable authority for loaded products and active entitlements.
+- [x] Observation token for UIKit, AppKit, and `@Observable` view models.
 - [x] Explicit authority lifecycle control with `start()`, `stop()`, and `isStarted`.
 - [x] Product and entitlement refresh APIs.
 - [x] Restore-purchases support through `AppStore.sync()`.
@@ -149,7 +150,6 @@ import Entitlements
 
 enum AppFeature: EntitledFeature {
     typealias Entitlement = AppEntitlement
-    typealias AlternativeCondition = Never
 
     case export
 
@@ -180,13 +180,7 @@ struct RootView: View {
 
     var body: some View {
         ContentView()
-            .environment(entitlementAuthority)
-            .task {
-                await entitlementAuthority.start()
-            }
-            .onDisappear {
-                entitlementAuthority.stop()
-            }
+            .entitlementAuthority(entitlementAuthority)
     }
 }
 ```
@@ -258,6 +252,12 @@ entitlementAuthority.isEntitled(to: AppFeature.export)
 Features can also accept an app-defined alternative condition. This is useful for access granted outside of StoreKit,
 such as team plans, staff accounts, migrations, or temporary promotions.
 
+```swift
+entitlementAuthority.isEntitled(to: AppFeature.export, including: account.isStaff)
+```
+
+Features with no alternative access path do not need to declare `AlternativeCondition`; it defaults to `Never`.
+
 ### Entitlement Authority
 
 `EntitlementAuthority` is a `@MainActor`, `@Observable` object that loads products, resolves current transactions, and
@@ -291,6 +291,37 @@ Use `restorePurchases()` from explicit restore UI.
 try await authority.restorePurchases()
 ```
 
+UIKit and AppKit code can observe the same authority without importing `EntitlementsUI`. Retain the observation token
+for as long as updates should run. The update runs immediately, then reruns when the authority state read by the update
+changes.
+
+```swift
+import Entitlements
+import Observation
+
+@MainActor
+@Observable
+final class ExportViewModel {
+    private let entitlementAuthority: EntitlementAuthority<AppEntitlement>
+
+    @ObservationIgnored
+    private var entitlementObservation: EntitlementAuthorityObservation<AppEntitlement>?
+
+    var isExportEnabled = false
+
+    init(entitlementAuthority: EntitlementAuthority<AppEntitlement>) {
+        self.entitlementAuthority = entitlementAuthority
+        entitlementObservation = entitlementAuthority.observeState { [weak self] authority in
+            self?.isExportEnabled = authority.isEntitled(to: AppFeature.export)
+        }
+    }
+
+    func start() async {
+        await entitlementAuthority.start()
+    }
+}
+```
+
 ### SwiftUI
 
 `@Entitled` resolves an entitlement or feature from the SwiftUI environment.
@@ -316,6 +347,12 @@ subscription group identifiers.
 
 ```swift
 ProductView(for: AppFeature.export)
+```
+
+```swift
+ProductView(for: AppFeature.export) {
+    Image(systemName: "shippingbox")
+}
 ```
 
 ### Purchases

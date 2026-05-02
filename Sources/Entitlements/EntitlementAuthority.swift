@@ -124,12 +124,49 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         has(anyOf: feature.entitlementRequirement.entitlements)
     }
 
+    /// Returns whether the feature is available through StoreKit entitlements or the alternative condition.
+    ///
+    /// - Parameter feature: The feature to evaluate.
+    /// - Parameter alternativeCondition: The app-defined condition to evaluate when StoreKit entitlements are absent.
+    @inlinable
+    public func isEntitled<Feature>(
+        to feature: Feature,
+        including alternativeCondition: Feature.AlternativeCondition
+    ) -> Bool where Feature: EntitledFeature<Entitlement> {
+        isEntitled(to: feature) || feature.isAlternativelyEntitled(basedOn: alternativeCondition)
+    }
+
     /// Returns whether the feature is unavailable through its StoreKit entitlements.
     ///
     /// - Parameter feature: The feature to evaluate.
     @inlinable
     public func isNotEntitled(to feature: some EntitledFeature<Entitlement>) -> Bool {
         !isEntitled(to: feature)
+    }
+
+    /// Returns whether the feature is unavailable through both StoreKit entitlements and the alternative condition.
+    ///
+    /// - Parameter feature: The feature to evaluate.
+    /// - Parameter alternativeCondition: The app-defined condition to evaluate when StoreKit entitlements are absent.
+    @inlinable
+    public func isNotEntitled<Feature>(
+        to feature: Feature,
+        including alternativeCondition: Feature.AlternativeCondition
+    ) -> Bool where Feature: EntitledFeature<Entitlement> {
+        !isEntitled(to: feature, including: alternativeCondition)
+    }
+
+    /// Runs the update immediately and again when the authority state read by the update changes.
+    ///
+    /// Retain the returned observation for as long as updates should be delivered. Call `cancel()` when the observer
+    /// should stop receiving changes.
+    ///
+    /// - Parameter update: The update to run from observable authority state.
+    /// - Returns: A cancellable observation token.
+    public func observeState(
+        _ update: @escaping EntitlementAuthorityObservation<Entitlement>.Update
+    ) -> EntitlementAuthorityObservation<Entitlement> {
+        EntitlementAuthorityObservation(entitlementAuthority: self, update: update)
     }
 
     /// Applies a StoreKit purchase result to the current entitlement state when the purchase completes successfully.
@@ -169,7 +206,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter productIdentifier: The product identifier to match.
     public func product(for productIdentifier: Entitlement.ProductIdentifier) -> Product? {
-        switch products {
+        _$observationRegistrar.access(self, keyPath: \.products)
+        return switch products {
         case let .completed(result):
             switch result {
             case .failure: nil
