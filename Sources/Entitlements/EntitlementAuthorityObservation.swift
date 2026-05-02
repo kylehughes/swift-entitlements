@@ -14,9 +14,7 @@ public final class EntitlementAuthorityObservation<Entitlement> where Entitlemen
 
     private let entitlementAuthority: EntitlementAuthority<Entitlement>
     private let update: Update
-
-    /// Whether the observation has been cancelled.
-    public private(set) var isCancelled = false
+    private var isCancelled = false
 
     init(entitlementAuthority: EntitlementAuthority<Entitlement>, update: @escaping Update) {
         self.entitlementAuthority = entitlementAuthority

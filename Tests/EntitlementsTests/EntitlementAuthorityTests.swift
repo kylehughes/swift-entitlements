@@ -93,7 +93,6 @@ struct EntitlementAuthorityTests {
         await authority.refreshProducts()
         await Task.yield()
 
-        #expect(observation.isCancelled)
         #expect(productLookups == 1)
     }
 
@@ -108,7 +107,6 @@ struct EntitlementAuthorityTests {
             productLookups += 1
         }
 
-        #expect(!observation.isCancelled)
         #expect(productLookups == 1)
 
         await authority.refreshProducts()

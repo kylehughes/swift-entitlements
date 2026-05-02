@@ -311,7 +311,7 @@ final class ExportViewController: UIViewController {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        nil
+        fatalError("init(coder:) is unavailable.")
     }
 
     override func updateProperties() {
