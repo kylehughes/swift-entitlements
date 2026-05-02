@@ -36,7 +36,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
     ///
-    /// - Parameter configuration: The configuration used for persistence, logging, and StoreKit behavior.
+    /// - Parameter configuration: The configuration to use for persistence, logging, and StoreKit behavior.
     public init(configuration: Configuration) {
         self.configuration = configuration
         products = .inProgress
@@ -138,7 +138,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Returns the loaded StoreKit product for the entitlement's preferred product identifier.
     ///
-    /// - Parameter entitlement: The entitlement whose product should be returned.
+    /// - Parameter entitlement: The entitlement to get a loaded StoreKit product for.
     @inlinable
     public func product(for entitlement: Entitlement) -> Product? {
         product(for: entitlement.idealProductIdentifier)
@@ -146,7 +146,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Returns the loaded StoreKit product for the feature's preferred entitlement.
     ///
-    /// - Parameter feature: The feature whose preferred product should be returned.
+    /// - Parameter feature: The feature to get a loaded StoreKit product for.
     @inlinable
     public func product(for feature: some EntitledFeature<Entitlement>) -> Product? {
         product(for: feature.idealEntitlement)
@@ -365,7 +365,7 @@ extension EntitlementAuthority {
 extension EntitlementAuthority {
     /// Creates a debug authority with no active entitlements.
     ///
-    /// - Parameter configuration: The app-specific configuration to retain on the authority.
+    /// - Parameter configuration: The app-specific configuration to keep on the authority.
     public static func locked(configuration: Configuration) -> EntitlementAuthority {
         EntitlementAuthority(
             entitlements: .completed(.success([])),
@@ -376,9 +376,8 @@ extension EntitlementAuthority {
 
     /// Creates a debug authority with the supplied entitlements active.
     ///
-    /// - Parameters:
-    ///   - entitlements: The entitlements that should be active.
-    ///   - configuration: The app-specific configuration to retain on the authority.
+    /// - Parameter entitlements: The entitlements to make active.
+    /// - Parameter configuration: The app-specific configuration to keep on the authority.
     public static func unlocked(
         with entitlements: Set<Entitlement>,
         configuration: Configuration

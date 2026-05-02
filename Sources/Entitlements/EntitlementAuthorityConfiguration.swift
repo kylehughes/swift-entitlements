@@ -21,11 +21,11 @@ public struct EntitlementAuthorityConfiguration<Entitlement> where Entitlement: 
     ///
     /// All closures are `@MainActor` because `EntitlementAuthority` is main-actor isolated.
     ///
-    /// - Parameters:
-    ///   - loadCachedEntitlements: Loads cached entitlements synchronously for launch-time UI state.
-    ///   - storeCachedEntitlements: Stores entitlement changes for the next launch.
-    ///   - shouldLoadCurrentEntitlementsFromStoreKit: Returns whether StoreKit entitlement resolution should run.
-    ///   - logDebug: Records debug-level diagnostic messages.
+    /// - Parameter loadCachedEntitlements: The closure used to load cached entitlements for launch-time UI state.
+    /// - Parameter storeCachedEntitlements: The closure used to store entitlement changes for the next launch.
+    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure used to decide whether StoreKit entitlement
+    ///   resolution should run.
+    /// - Parameter logDebug: The closure used to record debug-level diagnostic messages.
     public init(
         loadCachedEntitlements: @escaping @MainActor () -> EntitlementState,
         storeCachedEntitlements: @escaping @MainActor (EntitlementState) -> Void,

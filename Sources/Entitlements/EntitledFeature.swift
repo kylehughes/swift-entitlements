@@ -23,6 +23,7 @@ public protocol EntitledFeature<Entitlement>: Sendable {
     var idealEntitlement: Entitlement { get }
 
     /// Returns whether the feature is available through non-StoreKit state.
+    ///
     /// - Parameter alternativeCondition: The app-defined condition to evaluate.
     func isAlternativelyEntitled(basedOn alternativeCondition: AlternativeCondition) -> Bool
 }
@@ -32,7 +33,7 @@ extension EntitledFeature where AlternativeCondition == Never {
     ///
     /// No caller can produce the required argument. Use `isAlternativelyEntitled()` when checking the default behavior.
     ///
-    /// - Parameter alternativeCondition: An uninhabited condition value.
+    /// - Parameter alternativeCondition: The uninhabited condition value.
     @inlinable
     public func isAlternativelyEntitled(basedOn _: Never) -> Bool {
     }

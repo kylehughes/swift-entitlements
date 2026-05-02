@@ -16,6 +16,6 @@ public protocol StoreProductIdentifier: Hashable, Identifiable, Sendable where I
     ///
     /// Return `nil` when the transaction's product identifier is not represented by this type.
     ///
-    /// - Parameter transaction: The transaction whose product identifier should be decoded.
+    /// - Parameter transaction: The transaction to inspect.
     init?(transaction: Transaction)
 }

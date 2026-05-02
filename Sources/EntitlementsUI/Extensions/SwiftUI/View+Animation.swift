@@ -8,7 +8,7 @@ import SwiftUI
 extension View {
     /// Animates changes in entitlement state for an entitlement resolver.
     ///
-    /// - Parameter resolver: The entitlement resolver whose entitlement state should drive animation.
+    /// - Parameter resolver: The entitlement resolver to animate entitlement state changes for.
     public func animation<Entitlement>(
         forPurchaseOf resolver: Entitled<Entitlement, Entitlement>.Resolver
     ) -> some View where Entitlement: StoreEntitlement {
@@ -17,7 +17,7 @@ extension View {
 
     /// Animates changes in entitlement state for a feature resolver.
     ///
-    /// - Parameter resolver: The feature resolver whose entitlement state should drive animation.
+    /// - Parameter resolver: The feature resolver to animate entitlement state changes for.
     public func animation<Value, Entitlement>(
         forPurchaseOf resolver: Entitled<Value, Entitlement>.Resolver
     ) -> some View where Value: EntitledFeature<Entitlement> {

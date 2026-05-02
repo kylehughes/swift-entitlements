@@ -9,7 +9,7 @@ import SwiftUI
 extension PurchaseAction {
     /// Purchases the preferred product for a feature resolver and returns the purchase result.
     ///
-    /// - Parameter resolver: The feature resolver to purchase.
+    /// - Parameter resolver: The feature resolver to purchase the preferred product for.
     @_disfavoredOverload
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
@@ -19,7 +19,7 @@ extension PurchaseAction {
 
     /// Purchases the preferred product for a feature resolver.
     ///
-    /// - Parameter resolver: The feature resolver to purchase.
+    /// - Parameter resolver: The feature resolver to purchase the preferred product for.
     /// - Throws: A StoreKit purchase error.
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
@@ -30,7 +30,8 @@ extension PurchaseAction {
     /// Purchases the preferred product for a feature and returns the purchase result.
     ///
     /// - Parameter feature: The feature to purchase.
-    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    ///   processing.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -43,7 +44,8 @@ extension PurchaseAction {
     /// Purchases the preferred product for a feature.
     ///
     /// - Parameter feature: The feature to purchase.
-    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    ///   processing.
     /// - Throws: A StoreKit purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -56,7 +58,8 @@ extension PurchaseAction {
     /// Purchases the preferred product for an entitlement and returns the purchase result.
     ///
     /// - Parameter entitlement: The entitlement to purchase.
-    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    ///   processing.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -69,7 +72,8 @@ extension PurchaseAction {
     /// Purchases the preferred product for an entitlement.
     ///
     /// - Parameter entitlement: The entitlement to purchase.
-    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    ///   processing.
     /// - Throws: A StoreKit purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -84,7 +88,8 @@ extension PurchaseAction {
     /// Returns `.success(nil)` when the authority has no loaded product for the identifier.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
-    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    ///   processing.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -112,7 +117,8 @@ extension PurchaseAction {
     /// Returns without throwing when the authority has no loaded product for the identifier.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
-    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    ///   processing.
     /// - Throws: A StoreKit purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(

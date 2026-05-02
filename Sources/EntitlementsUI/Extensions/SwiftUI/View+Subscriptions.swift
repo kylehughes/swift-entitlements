@@ -8,7 +8,7 @@ import _StoreKit_SwiftUI
 extension View {
     /// Presents the system subscription management sheet for a typed subscription group identifier.
     ///
-    /// - Parameter isPresented: A binding that controls whether the sheet is visible.
+    /// - Parameter isPresented: The binding that controls whether the sheet is visible.
     /// - Parameter subscriptionGroupID: The typed subscription group identifier.
     @available(macOS, unavailable)
     @available(tvOS, unavailable)
