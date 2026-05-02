@@ -1,16 +1,101 @@
-# Repository Guidelines
+# CLAUDE.md
 
-## Project Structure & Module Organization
+This handcrafted file gives programming agents the project context, architecture, and workflows needed to work in this
+repository. `AGENTS.md` is a symlink to this file, so update `CLAUDE.md` when changing agent guidance.
 
-This repository is a Swift Package Manager package named `Entitlements`.
+## Overview
 
-- `Package.swift` declares Swift tools version 6.3, iOS 26, and macOS 26.
-- `Sources/Entitlements/` contains the core StoreKit entitlement model and `EntitlementAuthority`.
-- `Sources/EntitlementsUI/` contains SwiftUI-facing helpers, property wrappers, and purchase UI extensions.
-- `Sources/EntitlementsUI/Resources/Localizable.xcstrings` stores localized UI strings for the `EntitlementsUI` target.
-- `Tests/EntitlementsTests/` contains Swift Testing coverage for the core and UI package surfaces.
+### Repository
 
-## Build, Test, and Development Commands
+This is the Swift Package Manager repository for `Entitlements`, a small StoreKit entitlement library. It contains the
+core entitlement model, SwiftUI conveniences, localized UI strings, and Swift Testing coverage.
+
+### Project
+
+- **Package Name**: `Entitlements`
+- **Swift Version**: 6.3
+- **Minimum Platforms**: iOS 26.0, macOS 26.0
+- **IDE**: Xcode 26.4
+- **Shell**: zsh
+- **Test Framework**: Swift Testing
+
+### Product
+
+Entitlements provides a type-safe layer between StoreKit transactions and app feature access. Apps define product
+identifier, entitlement, and feature types; the package loads StoreKit products, resolves transactions, observes
+updates, caches launch state through app-owned closures, and exposes entitlement state to SwiftUI, UIKit, AppKit, and
+`@Observable` consumers.
+
+### Dependencies
+
+- **StoreKit**: Product loading, purchases, transaction updates, and restore/sync behavior.
+- **SwiftUI**: `EntitlementsUI` property wrappers, modifiers, purchase helpers, and `ProductView` conveniences.
+- **Observation**: `EntitlementAuthority` is `@Observable`; UIKit can observe authority reads from `updateProperties()`.
+- **AsyncResult**: Loading state for entitlements and products.
+
+## Responsibilities
+
+Reduce cognitive load and keep the public surface app-shaped. The package exists so app code asks about capabilities and
+entitlements, not raw StoreKit product strings.
+
+Prefer type-system constraints over runtime checks. `StoreProductIdentifier`, `StoreEntitlement`,
+`EntitledFeature`, and `EntitlementRequirement` should make invalid or drifting product/feature relationships difficult
+to represent.
+
+Keep StoreKit policy app-owned. This package must not choose persistence, logging, subscription grouping strategy,
+receipt validation, server policy, or product configuration. Expose hooks and stable semantics; leave app decisions to
+the app.
+
+## Repository Structure
+
+```text
+├── Package.swift
+├── README.md
+├── CLAUDE.md / AGENTS.md
+├── Sources/
+│   ├── Entitlements/       # Core StoreKit entitlement model and authority
+│   └── EntitlementsUI/     # SwiftUI, StoreKit view, purchase, and localization conveniences
+└── Tests/
+    └── EntitlementsTests/  # Swift Testing coverage for core and UI surfaces
+```
+
+## Package Architecture
+
+### Entitlements
+
+`Entitlements` is the core target. It may depend on StoreKit, Observation, and AsyncResult, but not SwiftUI.
+
+Key types:
+
+- `StoreProductIdentifier`: Typed StoreKit product identifiers.
+- `StoreEntitlement`: Domain-specific access granted by StoreKit transactions.
+- `EntitlementRequirement`: A checked relationship between unlocking entitlements and the preferred purchase option.
+- `EntitledFeature`: Feature-level access expressed in terms of entitlements, with optional non-StoreKit conditions.
+- `EntitlementAuthority`: A `@MainActor`, `@Observable` runtime authority for products, entitlements, lifecycle, and
+  transaction processing.
+- `EntitlementAuthorityObservation`: A cancellable manual Observation bridge for non-SwiftUI consumers.
+
+### EntitlementsUI
+
+`EntitlementsUI` builds on the core target and may import SwiftUI and StoreKit UI APIs. Keep UI conveniences thin: they
+should translate typed package values into native StoreKit and SwiftUI APIs without adding app policy.
+
+Key surfaces:
+
+- `@Entitled`: Resolves entitlements and features from SwiftUI environment.
+- `View.entitlementAuthority(_:startsAutomatically:)`: Installs and optionally starts/stops an authority.
+- `ProductView(for:)`: Typed StoreKit product view initializers for entitlements, features, and resolvers.
+- `PurchaseAction` extensions: Typed purchase helpers that process successful purchases through the authority.
+- `purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
+
+### Tests
+
+`Tests/EntitlementsTests/` contains one test target for both package products. `TestSupport.swift` owns shared test
+fixtures; keep product/entitlement/feature fixtures there unless they are specific to one test suite.
+
+## Development
+
+### Essential Commands
 
 Run commands from the package root.
 
@@ -18,61 +103,135 @@ Run commands from the package root.
 swift package resolve
 ```
 
-Resolves the `swift-async-result` dependency.
+Resolves dependencies. `Package.resolved` is generated locally and intentionally ignored.
 
 ```sh
 swift build
 ```
 
-Builds both library targets and catches compiler, availability, and concurrency diagnostics.
+Builds both library products and catches compiler, availability, and strict-concurrency diagnostics.
 
 ```sh
 swift test
 ```
 
-Runs the Swift Testing suite. Keep this command green before opening a pull request.
+Runs the Swift Testing suite.
 
-## Coding Style & Naming Conventions
+```sh
+swift test --enable-code-coverage
+```
 
-Use Swift 6 style with four-space indentation. Prefer value types, explicit access control, and APIs that make invalid
-states difficult to represent. Public APIs should read naturally at the call site, for example `has(anyOf:)`,
-`isEntitled(to:)`, `product(for:)`, and `restorePurchases()`.
+Runs tests with coverage instrumentation when checking the blast radius of public API changes.
 
-Keep source files focused on one primary type or a narrow extension group. Preserve the existing copyright header in new
-Swift files. Use `@MainActor`, `Sendable`, and `@inlinable` deliberately where they express the API contract.
-Use `EntitlementRequirement` when modeling feature access so preferred purchase entitlements cannot drift from the
-unlocking entitlement set.
+### Validation
 
-## Documentation Guidelines
+For Swift source changes, run `swift test` unless the change is documentation-only. For changes touching package
+configuration, public API, Observation behavior, or StoreKit-facing helpers, run `swift build` and `swift test`.
 
-Document public API contracts with Swift doc comments. Explain what callers can rely on: parameters, return behavior,
-actor requirements, StoreKit boundaries, and app-owned responsibilities. Avoid describing private implementation flow.
+Use `git diff --check` before committing documentation or source edits.
 
-Keep `README.md` aligned with the public package surface when adding targets, capabilities, requirements, or notable
-behavior. Use realistic StoreKit and SwiftUI examples.
+## Programming
 
-UIKit affordances belong in the core `Entitlements` target when they do not require SwiftUI. Prefer native
-`updateProperties()` observation for UIKit views and view controllers. Use `EntitlementAuthority.observeState(_:)` for
-manual bridges outside UIKit's properties update pass.
+### Swift
 
-## Testing Guidelines
+Use Swift 6 style with strict concurrency in mind.
 
-Use Swift Testing for new tests. Name test files after the behavior under test, such as
-`EntitlementAuthorityTests.swift`. Prefer behavioral test names that describe the expected outcome. Cover entitlement
-requirements, lifecycle control, entitlement resolution, product lookup, transaction handling, and UI resolver behavior
-when changing those areas.
+- Prefer immutable `let` bindings and value types.
+- Keep public APIs `@MainActor` only when actor isolation is part of the contract.
+- Never use `nonisolated(unsafe)`.
+- Never use `// MARK:` comments.
+- Preserve the copyright header in new Swift files.
+- Document every public declaration with `///` comments that describe caller-visible behavior.
+- Keep implementation comments rare and reserved for nonobvious constraints or StoreKit quirks.
 
-Do not commit `Package.resolved`; SwiftPM generates it locally during builds and tests.
+### API Design
 
-## Commit & Pull Request Guidelines
+Optimize for call sites that read like app code:
 
-The current Git history uses concise, imperative commit messages, for example `Create Entitlements package`. Match that
-style and write in the project owner’s voice.
+```swift
+authority.has(.pro)
+authority.isEntitled(to: AppFeature.export)
+ProductView(for: AppFeature.export)
+```
 
-Pull requests should include a short description of the change, relevant issue links, and test results such as
-`swift build` or `swift test`. Include screenshots only for visible SwiftUI behavior changes.
+Prefer typed overloads over raw strings when the package already has a domain type. If an overload accepts a feature,
+route through its `entitlementRequirement.idealEntitlement` so purchase and display behavior stay consistent.
 
-## Agent-Specific Instructions
+Use `EntitlementRequirement` when modeling feature access. It guarantees the preferred purchase entitlement is also in
+the unlocking set.
 
-Keep edits narrowly scoped and consistent with the package’s existing patterns. Do not introduce new dependencies
-unless the package manifest needs them for a concrete feature.
+### Observation
+
+`EntitlementAuthority` is `@Observable` and `@MainActor`.
+
+For UIKit on iOS 26 and later, prefer native properties updates: read authority state from
+`UIView.updateProperties()` or `UIViewController.updateProperties()`. UIKit tracks those `@Observable` reads and
+schedules another properties update when they change.
+
+Use `EntitlementAuthority.observeState(_:)` for manual bridges outside UIKit's native properties update pass, including
+app-owned `@Observable` models or custom controller update pipelines. Retain the returned token for as long as updates
+should run.
+
+### StoreKit Boundaries
+
+Treat StoreKit as the source of truth for purchases and transactions, but keep app-specific policy outside this package.
+
+- Product identifiers are typed through `StoreProductIdentifier`.
+- Transactions become app entitlements through `StoreEntitlement.init?(transaction:)`.
+- Unknown transactions do not grant access.
+- Failed or in-progress entitlement state is not entitled.
+- Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
+
+### SwiftUI
+
+Install exactly one matching `EntitlementAuthority` in the SwiftUI environment before reading `@Entitled`.
+
+Use `.entitlementAuthority(authority)` when a view owns lifecycle. Use `.environment(authority)` only when lifecycle is
+managed somewhere else.
+
+Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep StoreKit purchase helpers in
+`Sources/EntitlementsUI/Extensions/StoreKit/`.
+
+### Localization
+
+User-facing strings in `EntitlementsUI` belong in `Sources/EntitlementsUI/Resources/Localizable.xcstrings`. Do not add
+hardcoded localized presentation strings in SwiftUI helpers.
+
+## Testing
+
+Use Swift Testing, not XCTest.
+
+- Test descriptions should state the behavior being proven.
+- Prefer `#expect` and `#require`.
+- Use async tests for lifecycle, StoreKit policy closures, and Observation behavior.
+- Cover both success and denial paths for entitlement checks.
+- For new public SwiftUI or StoreKit overloads, add instantiation tests that prove the call sites compile.
+- Avoid asserting private implementation state when observable behavior is enough.
+
+When adding source files under a public target, add focused tests for the new public surface unless the change is purely
+documentation.
+
+## Documentation
+
+Keep README and public symbol documentation aligned. README explains workflows and package model; symbol comments explain
+API contracts, parameters, return values, actor requirements, and StoreKit boundaries.
+
+Do not leak implementation details into public documentation. Describe what callers can rely on, not private control
+flow.
+
+When editing prose, read the surrounding section first and integrate the change into existing structure. Tighten by
+default.
+
+## Contributing
+
+Match the repository's commit style:
+
+```sh
+git log --oneline -10
+```
+
+Use concise imperative messages in the project owner's voice, for example `Document UIKit observation` or
+`Simplify entitlement observation`. Do not credit AI.
+
+Pull requests should include a short description, relevant issue links if any, and validation results such as
+`swift build` and `swift test`.
