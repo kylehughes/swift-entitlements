@@ -27,3 +27,11 @@ public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable wher
     /// The localized user-facing entitlement title.
     var title: String { get }
 }
+
+extension StoreEntitlement {
+    /// The stable identity of the entitlement.
+    @inlinable
+    public var id: Self {
+        self
+    }
+}

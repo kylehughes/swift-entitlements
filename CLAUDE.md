@@ -36,10 +36,12 @@ Runs the Swift Testing suite. Keep this command green before opening a pull requ
 
 Use Swift 6 style with four-space indentation. Prefer value types, explicit access control, and APIs that make invalid
 states difficult to represent. Public APIs should read naturally at the call site, for example `has(anyOf:)`,
-`isEntitled(to:)`, and `product(for:)`.
+`isEntitled(to:)`, `product(for:)`, and `restorePurchases()`.
 
 Keep source files focused on one primary type or a narrow extension group. Preserve the existing copyright header in new
 Swift files. Use `@MainActor`, `Sendable`, and `@inlinable` deliberately where they express the API contract.
+Use `EntitlementRequirement` when modeling feature access so preferred purchase entitlements cannot drift from the
+unlocking entitlement set.
 
 ## Documentation Guidelines
 
@@ -53,7 +55,8 @@ behavior. Use realistic StoreKit and SwiftUI examples.
 
 Use Swift Testing for new tests. Name test files after the behavior under test, such as
 `EntitlementAuthorityTests.swift`. Prefer behavioral test names that describe the expected outcome. Cover entitlement
-resolution, product lookup, transaction handling, and UI resolver behavior when changing those areas.
+requirements, lifecycle control, entitlement resolution, product lookup, transaction handling, and UI resolver behavior
+when changing those areas.
 
 Do not commit `Package.resolved`; SwiftPM generates it locally during builds and tests.
 

@@ -2,8 +2,8 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
+import StoreKit
 import SwiftUI
-import _StoreKit_SwiftUI
 
 extension View {
     /// Presents the system subscription management sheet for a typed subscription group identifier.

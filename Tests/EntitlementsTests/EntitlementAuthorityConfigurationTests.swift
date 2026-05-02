@@ -9,8 +9,9 @@ import Testing
 @Suite("Entitlement Authority Configuration")
 struct EntitlementAuthorityConfigurationTests {
     @Test("Configuration delegates persistence, StoreKit policy, and logging to app closures")
-    func configurationDelegatesToAppClosures() {
+    func configurationDelegatesToAppClosures() async throws {
         var didLoadCachedEntitlements = false
+        var didSyncPurchases = false
         var loggedMessages: [String] = []
         var storedStates: [EntitlementAuthority<TestEntitlement>.EntitlementState] = []
 
@@ -21,14 +22,19 @@ struct EntitlementAuthorityConfigurationTests {
             },
             storeCachedEntitlements: { storedStates.append($0) },
             shouldLoadCurrentEntitlementsFromStoreKit: { false },
-            logDebug: { loggedMessages.append($0) }
+            logDebug: { loggedMessages.append($0) },
+            syncPurchasesWithAppStore: {
+                didSyncPurchases = true
+            }
         )
 
         let cachedEntitlements = configuration.loadCachedEntitlements()
         configuration.storeCachedEntitlements(.completed(.success([.lifetime])))
         configuration.logDebug("Loaded")
+        try await configuration.syncPurchasesWithAppStore()
 
         #expect(didLoadCachedEntitlements)
+        #expect(didSyncPurchases)
         #expect(cachedEntitlements.completedEntitlements == [.pro])
         #expect(storedStates.map(\.completedEntitlements) == [[.lifetime]])
         #expect(!configuration.shouldLoadCurrentEntitlementsFromStoreKit())

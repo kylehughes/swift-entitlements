@@ -14,16 +14,20 @@ extension PurchaseAction {
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
     ) async -> EntitlementPurchaseResult where Value: EntitledFeature<Entitlement> {
-        await self(resolver.value, with: resolver.entitlementAuthority)
+        do {
+            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
+        } catch {
+            return .failure(error)
+        }
     }
 
-    /// Purchases the preferred product for a feature resolver.
+    /// Purchases the preferred product for a feature resolver and returns the purchase result.
     ///
     /// - Parameter resolver: The feature resolver to purchase the preferred product for.
-    /// - Throws: A StoreKit purchase error.
+    /// - Throws: An entitlement purchase error.
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
-    ) async throws where Value: EntitledFeature<Entitlement> {
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Value: EntitledFeature<Entitlement> {
         try await self(resolver.value, with: resolver.entitlementAuthority)
     }
 
@@ -38,21 +42,25 @@ extension PurchaseAction {
         _ feature: some EntitledFeature<Entitlement>,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult {
-        await self(feature.idealEntitlement, with: entitlementAuthority)
+        do {
+            return .success(try await self(feature, with: entitlementAuthority))
+        } catch {
+            return .failure(error)
+        }
     }
 
-    /// Purchases the preferred product for a feature.
+    /// Purchases the preferred product for a feature and returns the purchase result.
     ///
     /// - Parameter feature: The feature to purchase.
     /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
     ///   processing.
-    /// - Throws: A StoreKit purchase error.
+    /// - Throws: An entitlement purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ feature: some EntitledFeature<Entitlement>,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
-    ) async throws {
-        try await self(feature.idealEntitlement, with: entitlementAuthority)
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
+        try await self(feature.entitlementRequirement.idealEntitlement, with: entitlementAuthority)
     }
 
     /// Purchases the preferred product for an entitlement and returns the purchase result.
@@ -66,26 +74,32 @@ extension PurchaseAction {
         _ entitlement: Entitlement,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        await self(entitlement.idealProductIdentifier, with: entitlementAuthority)
+        do {
+            return .success(try await self(entitlement, with: entitlementAuthority))
+        } catch {
+            return .failure(error)
+        }
     }
 
-    /// Purchases the preferred product for an entitlement.
+    /// Purchases the preferred product for an entitlement and returns the purchase result.
     ///
     /// - Parameter entitlement: The entitlement to purchase.
     /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
     ///   processing.
-    /// - Throws: A StoreKit purchase error.
+    /// - Throws: An entitlement purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ entitlement: Entitlement,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
-    ) async throws where Entitlement: StoreEntitlement {
-        try await self(entitlement.idealProductIdentifier, with: entitlementAuthority)
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
+        try await purchaseProduct(
+            entitlement.idealProductIdentifier,
+            with: entitlementAuthority,
+            productName: entitlement.title
+        )
     }
 
     /// Purchases a product identifier and returns the purchase result.
-    ///
-    /// Returns `.success(nil)` when the authority has no loaded product for the identifier.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
@@ -96,38 +110,50 @@ extension PurchaseAction {
         _ productIdentifier: Entitlement.ProductIdentifier,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        guard let product = entitlementAuthority.product(for: productIdentifier) else {
-            return .success(nil)
-        }
         do {
-            let result = try await self(product)
-            entitlementAuthority.process(result)
-            return .success(result)
-        } catch let error as Product.PurchaseError {
-            return .failure(.storeKit(.productPurchaseError(error)))
-        } catch let error as StoreKitError {
-            return .failure(.storeKit(.storeKitError(error)))
+            return .success(try await self(productIdentifier, with: entitlementAuthority))
         } catch {
-            return .failure(.unknown)
+            return .failure(error)
         }
     }
 
-    /// Purchases a product identifier.
-    ///
-    /// Returns without throwing when the authority has no loaded product for the identifier.
+    /// Purchases a product identifier and returns the purchase result.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
     ///   processing.
-    /// - Throws: A StoreKit purchase error.
+    /// - Throws: An entitlement purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
-    ) async throws where Entitlement: StoreEntitlement {
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
+        try await purchaseProduct(
+            productIdentifier,
+            with: entitlementAuthority,
+            productName: productIdentifier.id
+        )
+    }
+
+    @usableFromInline
+    func purchaseProduct<Entitlement>(
+        _ productIdentifier: Entitlement.ProductIdentifier,
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        productName: String
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         guard let product = entitlementAuthority.product(for: productIdentifier) else {
-            return
+            throw .productUnavailable(productName)
         }
-        try await entitlementAuthority.process(self(product))
+        do {
+            let result = try await self(product)
+            entitlementAuthority.process(result)
+            return result
+        } catch let error as Product.PurchaseError {
+            throw .storeKit(.productPurchaseError(error))
+        } catch let error as StoreKitError {
+            throw .storeKit(.storeKitError(error))
+        } catch {
+            throw .unknown
+        }
     }
 }

@@ -26,12 +26,17 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         didSet { configuration.storeCachedEntitlements(entitlements) }
     }
 
+    /// Whether the authority is observing StoreKit transaction updates.
+    public private(set) var isStarted = false
+
     /// The currently loaded StoreKit products.
     ///
     /// Product lookup returns `nil` while this value is in progress or failed.
     public private(set) var products: AsyncResult<[Product], any Swift.Error>
 
     private let configuration: Configuration
+
+    @ObservationIgnored
     private var observationTask: Task<Void, Never>?
 
     /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
@@ -41,6 +46,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         self.configuration = configuration
         products = .inProgress
         entitlements = configuration.loadCachedEntitlements()
+    }
+
+    @MainActor
+    deinit {
+        observationTask?.cancel()
     }
 
     fileprivate init(
@@ -111,7 +121,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// - Parameter feature: The feature to evaluate.
     @inlinable
     public func isEntitled(to feature: some EntitledFeature<Entitlement>) -> Bool {
-        has(anyOf: feature.entitlements)
+        has(anyOf: feature.entitlementRequirement.entitlements)
     }
 
     /// Returns whether the feature is unavailable through its StoreKit entitlements.
@@ -149,7 +159,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// - Parameter feature: The feature to get a loaded StoreKit product for.
     @inlinable
     public func product(for feature: some EntitledFeature<Entitlement>) -> Product? {
-        product(for: feature.idealEntitlement)
+        product(for: feature.entitlementRequirement.idealEntitlement)
     }
 
     /// Returns the loaded StoreKit product for the product identifier.
@@ -173,23 +183,65 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
+    /// Reloads current StoreKit entitlements.
+    public func refreshEntitlements() async {
+        await resolveCurrentEntitlements()
+    }
+
+    /// Reloads StoreKit products for this authority's product identifiers.
+    public func refreshProducts() async {
+        await loadProducts()
+    }
+
+    /// Asks the App Store to sync purchases, then reloads current StoreKit entitlements.
+    ///
+    /// Use this for explicit restore-purchases UI.
+    ///
+    /// - Throws: A StoreKit sync error.
+    public func restorePurchases() async throws {
+        try await syncPurchases()
+    }
+
     /// Starts product loading and transaction observation.
     ///
     /// Call from an app lifecycle task. The authority remains usable before `start()` completes, but its product and
     /// entitlement state may still be in progress.
     public func start() async {
+        guard !isStarted else {
+            return
+        }
+
+        isStarted = true
+
         await withTaskGroup(of: Void.self) {
             $0.addTask {
-                [self] in await loadProducts()
+                [self] in await refreshProducts()
             }
             $0.addTask {
                 [self] in
                 // StoreKit does not surface transactions deleted during development through Xcode. In that case, a
                 // cached entitlement tied to a deleted transaction may remain until the cache is reset.
-                await resolveCurrentEntitlements()
-                await observeTransactionUpdates()
+                await refreshEntitlements()
+                await observeTransactionUpdatesIfStarted()
             }
         }
+    }
+
+    /// Stops observing StoreKit transaction updates.
+    public func stop() {
+        observationTask?.cancel()
+        observationTask = nil
+        isStarted = false
+    }
+
+    /// Asks the App Store to sync purchases, then reloads current StoreKit entitlements.
+    ///
+    /// - Throws: A StoreKit sync error.
+    public func syncPurchases() async throws {
+        configuration.logDebug("Syncing purchases with the App Store...")
+        try await configuration.syncPurchasesWithAppStore()
+        await refreshEntitlements()
+        configuration.logDebug("Finished syncing purchases with the App Store.")
     }
 
     private func addEntitlement(basedOn transaction: Transaction) {
@@ -236,9 +288,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private func loadProducts() async {
         configuration.logDebug("Loading products...")
         do {
-            let products = try await Product.products(for: Entitlement.ProductIdentifier.allIDs)
-            configuration.logDebug("Finished loading \(products.count) product(s).")
-            self.products = .completed(.success(products))
+            let loadedProducts = try await Product.products(for: Entitlement.ProductIdentifier.allIDs)
+            configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
+            products = .completed(.success(loadedProducts))
         } catch {
             configuration.logDebug("Failed to load products: \(error)")
             products = .completed(.failure(error))
@@ -261,9 +313,16 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 guard let self else {
                     return
                 }
-                self.resolve(transaction)
+                resolve(transaction)
             }
         }
+    }
+
+    private func observeTransactionUpdatesIfStarted() {
+        guard isStarted else {
+            return
+        }
+        observeTransactionUpdates()
     }
 
     private func removeEntitlement(basedOn transaction: Transaction) {

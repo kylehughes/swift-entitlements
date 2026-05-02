@@ -10,18 +10,6 @@ enum TestProductIdentifier: String, CaseIterable, StoreProductIdentifier {
     case lifetime = "com.example.entitlements.lifetime"
     case monthly = "com.example.entitlements.monthly"
     case yearly = "com.example.entitlements.yearly"
-
-    init?(transaction: Transaction) {
-        self.init(rawValue: transaction.productID)
-    }
-
-    static var allIDs: Set<String> {
-        Set(allCases.map(\.id))
-    }
-
-    var id: String {
-        rawValue
-    }
 }
 
 enum TestEntitlement: String, StoreEntitlement {
@@ -37,10 +25,6 @@ enum TestEntitlement: String, StoreEntitlement {
         case .none:
             return nil
         }
-    }
-
-    var id: Self {
-        self
     }
 
     var idealProductIdentifier: TestProductIdentifier {
@@ -65,17 +49,10 @@ enum TestFeature: EntitledFeature {
     case export
     case sync
 
-    var entitlements: Set<TestEntitlement> {
+    var entitlementRequirement: EntitlementRequirement<TestEntitlement> {
         switch self {
-        case .export: [.pro, .lifetime]
-        case .sync: [.pro]
-        }
-    }
-
-    var idealEntitlement: TestEntitlement {
-        switch self {
-        case .export: .lifetime
-        case .sync: .pro
+        case .export: .init(idealEntitlement: .lifetime, entitlements: [.pro])
+        case .sync: .init(.pro)
         }
     }
 
@@ -90,12 +67,32 @@ enum StoreOnlyFeature: EntitledFeature {
 
     case archive
 
-    var entitlements: Set<TestEntitlement> {
-        [.lifetime]
+    var entitlementRequirement: EntitlementRequirement<TestEntitlement> {
+        .init(.lifetime)
+    }
+}
+
+enum EmptyProductIdentifier: String, StoreProductIdentifier {
+    case unused = "com.example.entitlements.unused"
+
+    static var allIDs: Set<String> {
+        []
+    }
+}
+
+enum EmptyEntitlement: StoreEntitlement {
+    case placeholder
+
+    init?(transaction _: Transaction) {
+        nil
     }
 
-    var idealEntitlement: TestEntitlement {
-        .lifetime
+    var idealProductIdentifier: EmptyProductIdentifier {
+        .unused
+    }
+
+    var title: String {
+        "Placeholder"
     }
 }
 
@@ -122,12 +119,30 @@ func makeConfiguration(
     cachedEntitlements: EntitlementAuthority<TestEntitlement>.EntitlementState = .completed(.success([])),
     recorder: EntitlementStateRecorder = EntitlementStateRecorder(),
     shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
-    logDebug: @escaping @MainActor (String) -> Void = { _ in }
+    logDebug: @escaping @MainActor (String) -> Void = { _ in },
+    syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = {}
 ) -> EntitlementAuthority<TestEntitlement>.Configuration {
     .init(
         loadCachedEntitlements: { cachedEntitlements },
         storeCachedEntitlements: { recorder.append($0) },
         shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
-        logDebug: logDebug
+        logDebug: logDebug,
+        syncPurchasesWithAppStore: syncPurchasesWithAppStore
+    )
+}
+
+@MainActor
+func makeEmptyConfiguration(
+    cachedEntitlements: EntitlementAuthority<EmptyEntitlement>.EntitlementState = .completed(.success([])),
+    shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { false },
+    logDebug: @escaping @MainActor (String) -> Void = { _ in },
+    syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = {}
+) -> EntitlementAuthority<EmptyEntitlement>.Configuration {
+    .init(
+        loadCachedEntitlements: { cachedEntitlements },
+        storeCachedEntitlements: { _ in },
+        shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
+        logDebug: logDebug,
+        syncPurchasesWithAppStore: syncPurchasesWithAppStore
     )
 }

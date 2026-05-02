@@ -4,6 +4,7 @@
 
 import Entitlements
 import EntitlementsUI
+import StoreKit
 import Testing
 
 @MainActor
@@ -42,11 +43,31 @@ struct EntitlementsUITests {
     func resultErrorReturnsFailuresAndHidesSuccesses() throws {
         let failure: EntitlementPurchaseResult = .failure(.unknown)
         let successWithPurchaseResult: EntitlementPurchaseResult = .success(.userCancelled)
-        let successWithoutPurchaseResult: EntitlementPurchaseResult = .success(nil)
 
         _ = try #require(failure.error)
         #expect(successWithPurchaseResult.error == nil)
-        #expect(successWithoutPurchaseResult.error == nil)
+    }
+
+    @Test("StoreKit errors forward localized presentation fields")
+    func storeKitErrorsForwardLocalizedPresentationFields() {
+        let error = EntitlementPurchaseError.storeKit(.storeKitError(.unknown))
+        let wrappedError = EntitlementPurchaseError.StoreKit.storeKitError(.unknown)
+
+        #expect(error.errorDescription == wrappedError.errorDescription)
+        #expect(error.failureReason == wrappedError.failureReason)
+        #expect(error.helpAnchor == wrappedError.helpAnchor)
+        #expect(error.recoverySuggestion == wrappedError.recoverySuggestion)
+    }
+
+    @Test("StoreKit purchase errors forward localized presentation fields")
+    func storeKitPurchaseErrorsForwardLocalizedPresentationFields() {
+        let error = EntitlementPurchaseError.storeKit(.productPurchaseError(.productUnavailable))
+        let wrappedError = EntitlementPurchaseError.StoreKit.productPurchaseError(.productUnavailable)
+
+        #expect(error.errorDescription == wrappedError.errorDescription)
+        #expect(error.failureReason == wrappedError.failureReason)
+        #expect(error.helpAnchor == wrappedError.helpAnchor)
+        #expect(error.recoverySuggestion == wrappedError.recoverySuggestion)
     }
 
     @Test("Store-only feature resolvers report the authority state")
@@ -62,6 +83,16 @@ struct EntitlementsUITests {
 
         #expect(resolver.isEntitled())
         #expect(!resolver.isNotEntitled())
+    }
+
+    @Test("Unavailable product errors describe the missing entitlement-backed product")
+    func unavailableProductErrorsDescribeMissingProduct() {
+        let error = EntitlementPurchaseError.productUnavailable("Pro")
+
+        #expect(error.errorDescription == "Product Unavailable")
+        #expect(error.failureReason == "No product is loaded for Pro.")
+        #expect(error.helpAnchor == nil)
+        #expect(error.recoverySuggestion == "Try again after product loading finishes.")
     }
 
     @Test("Unknown purchase errors provide the localized fallback title")

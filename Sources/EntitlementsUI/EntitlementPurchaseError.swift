@@ -2,10 +2,14 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
+import Foundation
 import StoreKit
 
 /// Describes a purchase failure in terms suitable for SwiftUI error presentation.
 public enum EntitlementPurchaseError {
+    /// The requested entitlement-backed product is not loaded.
+    case productUnavailable(String)
+
     /// A StoreKit-specific purchase failure.
     case storeKit(StoreKit)
 
@@ -18,6 +22,7 @@ extension EntitlementPurchaseError: LocalizedError {
     @inlinable
     public var errorDescription: String? {
         switch self {
+        case .productUnavailable: String.productUnavailableTitle
         case let .storeKit(error): error.errorDescription
         case .unknown: String.somethingWentWrongTitle
         }
@@ -27,6 +32,7 @@ extension EntitlementPurchaseError: LocalizedError {
     @inlinable
     public var failureReason: String? {
         switch self {
+        case let .productUnavailable(productName): String(format: String.productUnavailableReasonFormat, productName)
         case let .storeKit(error): error.failureReason
         case .unknown: nil
         }
@@ -36,6 +42,7 @@ extension EntitlementPurchaseError: LocalizedError {
     @inlinable
     public var helpAnchor: String? {
         switch self {
+        case .productUnavailable: nil
         case let .storeKit(error): error.helpAnchor
         case .unknown: nil
         }
@@ -45,6 +52,7 @@ extension EntitlementPurchaseError: LocalizedError {
     @inlinable
     public var recoverySuggestion: String? {
         switch self {
+        case .productUnavailable: String.productUnavailableRecoverySuggestion
         case let .storeKit(error): error.recoverySuggestion
         case .unknown: nil
         }
@@ -101,6 +109,27 @@ extension EntitlementPurchaseError.StoreKit: LocalizedError {
 }
 
 extension String {
+    @usableFromInline
+    static let productUnavailableReasonFormat = String(
+        localized: "No product is loaded for %@.",
+        bundle: .module,
+        comment: "Failure reason shown when an entitlement-backed product cannot be purchased."
+    )
+
+    @usableFromInline
+    static let productUnavailableRecoverySuggestion = String(
+        localized: "Try again after product loading finishes.",
+        bundle: .module,
+        comment: "Recovery suggestion shown when an entitlement-backed product cannot be purchased."
+    )
+
+    @usableFromInline
+    static let productUnavailableTitle = String(
+        localized: "Product Unavailable",
+        bundle: .module,
+        comment: "Title of purchase error shown when an entitlement-backed product cannot be purchased."
+    )
+
     @usableFromInline
     static let somethingWentWrongTitle = String(
         localized: "Something Went Wrong",

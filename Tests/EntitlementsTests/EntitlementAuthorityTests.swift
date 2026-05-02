@@ -84,6 +84,105 @@ struct EntitlementAuthorityTests {
         #expect(authority.product(for: TestFeature.sync) == nil)
     }
 
+    @Test("Refresh entitlements respects the app StoreKit loading policy")
+    func refreshEntitlementsRespectsAppStoreKitLoadingPolicy() async {
+        var loggedMessages: [String] = []
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(logDebug: { loggedMessages.append($0) })
+        )
+
+        await authority.refreshEntitlements()
+
+        #expect(loggedMessages == ["Skipped loading entitlements from StoreKit."])
+    }
+
+    @Test("Restore purchases syncs with the App Store and refreshes entitlements")
+    func restorePurchasesSyncsAndRefreshesEntitlements() async throws {
+        var didSyncPurchases = false
+        var loggedMessages: [String] = []
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(
+                logDebug: { loggedMessages.append($0) },
+                syncPurchasesWithAppStore: {
+                    didSyncPurchases = true
+                }
+            )
+        )
+
+        try await authority.restorePurchases()
+
+        #expect(didSyncPurchases)
+        #expect(loggedMessages == [
+            "Syncing purchases with the App Store...",
+            "Skipped loading entitlements from StoreKit.",
+            "Finished syncing purchases with the App Store.",
+        ])
+    }
+
+    @Test("Starting and stopping controls transaction observation lifecycle")
+    func startAndStopControlTransactionObservationLifecycle() async {
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration()
+        )
+
+        #expect(!authority.isStarted)
+
+        await authority.start()
+
+        #expect(authority.isStarted)
+
+        await authority.start()
+
+        #expect(authority.isStarted)
+
+        authority.stop()
+        authority.stop()
+
+        #expect(!authority.isStarted)
+    }
+
+    @Test("Stopping during startup prevents transaction observation")
+    func stoppingDuringStartupPreventsTransactionObservation() async {
+        var authority: EntitlementAuthority<EmptyEntitlement>?
+        var loggedMessages: [String] = []
+        authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(
+                shouldLoadCurrentEntitlementsFromStoreKit: {
+                    authority?.stop()
+                    return false
+                },
+                logDebug: { loggedMessages.append($0) }
+            )
+        )
+
+        await authority?.start()
+
+        #expect(authority?.isStarted == false)
+        #expect(!loggedMessages.contains("Observing transaction updates..."))
+    }
+
+    @Test("Sync purchase failures are surfaced without refreshing entitlements")
+    func syncPurchaseFailuresAreSurfacedWithoutRefreshingEntitlements() async {
+        var loggedMessages: [String] = []
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(
+                logDebug: { loggedMessages.append($0) },
+                syncPurchasesWithAppStore: {
+                    throw TestFailure()
+                }
+            )
+        )
+
+        do {
+            try await authority.syncPurchases()
+            Issue.record("Syncing purchases should throw.")
+        } catch {
+            #expect(error is TestFailure)
+        }
+
+        #expect(loggedMessages == ["Syncing purchases with the App Store..."])
+    }
+
     @Test("Unlocked debug authorities report the supplied active entitlements")
     func unlockedAuthorityReportsSuppliedEntitlements() {
         let recorder = EntitlementStateRecorder()

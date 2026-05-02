@@ -21,8 +21,14 @@ struct SwiftUIConvenienceTests {
             entitlementAuthority: authority,
             value: .pro
         )
+        let feature = Entitled<TestFeature, TestEntitlement>.Resolver(
+            entitlementAuthority: authority,
+            value: .sync
+        )
 
         _ = ProductView(for: resolver)
+        _ = ProductView(for: feature)
+        _ = ProductView(for: TestFeature.sync)
         _ = ProductView(for: TestEntitlement.pro)
     }
 
@@ -45,6 +51,16 @@ struct SwiftUIConvenienceTests {
         _ = EmptyView().animation(forPurchaseOf: feature)
     }
 
+    @Test("Purchase error alerts can bind directly to entitlement purchase errors")
+    func purchaseErrorAlertsCanBindToEntitlementPurchaseErrors() {
+        let error = Binding<EntitlementPurchaseError?> {
+            .unknown
+        } set: { _ in
+        }
+
+        _ = EmptyView().purchaseErrorAlert(for: error)
+    }
+
     @Test("Purchase error alerts can bind to entitlement purchase results")
     func purchaseErrorAlertsCanBindToEntitlementPurchaseResults() {
         let result = Binding<EntitlementPurchaseResult?> {
@@ -53,5 +69,106 @@ struct SwiftUIConvenienceTests {
         }
 
         _ = EmptyView().purchaseErrorAlert(for: result)
+    }
+
+    @Test("Purchasing a feature resolver without a loaded product reports its preferred entitlement")
+    func purchasingFeatureResolverWithoutLoadedProductReportsPreferredEntitlement() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+        let resolver = Entitled<TestFeature, TestEntitlement>.Resolver(
+            entitlementAuthority: authority,
+            value: .export
+        )
+
+        let result: EntitlementPurchaseResult = await purchase(resolver)
+
+        expectProductUnavailable(result, productName: "Lifetime")
+    }
+
+    @Test("Purchasing a feature without a loaded product reports its preferred entitlement")
+    func purchasingFeatureWithoutLoadedProductReportsPreferredEntitlement() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+
+        let result: EntitlementPurchaseResult = await purchase(TestFeature.export, with: authority)
+
+        expectProductUnavailable(result, productName: "Lifetime")
+    }
+
+    @Test("Purchasing a product identifier without a loaded product reports the identifier")
+    func purchasingProductIdentifierWithoutLoadedProductReportsIdentifier() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+
+        let result: EntitlementPurchaseResult = await purchase(TestProductIdentifier.yearly, with: authority)
+
+        expectProductUnavailable(result, productName: "com.example.entitlements.yearly")
+    }
+
+    @Test("Purchasing without a loaded product reports an unavailable product")
+    func purchasingWithoutLoadedProductReportsUnavailableProduct() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+
+        let result: EntitlementPurchaseResult = await purchase(TestEntitlement.pro, with: authority)
+
+        expectProductUnavailable(result, productName: "Pro")
+    }
+
+    @Test("Throwing feature purchases without a loaded product throw an unavailable product error")
+    func throwingFeaturePurchasesWithoutLoadedProductThrowUnavailableProductError() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+
+        do {
+            _ = try await purchase(TestFeature.export, with: authority)
+            Issue.record("Purchasing a feature without a loaded product should throw.")
+        } catch {
+            expectProductUnavailable(error, productName: "Lifetime")
+        }
+    }
+
+    @Test("Throwing feature resolver purchases without a loaded product throw an unavailable product error")
+    func throwingFeatureResolverPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+        let resolver = Entitled<TestFeature, TestEntitlement>.Resolver(
+            entitlementAuthority: authority,
+            value: .export
+        )
+
+        do {
+            _ = try await purchase(resolver)
+            Issue.record("Purchasing a feature resolver without a loaded product should throw.")
+        } catch {
+            expectProductUnavailable(error, productName: "Lifetime")
+        }
+    }
+
+    @Test("Throwing purchases without a loaded product throw an unavailable product error")
+    func throwingPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+
+        do {
+            _ = try await purchase(TestProductIdentifier.yearly, with: authority)
+            Issue.record("Purchasing without a loaded product should throw.")
+        } catch {
+            expectProductUnavailable(error, productName: "com.example.entitlements.yearly")
+        }
+    }
+
+    private func expectProductUnavailable(_ result: EntitlementPurchaseResult, productName: String) {
+        switch result {
+        case let .failure(error):
+            expectProductUnavailable(error, productName: productName)
+        case .success:
+            Issue.record("Purchasing without a loaded product should fail.")
+        }
+    }
+
+    private func expectProductUnavailable(_ error: EntitlementPurchaseError, productName: String) {
+        #expect(error.errorDescription == "Product Unavailable")
+        #expect(error.failureReason == "No product is loaded for \(productName).")
     }
 }

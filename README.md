@@ -34,7 +34,11 @@ package surfaces.
 
 - [x] Strongly-typed StoreKit product identifiers.
 - [x] Domain-specific entitlement models.
+- [x] Feature requirements that keep preferred purchase options inside the unlocking entitlement set.
 - [x] Observable authority for loaded products and active entitlements.
+- [x] Explicit authority lifecycle control with `start()`, `stop()`, and `isStarted`.
+- [x] Product and entitlement refresh APIs.
+- [x] Restore-purchases support through `AppStore.sync()`.
 - [x] Resolution of `Transaction.currentEntitlements`.
 - [x] Observation of `Transaction.updates`.
 - [x] App-owned entitlement caching and debug logging.
@@ -107,18 +111,6 @@ import StoreKit
 enum AppProductIdentifier: String, CaseIterable, StoreProductIdentifier {
     case proMonthly = "com.example.app.pro.monthly"
     case proAnnual = "com.example.app.pro.annual"
-
-    static var allIDs: Set<String> {
-        Set(allCases.map(\.id))
-    }
-
-    var id: String {
-        rawValue
-    }
-
-    init?(transaction: Transaction) {
-        self.init(rawValue: transaction.productID)
-    }
 }
 ```
 
@@ -130,10 +122,6 @@ import StoreKit
 
 enum AppEntitlement: StoreEntitlement {
     case pro
-
-    var id: Self {
-        self
-    }
 
     init?(transaction: Transaction) {
         switch AppProductIdentifier(transaction: transaction) {
@@ -165,12 +153,8 @@ enum AppFeature: EntitledFeature {
 
     case export
 
-    var entitlements: Set<AppEntitlement> {
-        [.pro]
-    }
-
-    var idealEntitlement: AppEntitlement {
-        .pro
+    var entitlementRequirement: EntitlementRequirement<AppEntitlement> {
+        .init(.pro)
     }
 }
 ```
@@ -199,6 +183,9 @@ struct RootView: View {
             .environment(entitlementAuthority)
             .task {
                 await entitlementAuthority.start()
+            }
+            .onDisappear {
+                entitlementAuthority.stop()
             }
     }
 }
@@ -231,7 +218,8 @@ struct ContentView: View {
 A `StoreProductIdentifier` maps StoreKit's string product identifiers into an app-defined type. The type provides every
 identifier that should be loaded from StoreKit and decodes identifiers from transactions.
 
-e.g.
+Types that are `CaseIterable` and `RawRepresentable<String>` get default implementations for `allIDs`, `id`, and
+`init(transaction:)`.
 
 ```swift
 Product.products(for: AppProductIdentifier.allIDs)
@@ -257,6 +245,10 @@ entitlementAuthority.has(.pro)
 An `EntitledFeature` describes app functionality that requires one or more entitlements. Use features when UI code
 should ask about the capability, not the product that unlocks it.
 
+`EntitlementRequirement` keeps the preferred purchase entitlement inside the set of entitlements that unlock the
+feature.
+If the supplied set does not contain `idealEntitlement`, the requirement inserts it.
+
 e.g.
 
 ```swift
@@ -269,7 +261,8 @@ such as team plans, staff accounts, migrations, or temporary promotions.
 ### Entitlement Authority
 
 `EntitlementAuthority` is a `@MainActor`, `@Observable` object that loads products, resolves current transactions, and
-observes transaction updates. Its configuration supplies application-specific persistence and logging.
+observes transaction updates. Its configuration supplies application-specific persistence and logging. Use `start()` and
+`stop()` to control transaction observation.
 
 ```swift
 let authority = EntitlementAuthority<AppEntitlement>(
@@ -284,6 +277,19 @@ let authority = EntitlementAuthority<AppEntitlement>(
 
 `loadCachedEntitlements` should return synchronously so launch UI can reflect the last known entitlement state before
 StoreKit finishes loading.
+
+Refresh StoreKit state explicitly when app lifecycle events require it.
+
+```swift
+await authority.refreshProducts()
+await authority.refreshEntitlements()
+```
+
+Use `restorePurchases()` from explicit restore UI.
+
+```swift
+try await authority.restorePurchases()
+```
 
 ### SwiftUI
 
@@ -308,10 +314,16 @@ export.isEntitled()
 `EntitlementsUI` also includes convenience APIs for purchase animations, purchase error alerts, `ProductView`, and typed
 subscription group identifiers.
 
+```swift
+ProductView(for: AppFeature.export)
+```
+
 ### Purchases
 
 `PurchaseAction` extensions allow purchase calls to be made with entitlements, features, product identifiers, or
 `@Entitled` resolvers. Successful purchase results are processed by the authority so local entitlement state updates.
+If no loaded product exists for the requested value, the purchase fails with
+`EntitlementPurchaseError.productUnavailable`.
 
 ```swift
 import EntitlementsUI
@@ -374,8 +386,9 @@ development transaction can remain until the app's cache is reset.
 
 ### Feature Purchases Use Ideal Entitlements
 
-Purchasing a feature uses `idealEntitlement`, then that entitlement's `idealProductIdentifier`. If a feature can be
-unlocked by multiple products, choose the product that should be displayed and purchased by default.
+Purchasing a feature uses `entitlementRequirement.idealEntitlement`, then that entitlement's `idealProductIdentifier`.
+If a feature can be unlocked by multiple products, choose the product that should be displayed and purchased by default.
+`EntitlementRequirement` ensures that preferred entitlement is also part of the unlocking entitlement set.
 
 ## Contributions
 

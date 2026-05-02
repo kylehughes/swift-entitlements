@@ -1,6 +1,28 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "No product is loaded for %@." : {
+      "comment" : "Failure reason shown when an entitlement-backed product cannot be purchased.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No product is loaded for %@."
+          }
+        }
+      }
+    },
+    "Product Unavailable" : {
+      "comment" : "Title of purchase error shown when an entitlement-backed product cannot be purchased.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Product Unavailable"
+          }
+        }
+      }
+    },
     "Something Went Wrong" : {
       "comment" : "Title of generic purchase error alert or message.",
       "localizations" : {
@@ -8,6 +30,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Something Went Wrong"
+          }
+        }
+      }
+    },
+    "Try again after product loading finishes." : {
+      "comment" : "Recovery suggestion shown when an entitlement-backed product cannot be purchased.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again after product loading finishes."
           }
         }
       }
