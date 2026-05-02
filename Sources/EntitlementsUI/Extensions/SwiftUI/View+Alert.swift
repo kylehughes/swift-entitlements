@@ -5,6 +5,11 @@
 import SwiftUI
 
 extension View {
+    /// Presents an alert for a failed entitlement purchase result.
+    ///
+    /// The binding is reset to `nil` when the alert is dismissed.
+    ///
+    /// - Parameter result: A binding to the most recent entitlement purchase result.
     public func purchaseErrorAlert(for result: Binding<EntitlementPurchaseResult?>) -> some View {
         alert(
             isPresented: Binding {

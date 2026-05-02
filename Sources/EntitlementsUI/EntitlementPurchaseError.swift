@@ -6,11 +6,15 @@ import StoreKit
 
 /// Describes a purchase failure in terms suitable for SwiftUI error presentation.
 public enum EntitlementPurchaseError {
+    /// A StoreKit-specific purchase failure.
     case storeKit(StoreKit)
+
+    /// A purchase failure that cannot be classified more specifically.
     case unknown
 }
 
 extension EntitlementPurchaseError: LocalizedError {
+    /// A localized description of the purchase error.
     @inlinable
     public var errorDescription: String? {
         switch self {
@@ -19,6 +23,7 @@ extension EntitlementPurchaseError: LocalizedError {
         }
     }
 
+    /// A localized failure reason for the purchase error.
     @inlinable
     public var failureReason: String? {
         switch self {
@@ -27,6 +32,7 @@ extension EntitlementPurchaseError: LocalizedError {
         }
     }
 
+    /// A localized help anchor for the purchase error.
     @inlinable
     public var helpAnchor: String? {
         switch self {
@@ -35,6 +41,7 @@ extension EntitlementPurchaseError: LocalizedError {
         }
     }
 
+    /// A localized recovery suggestion for the purchase error.
     @inlinable
     public var recoverySuggestion: String? {
         switch self {
@@ -45,13 +52,18 @@ extension EntitlementPurchaseError: LocalizedError {
 }
 
 extension EntitlementPurchaseError {
+    /// Describes StoreKit errors that can occur while purchasing an entitlement-backed product.
     public enum StoreKit {
+        /// A StoreKit product purchase error.
         case productPurchaseError(Product.PurchaseError)
+
+        /// A general StoreKit error.
         case storeKitError(StoreKitError)
     }
 }
 
 extension EntitlementPurchaseError.StoreKit: LocalizedError {
+    /// A localized description of the StoreKit purchase error.
     @inlinable
     public var errorDescription: String? {
         switch self {
@@ -60,6 +72,7 @@ extension EntitlementPurchaseError.StoreKit: LocalizedError {
         }
     }
 
+    /// A localized failure reason for the StoreKit purchase error.
     @inlinable
     public var failureReason: String? {
         switch self {
@@ -68,6 +81,7 @@ extension EntitlementPurchaseError.StoreKit: LocalizedError {
         }
     }
 
+    /// A localized help anchor for the StoreKit purchase error.
     @inlinable
     public var helpAnchor: String? {
         switch self {
@@ -76,6 +90,7 @@ extension EntitlementPurchaseError.StoreKit: LocalizedError {
         }
     }
 
+    /// A localized recovery suggestion for the StoreKit purchase error.
     @inlinable
     public var recoverySuggestion: String? {
         switch self {

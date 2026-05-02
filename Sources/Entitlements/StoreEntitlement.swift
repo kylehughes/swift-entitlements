@@ -5,15 +5,23 @@
 import StoreKit
 
 /// Describes an app-defined entitlement that can be granted by StoreKit.
+///
+/// Conform your app's entitlement type to this protocol to map StoreKit transactions into the domain concepts your app
+/// uses for feature access.
 public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable where ID == Self {
     /// The product identifier type that can grant this entitlement.
     associatedtype ProductIdentifier: StoreProductIdentifier
 
     /// Creates an entitlement from a StoreKit transaction.
+    ///
+    /// Return `nil` when the transaction's product does not grant this entitlement type.
+    ///
     /// - Parameter transaction: The transaction to inspect.
     init?(transaction: Transaction)
 
     /// The preferred product to display or purchase for this entitlement.
+    ///
+    /// Use this when more than one product can grant the same entitlement and the UI needs a default purchase option.
     var idealProductIdentifier: ProductIdentifier { get }
 
     /// The localized user-facing entitlement title.

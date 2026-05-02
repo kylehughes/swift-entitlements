@@ -6,24 +6,36 @@ import AsyncResult
 import StoreKit
 
 /// Loads StoreKit products, observes transactions, and exposes the active entitlement set.
+///
+/// `EntitlementAuthority` is the runtime access point for entitlement-backed features. Apps create one authority for
+/// their `StoreEntitlement` type, place it in the SwiftUI environment when needed, and start it during app launch or
+/// another appropriate lifecycle boundary.
 @MainActor
 @Observable
 public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEntitlement {
+    /// The configuration type used by this authority.
     public typealias Configuration = EntitlementAuthorityConfiguration<Entitlement>
+
+    /// The loading state for the active entitlement set.
     public typealias EntitlementState = Configuration.EntitlementState
 
     /// The currently known entitlement state.
+    ///
+    /// This value starts with the app's cached state and updates as StoreKit transactions are resolved.
     public private(set) var entitlements: EntitlementState {
         didSet { configuration.storeCachedEntitlements(entitlements) }
     }
 
     /// The currently loaded StoreKit products.
+    ///
+    /// Product lookup returns `nil` while this value is in progress or failed.
     public private(set) var products: AsyncResult<[Product], any Swift.Error>
 
     private let configuration: Configuration
     private var observationTask: Task<Void, Never>?
 
-    /// Creates an authority with app-specific persistence and logging.
+    /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
+    ///
     /// - Parameter configuration: The configuration used for persistence, logging, and StoreKit behavior.
     public init(configuration: Configuration) {
         self.configuration = configuration
@@ -41,16 +53,27 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         self.products = products
     }
 
+    /// Returns whether the entitlement is not active.
+    ///
+    /// - Parameter entitlement: The entitlement to evaluate.
     @inlinable
     public func doesNotHave(_ entitlement: Entitlement) -> Bool {
         !has(entitlement)
     }
 
+    /// Returns whether none of the supplied entitlements are active.
+    ///
+    /// - Parameter entitlements: The entitlements to evaluate.
     @inlinable
     public func doesNotHave(anyOf entitlements: Set<Entitlement>) -> Bool {
         !has(anyOf: entitlements)
     }
 
+    /// Returns whether the entitlement is active.
+    ///
+    /// A failed or in-progress entitlement state is treated as not entitled.
+    ///
+    /// - Parameter entitlement: The entitlement to evaluate.
     public func has(_ entitlement: Entitlement) -> Bool {
         _$observationRegistrar.access(self, keyPath: \.entitlements)
         switch entitlements {
@@ -63,6 +86,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
+    /// Returns whether at least one of the supplied entitlements is active.
+    ///
+    /// A failed or in-progress entitlement state is treated as not entitled.
+    ///
+    /// - Parameter entitlements: The entitlements to evaluate.
     public func has(anyOf entitlements: Set<Entitlement>) -> Bool {
         _$observationRegistrar.access(self, keyPath: \.entitlements)
         switch self.entitlements {
@@ -75,16 +103,30 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
+    /// Returns whether the feature is available through its StoreKit entitlements.
+    ///
+    /// Evaluation uses only StoreKit-backed entitlements. Use the feature's alternative-condition API when access also
+    /// comes from app-specific state.
+    ///
+    /// - Parameter feature: The feature to evaluate.
     @inlinable
     public func isEntitled(to feature: some EntitledFeature<Entitlement>) -> Bool {
         has(anyOf: feature.entitlements)
     }
 
+    /// Returns whether the feature is unavailable through its StoreKit entitlements.
+    ///
+    /// - Parameter feature: The feature to evaluate.
     @inlinable
     public func isNotEntitled(to feature: some EntitledFeature<Entitlement>) -> Bool {
         !isEntitled(to: feature)
     }
 
+    /// Applies a StoreKit purchase result to the current entitlement state when the purchase completes successfully.
+    ///
+    /// Pending and cancelled purchases do not change entitlement state.
+    ///
+    /// - Parameter purchaseResult: The purchase result returned by StoreKit.
     public func process(_ purchaseResult: Product.PurchaseResult) {
         switch purchaseResult {
         case .pending: break
@@ -94,16 +136,28 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
+    /// Returns the loaded StoreKit product for the entitlement's preferred product identifier.
+    ///
+    /// - Parameter entitlement: The entitlement whose product should be returned.
     @inlinable
     public func product(for entitlement: Entitlement) -> Product? {
         product(for: entitlement.idealProductIdentifier)
     }
 
+    /// Returns the loaded StoreKit product for the feature's preferred entitlement.
+    ///
+    /// - Parameter feature: The feature whose preferred product should be returned.
     @inlinable
     public func product(for feature: some EntitledFeature<Entitlement>) -> Product? {
         product(for: feature.idealEntitlement)
     }
 
+    /// Returns the loaded StoreKit product for the product identifier.
+    ///
+    /// Returns `nil` if products are still loading, product loading failed, or the identifier is not among the loaded
+    /// products.
+    ///
+    /// - Parameter productIdentifier: The product identifier to match.
     public func product(for productIdentifier: Entitlement.ProductIdentifier) -> Product? {
         switch products {
         case let .completed(result):
@@ -119,6 +173,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
+    /// Starts product loading and transaction observation.
+    ///
+    /// Call from an app lifecycle task. The authority remains usable before `start()` completes, but its product and
+    /// entitlement state may still be in progress.
     public func start() async {
         await withTaskGroup(of: Void.self) {
             $0.addTask {
@@ -295,7 +353,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 }
 
 extension EntitlementAuthority {
+    /// Errors produced while resolving app-defined entitlements.
     public enum Error: Swift.Error {
+        /// Indicates that a StoreKit transaction could not be mapped to the app's entitlement type.
         case unknownTransactionProduct
     }
 }
@@ -304,6 +364,7 @@ extension EntitlementAuthority {
 
 extension EntitlementAuthority {
     /// Creates a debug authority with no active entitlements.
+    ///
     /// - Parameter configuration: The app-specific configuration to retain on the authority.
     public static func locked(configuration: Configuration) -> EntitlementAuthority {
         EntitlementAuthority(
@@ -314,6 +375,7 @@ extension EntitlementAuthority {
     }
 
     /// Creates a debug authority with the supplied entitlements active.
+    ///
     /// - Parameters:
     ///   - entitlements: The entitlements that should be active.
     ///   - configuration: The app-specific configuration to retain on the authority.

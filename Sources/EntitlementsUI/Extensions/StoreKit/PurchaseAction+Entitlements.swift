@@ -7,6 +7,9 @@ import StoreKit
 import SwiftUI
 
 extension PurchaseAction {
+    /// Purchases the preferred product for a feature resolver and returns the purchase result.
+    ///
+    /// - Parameter resolver: The feature resolver to purchase.
     @_disfavoredOverload
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
@@ -14,12 +17,20 @@ extension PurchaseAction {
         await self(resolver.value, with: resolver.entitlementAuthority)
     }
 
+    /// Purchases the preferred product for a feature resolver.
+    ///
+    /// - Parameter resolver: The feature resolver to purchase.
+    /// - Throws: A StoreKit purchase error.
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
     ) async throws where Value: EntitledFeature<Entitlement> {
         try await self(resolver.value, with: resolver.entitlementAuthority)
     }
 
+    /// Purchases the preferred product for a feature and returns the purchase result.
+    ///
+    /// - Parameter feature: The feature to purchase.
+    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -29,6 +40,11 @@ extension PurchaseAction {
         await self(feature.idealEntitlement, with: entitlementAuthority)
     }
 
+    /// Purchases the preferred product for a feature.
+    ///
+    /// - Parameter feature: The feature to purchase.
+    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Throws: A StoreKit purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ feature: some EntitledFeature<Entitlement>,
@@ -37,6 +53,10 @@ extension PurchaseAction {
         try await self(feature.idealEntitlement, with: entitlementAuthority)
     }
 
+    /// Purchases the preferred product for an entitlement and returns the purchase result.
+    ///
+    /// - Parameter entitlement: The entitlement to purchase.
+    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -46,6 +66,11 @@ extension PurchaseAction {
         await self(entitlement.idealProductIdentifier, with: entitlementAuthority)
     }
 
+    /// Purchases the preferred product for an entitlement.
+    ///
+    /// - Parameter entitlement: The entitlement to purchase.
+    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Throws: A StoreKit purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ entitlement: Entitlement,
@@ -54,6 +79,12 @@ extension PurchaseAction {
         try await self(entitlement.idealProductIdentifier, with: entitlementAuthority)
     }
 
+    /// Purchases a product identifier and returns the purchase result.
+    ///
+    /// Returns `.success(nil)` when the authority has no loaded product for the identifier.
+    ///
+    /// - Parameter productIdentifier: The product identifier to purchase.
+    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -76,6 +107,13 @@ extension PurchaseAction {
         }
     }
 
+    /// Purchases a product identifier.
+    ///
+    /// Returns without throwing when the authority has no loaded product for the identifier.
+    ///
+    /// - Parameter productIdentifier: The product identifier to purchase.
+    /// - Parameter entitlementAuthority: The authority that provides loaded products and processes successful results.
+    /// - Throws: A StoreKit purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,

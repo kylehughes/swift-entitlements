@@ -2,12 +2,18 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-/// Describes a feature whose availability is controlled by one or more StoreKit entitlements.
+/// Describes an app feature whose availability is controlled by one or more StoreKit entitlements.
+///
+/// Use a feature type when UI or business logic should ask about access to a capability rather than about the specific
+/// product that grants it. A feature can be unlocked by multiple entitlements and can optionally define a separate
+/// app-specific condition for non-StoreKit access.
 public protocol EntitledFeature<Entitlement>: Sendable {
     /// The app-defined entitlement type used by this feature.
     associatedtype Entitlement: StoreEntitlement
 
     /// The condition to evaluate for feature entitlement if the associated store entitlements are not present.
+    ///
+    /// Use `Never` when a feature has no alternative access path.
     associatedtype AlternativeCondition
 
     /// The entitlements that unlock this feature.
@@ -22,10 +28,18 @@ public protocol EntitledFeature<Entitlement>: Sendable {
 }
 
 extension EntitledFeature where AlternativeCondition == Never {
+    /// Provides alternative entitlement evaluation for features with no alternative access condition.
+    ///
+    /// No caller can produce the required argument. Use `isAlternativelyEntitled()` when checking the default behavior.
+    ///
+    /// - Parameter alternativeCondition: An uninhabited condition value.
     @inlinable
     public func isAlternativelyEntitled(basedOn _: Never) -> Bool {
     }
 
+    /// Returns whether the feature is available through non-StoreKit state.
+    ///
+    /// This default is always `false` for features whose `AlternativeCondition` is `Never`.
     @inlinable
     public func isAlternativelyEntitled() -> Bool {
         false

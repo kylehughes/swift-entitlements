@@ -3,6 +3,7 @@
 //
 
 extension Result {
+    /// The failure value, or `nil` when the result is successful.
     @inlinable
     public var error: Failure? {
         switch self {
