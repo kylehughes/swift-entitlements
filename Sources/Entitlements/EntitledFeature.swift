@@ -23,6 +23,10 @@ public protocol EntitledFeature<Entitlement>: Sendable {
 
 extension EntitledFeature where AlternativeCondition == Never {
     @inlinable
+    public func isAlternativelyEntitled(basedOn _: Never) -> Bool {
+    }
+
+    @inlinable
     public func isAlternativelyEntitled() -> Bool {
         false
     }

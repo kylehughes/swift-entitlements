@@ -23,5 +23,13 @@ let package = Package(
             dependencies: [.target(name: "Entitlements")],
             resources: [.process("Resources/Localizable.xcstrings")]
         ),
+        .testTarget(
+            name: "EntitlementsTests",
+            dependencies: [
+                .target(name: "Entitlements"),
+                .target(name: "EntitlementsUI"),
+                .product(name: "AsyncResult", package: "swift-async-result"),
+            ]
+        ),
     ]
 )

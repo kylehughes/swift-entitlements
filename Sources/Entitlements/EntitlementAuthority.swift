@@ -69,7 +69,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         case let .completed(result):
             switch result {
             case .failure: return false
-            case let .success(existing): return !existing.intersection(entitlements).isEmpty
+            case let .success(existing): return !existing.isDisjoint(with: entitlements)
             }
         case .inProgress: return false
         }
@@ -144,25 +144,34 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         case let .completed(result):
             switch result {
             case .failure:
-                entitlements =
+                let entitlements: EntitlementState =
                     switch Entitlement(transaction: transaction) {
                     case .none: .completed(.failure(Error.unknownTransactionProduct))
                     case let .some(entitlement): .completed(.success([entitlement]))
                     }
+                updateEntitlements(to: entitlements)
             case var .success(existing):
                 switch Entitlement(transaction: transaction) {
                 case .none: break
                 case let .some(entitlement):
                     existing.insert(entitlement)
-                    entitlements = .completed(.success(existing))
+                    updateEntitlements(to: .completed(.success(existing)))
                 }
             }
         case .inProgress:
-            entitlements =
+            let entitlements: EntitlementState =
                 switch Entitlement(transaction: transaction) {
                 case .none: .completed(.failure(Error.unknownTransactionProduct))
                 case let .some(entitlement): .completed(.success([entitlement]))
                 }
+            updateEntitlements(to: entitlements)
+        }
+    }
+
+    private func hasSameSuccessfulEntitlements(as entitlements: EntitlementState) -> Bool {
+        switch (self.entitlements, entitlements) {
+        case let (.completed(.success(current)), .completed(.success(updated))): current == updated
+        default: false
         }
     }
 
@@ -178,11 +187,23 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
+    private func logDebug(_ message: String) {
+        configuration.logDebug(message)
+    }
+
     private func observeTransactionUpdates() {
+        observationTask?.cancel()
         observationTask = Task(priority: .background) {
-            configuration.logDebug("Observing transaction updates...")
+            [weak self] in
+            self?.logDebug("Observing transaction updates...")
             for await transaction in Transaction.updates {
-                resolve(transaction)
+                guard !Task.isCancelled else {
+                    return
+                }
+                guard let self else {
+                    return
+                }
+                self.resolve(transaction)
             }
         }
     }
@@ -196,21 +217,22 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         switch entitlements {
         case let .completed(result):
             switch result {
-            case .failure: entitlements = .completed(.success([]))
+            case .failure: updateEntitlements(to: .completed(.success([])))
             case var .success(existing):
                 switch Entitlement(transaction: transaction) {
                 case .none: break
                 case let .some(entitlement):
                     existing.remove(entitlement)
-                    entitlements = .completed(.success(existing))
+                    updateEntitlements(to: .completed(.success(existing)))
                 }
             }
         case .inProgress:
-            entitlements =
+            let entitlements: EntitlementState =
                 switch Entitlement(transaction: transaction) {
                 case .none: .completed(.failure(Error.unknownTransactionProduct))
                 case .some: .completed(.success([]))
                 }
+            updateEntitlements(to: entitlements)
         }
     }
 
@@ -220,16 +242,16 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             switch entitlements {
             case let .completed(result):
                 switch result {
-                case .failure: entitlements = .completed(.failure(error))
+                case .failure: updateEntitlements(to: .completed(.failure(error)))
                 case var .success(existing):
                     switch Entitlement(transaction: transaction) {
                     case .none: break
                     case let .some(entitlement):
                         existing.remove(entitlement)
-                        entitlements = .completed(.success(existing))
+                        updateEntitlements(to: .completed(.success(existing)))
                     }
                 }
-            case .inProgress: entitlements = .completed(.failure(error))
+            case .inProgress: updateEntitlements(to: .completed(.failure(error)))
             }
         case let .verified(transaction): resolve(transaction)
         }
@@ -258,10 +280,17 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
 
         if doesNotHaveAnyEntitlements {
-            entitlements = .completed(.success([]))
+            updateEntitlements(to: .completed(.success([])))
         }
 
         configuration.logDebug("Finished loading and resolving current entitlements.")
+    }
+
+    private func updateEntitlements(to entitlements: EntitlementState) {
+        guard !hasSameSuccessfulEntitlements(as: entitlements) else {
+            return
+        }
+        self.entitlements = entitlements
     }
 }
 
