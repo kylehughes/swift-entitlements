@@ -51,9 +51,9 @@ actor requirements, StoreKit boundaries, and app-owned responsibilities. Avoid d
 Keep `README.md` aligned with the public package surface when adding targets, capabilities, requirements, or notable
 behavior. Use realistic StoreKit and SwiftUI examples.
 
-UIKit and AppKit affordances belong in the core `Entitlements` target when they do not require SwiftUI. Prefer
-`EntitlementAuthority.observeState(_:)` for `@Observable` view models and controllers that need to rerender from
-authority state.
+UIKit affordances belong in the core `Entitlements` target when they do not require SwiftUI. Prefer native
+`updateProperties()` observation for UIKit views and view controllers. Use `EntitlementAuthority.observeState(_:)` for
+manual bridges outside UIKit's properties update pass.
 
 ## Testing Guidelines
 

@@ -291,36 +291,39 @@ Use `restorePurchases()` from explicit restore UI.
 try await authority.restorePurchases()
 ```
 
-UIKit and AppKit code can observe the same authority without importing `EntitlementsUI`. Retain the observation token
-for as long as updates should run. The update runs immediately, then reruns when the authority state read by the update
-changes.
+UIKit code can observe the same authority without importing `EntitlementsUI`. On iOS 26 and later, UIKit tracks
+`@Observable` reads made from `UIView.updateProperties()` and `UIViewController.updateProperties()`, then schedules a
+properties update when those reads change.
 
 ```swift
 import Entitlements
-import Observation
+import UIKit
 
 @MainActor
-@Observable
-final class ExportViewModel {
+final class ExportViewController: UIViewController {
     private let entitlementAuthority: EntitlementAuthority<AppEntitlement>
-
-    @ObservationIgnored
-    private var entitlementObservation: EntitlementAuthorityObservation<AppEntitlement>?
-
-    var isExportEnabled = false
+    private let exportButton = UIButton(type: .system)
 
     init(entitlementAuthority: EntitlementAuthority<AppEntitlement>) {
         self.entitlementAuthority = entitlementAuthority
-        entitlementObservation = entitlementAuthority.observeState { [weak self] authority in
-            self?.isExportEnabled = authority.isEntitled(to: AppFeature.export)
-        }
+        super.init(nibName: nil, bundle: nil)
     }
 
-    func start() async {
-        await entitlementAuthority.start()
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        exportButton.isEnabled = entitlementAuthority.isEntitled(to: AppFeature.export)
     }
 }
 ```
+
+Use `observeState(_:)` for manual bridges outside UIKit's native properties update pass, such as an app-owned
+`@Observable` model object or a controller that centralizes updates somewhere other than `updateProperties()`. Retain the
+observation token for as long as updates should run.
 
 ### SwiftUI
 
