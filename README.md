@@ -1,15 +1,15 @@
 # Entitlements
 
-[![Platform Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2FEntitlements%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/kylehughes/Entitlements)
-[![Swift Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2FEntitlements%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/kylehughes/Entitlements)
+[![Platform Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2Fswift-entitlements%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/kylehughes/swift-entitlements)
+[![Swift Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2Fswift-entitlements%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/kylehughes/swift-entitlements)
 
 *Type-safe StoreKit entitlements for Swift and SwiftUI.*
 
 ## About
 
-Entitlements provides a small, app-defined layer between StoreKit transactions and feature access. It centralizes product
-loading, current entitlement resolution, transaction observation, cached launch state, and SwiftUI access around the
-types that matter to an app.
+Entitlements provides a small, app-defined layer between StoreKit transactions and feature access. It centralizes
+product loading, current entitlement resolution, transaction observation, cached launch state, and SwiftUI access around
+the types that matter to an app.
 
 The framework encourages:
 
@@ -23,6 +23,9 @@ application concerns.
 
 All constraints of [`Product`][product-docs], [`Transaction`][transaction-docs], and StoreKit configuration apply.
 Familiarity with StoreKit products, purchases, subscriptions, and transaction verification is recommended.
+
+Entitlements is documented with public API comments and backed by a Swift Testing suite that covers the core and SwiftUI
+package surfaces.
 
 [product-docs]: https://developer.apple.com/documentation/storekit/product
 [transaction-docs]: https://developer.apple.com/documentation/storekit/transaction
@@ -39,6 +42,8 @@ Familiarity with StoreKit products, purchases, subscriptions, and transaction ve
 - [x] SwiftUI access through `@Entitled`.
 - [x] StoreKit `ProductView` and `PurchaseAction` conveniences.
 - [x] Debug-only locked and unlocked authorities.
+- [x] Public API documentation.
+- [x] Swift Testing coverage for core and SwiftUI APIs.
 - [x] Swift 6 language mode support.
 
 ## Supported Platforms
@@ -48,12 +53,13 @@ Familiarity with StoreKit products, purchases, subscriptions, and transaction ve
 
 ## Requirements
 
-- Swift 6.2+
-- Xcode 26.0+
+- Swift 6.3+
+- Xcode 26.4+
 
 ## Documentation
 
-Documentation is currently provided by this README and the public API documentation in source.
+Documentation is provided by this README and public API comments in source. The README explains the package model and
+common workflows; symbol documentation describes API contracts, parameters, return behavior, and StoreKit boundaries.
 
 ## Installation
 
@@ -63,7 +69,7 @@ Until a version tag exists, depend on `main`.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kylehughes/Entitlements.git", branch: "main"),
+    .package(url: "https://github.com/kylehughes/swift-entitlements.git", branch: "main"),
 ]
 ```
 
@@ -75,6 +81,20 @@ dependencies: [
     .product(name: "EntitlementsUI", package: "Entitlements"),
 ]
 ```
+
+## Development
+
+Run local validation with SwiftPM.
+
+```sh
+swift build
+```
+
+```sh
+swift test
+```
+
+`Package.resolved` is generated locally by SwiftPM and is not tracked by this repository.
 
 ## Quick Start
 
@@ -234,8 +254,8 @@ entitlementAuthority.has(.pro)
 
 ### Features
 
-An `EntitledFeature` describes app functionality that requires one or more entitlements. Use features when UI code should
-ask about the capability, not the product that unlocks it.
+An `EntitledFeature` describes app functionality that requires one or more entitlements. Use features when UI code
+should ask about the capability, not the product that unlocks it.
 
 e.g.
 

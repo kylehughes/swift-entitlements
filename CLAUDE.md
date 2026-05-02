@@ -4,7 +4,7 @@
 
 This repository is a Swift Package Manager package named `Entitlements`.
 
-- `Package.swift` declares Swift tools version 6.2, iOS 26, and macOS 26.
+- `Package.swift` declares Swift tools version 6.3, iOS 26, and macOS 26.
 - `Sources/Entitlements/` contains the core StoreKit entitlement model and `EntitlementAuthority`.
 - `Sources/EntitlementsUI/` contains SwiftUI-facing helpers, property wrappers, and purchase UI extensions.
 - `Sources/EntitlementsUI/Resources/Localizable.xcstrings` stores localized UI strings for the `EntitlementsUI` target.
@@ -41,11 +41,21 @@ states difficult to represent. Public APIs should read naturally at the call sit
 Keep source files focused on one primary type or a narrow extension group. Preserve the existing copyright header in new
 Swift files. Use `@MainActor`, `Sendable`, and `@inlinable` deliberately where they express the API contract.
 
+## Documentation Guidelines
+
+Document public API contracts with Swift doc comments. Explain what callers can rely on: parameters, return behavior,
+actor requirements, StoreKit boundaries, and app-owned responsibilities. Avoid describing private implementation flow.
+
+Keep `README.md` aligned with the public package surface when adding targets, capabilities, requirements, or notable
+behavior. Use realistic StoreKit and SwiftUI examples.
+
 ## Testing Guidelines
 
 Use Swift Testing for new tests. Name test files after the behavior under test, such as
 `EntitlementAuthorityTests.swift`. Prefer behavioral test names that describe the expected outcome. Cover entitlement
 resolution, product lookup, transaction handling, and UI resolver behavior when changing those areas.
+
+Do not commit `Package.resolved`; SwiftPM generates it locally during builds and tests.
 
 ## Commit & Pull Request Guidelines
 
