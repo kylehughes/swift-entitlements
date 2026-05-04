@@ -1,0 +1,60 @@
+//
+//  Copyright © 2026 Kyle Hughes. All rights reserved.
+//
+
+import StoreKit
+
+/// Convenience configuration factories for common entitlement caching patterns.
+extension EntitlementAuthorityConfiguration {
+    /// Creates a configuration that maps app-owned optional entitlement storage into authority state.
+    ///
+    /// The app owns the storage mechanism. The configuration converts `nil` into an in-progress entitlement state,
+    /// stores successful entitlement sets, and clears storage for in-progress or failed states.
+    ///
+    /// - Parameter loadEntitlements: The closure used to load cached entitlements from app storage.
+    /// - Parameter storeEntitlements: The closure used to store cached entitlements in app storage. `nil` clears the
+    ///   cache.
+    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure used to decide whether StoreKit entitlement
+    ///   resolution should run.
+    /// - Parameter logDebug: The closure used to record debug-level diagnostic messages.
+    /// - Parameter syncPurchasesWithAppStore: The closure used to ask the App Store to sync purchases.
+    public static func cached(
+        loadEntitlements: @escaping @MainActor () -> Set<Entitlement>?,
+        storeEntitlements: @escaping @MainActor (Set<Entitlement>?) -> Void,
+        shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
+        logDebug: @escaping @MainActor (String) -> Void = { _ in },
+        syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = { try await AppStore.sync() }
+    ) -> Self {
+        Self(
+            loadCachedEntitlements: {
+                switch loadEntitlements() {
+                case let .some(entitlements):
+                    logDebug("Loaded cached entitlements: \(entitlements)")
+                    return .completed(.success(entitlements))
+                case .none:
+                    logDebug("No cached entitlements found.")
+                    return .inProgress
+                }
+            },
+            storeCachedEntitlements: {
+                switch $0 {
+                case .inProgress:
+                    logDebug("Cleared cached entitlements because entitlement loading reset.")
+                    storeEntitlements(nil)
+                case let .completed(result):
+                    switch result {
+                    case let .success(entitlements):
+                        logDebug("Stored cached entitlements: \(entitlements)")
+                        storeEntitlements(entitlements)
+                    case .failure:
+                        logDebug("Cleared cached entitlements because entitlement loading failed.")
+                        storeEntitlements(nil)
+                    }
+                }
+            },
+            shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
+            logDebug: logDebug,
+            syncPurchasesWithAppStore: syncPurchasesWithAppStore
+        )
+    }
+}

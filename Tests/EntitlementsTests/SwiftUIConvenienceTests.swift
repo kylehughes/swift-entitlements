@@ -116,8 +116,8 @@ struct SwiftUIConvenienceTests {
             value: .sync
         )
 
-        _ = EmptyView().animation(forPurchaseOf: entitlement)
-        _ = EmptyView().animation(forPurchaseOf: feature)
+        _ = EmptyView().animation(onPurchaseOf: entitlement)
+        _ = EmptyView().animation(onPurchaseOf: feature)
     }
 
     @Test("Purchase error alerts can bind directly to entitlement purchase errors")
@@ -146,6 +146,20 @@ struct SwiftUIConvenienceTests {
 
         _ = EmptyView().entitlementAuthority(authority)
         _ = EmptyView().entitlementAuthority(authority, startsAutomatically: false)
+    }
+
+    @Test("Views can install preview entitlement authorities")
+    func viewsCanInstallPreviewEntitlementAuthorities() {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+
+        _ = EmptyView().previewEntitlementAuthority(authority)
+        _ = EmptyView().previewEntitlementAuthority(lockedFor: TestEntitlement.self, configuration: makeConfiguration())
+        _ = EmptyView().previewEntitlementAuthority(unlockedWith: [.pro], configuration: makeConfiguration())
+    }
+
+    @Test("Wrappers support inferred features and explicit entitlements")
+    func wrappersSupportInferredFeaturesAndExplicitEntitlements() {
+        _ = WrapperConvenienceView()
     }
 
     @Test("Purchasing a feature resolver without a loaded product reports its preferred entitlement")
@@ -247,5 +261,19 @@ struct SwiftUIConvenienceTests {
     private func expectProductUnavailable(_ error: EntitlementPurchaseError, productName: String) {
         #expect(error.errorDescription == "Product Unavailable")
         #expect(error.failureReason == "No product is loaded for \(productName).")
+    }
+}
+
+private struct WrapperConvenienceView: View {
+    @EntitledFeature(.inferredFeature)
+    private var feature
+
+    @Entitled<TestEntitlement, TestEntitlement>(.pro)
+    private var entitlement
+
+    var body: some View {
+        EmptyView()
+            .animation(onPurchaseOf: entitlement)
+            .animation(onPurchaseOf: feature)
     }
 }

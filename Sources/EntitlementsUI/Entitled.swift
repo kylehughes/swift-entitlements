@@ -36,7 +36,7 @@ public struct Entitled<Value, Entitlement>: DynamicProperty where Entitlement: S
 extension Entitled: Sendable where Value: Sendable {
 }
 
-extension Entitled where Value: EntitledFeature<Entitlement> {
+extension Entitled where Value: EntitlementFeature<Entitlement> {
     /// Creates a property wrapper for an entitlement-backed feature.
     ///
     /// - Parameter feature: The feature to resolve from the environment.
@@ -80,14 +80,14 @@ extension Entitled {
 extension Entitled.Resolver: Sendable where Value: Sendable {
 }
 
-extension Entitled.Resolver where Value: EntitledFeature<Entitlement> {
+extension Entitled.Resolver where Value: EntitlementFeature<Entitlement> {
     /// Returns whether the feature is available through StoreKit entitlements or the alternative condition.
     ///
     /// - Parameter alternativeCondition: The app-defined condition to evaluate when StoreKit entitlements are absent.
     @MainActor
     @inlinable
-    public func isEntitled(including alternativeCondition: Value.AlternativeCondition) -> Bool {
-        entitlementAuthority.isEntitled(to: value, including: alternativeCondition)
+    public func isEntitled(given alternativeCondition: Value.AlternativeCondition) -> Bool {
+        entitlementAuthority.isEntitled(to: value, given: alternativeCondition)
     }
 
     /// Returns whether the feature is unavailable through both StoreKit entitlements and the alternative condition.
@@ -95,12 +95,12 @@ extension Entitled.Resolver where Value: EntitledFeature<Entitlement> {
     /// - Parameter alternativeCondition: The app-defined condition to evaluate when StoreKit entitlements are absent.
     @MainActor
     @inlinable
-    public func isNotEntitled(including alternativeCondition: Value.AlternativeCondition) -> Bool {
-        !isEntitled(including: alternativeCondition)
+    public func isNotEntitled(given alternativeCondition: Value.AlternativeCondition) -> Bool {
+        !isEntitled(given: alternativeCondition)
     }
 }
 
-extension Entitled.Resolver where Value: EntitledFeature<Entitlement>, Value.AlternativeCondition == Never {
+extension Entitled.Resolver where Value: EntitlementFeature<Entitlement>, Value.AlternativeCondition == Never {
     /// Returns whether the feature is available through StoreKit entitlements.
     @MainActor
     @inlinable

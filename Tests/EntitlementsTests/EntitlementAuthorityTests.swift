@@ -16,10 +16,10 @@ struct EntitlementAuthorityTests {
 
         #expect(!authority.has(.pro))
         #expect(!authority.has(anyOf: [.pro, .lifetime]))
-        #expect(!authority.isEntitled(to: TestFeature.sync, including: false))
-        #expect(authority.isEntitled(to: TestFeature.sync, including: true))
-        #expect(authority.isNotEntitled(to: TestFeature.sync, including: false))
-        #expect(!authority.isNotEntitled(to: TestFeature.sync, including: true))
+        #expect(!authority.isEntitled(to: TestFeature.sync, given: false))
+        #expect(authority.isEntitled(to: TestFeature.sync, given: true))
+        #expect(authority.isNotEntitled(to: TestFeature.sync, given: false))
+        #expect(!authority.isNotEntitled(to: TestFeature.sync, given: true))
         #expect(authority.isNotEntitled(to: StoreOnlyFeature.archive))
     }
 

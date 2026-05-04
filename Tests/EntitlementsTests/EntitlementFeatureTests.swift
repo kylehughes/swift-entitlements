@@ -5,24 +5,24 @@
 import Entitlements
 import Testing
 
-@Suite("Entitled Feature")
-struct EntitledFeatureTests {
+@Suite("Entitlement Feature")
+struct EntitlementFeatureTests {
     @Test("Features expose the entitlements that unlock them")
     func featuresExposeUnlockingEntitlements() {
         #expect(TestFeature.export.entitlements == [.pro, .lifetime])
         #expect(TestFeature.sync.entitlements == [.pro])
-        #expect(TestFeature.export.idealEntitlement == .lifetime)
-        #expect(TestFeature.sync.idealEntitlement == .pro)
+        #expect(TestFeature.export.preferredEntitlement == .lifetime)
+        #expect(TestFeature.sync.preferredEntitlement == .pro)
     }
 
-    @Test("Requirements always include their ideal entitlement")
-    func requirementsAlwaysIncludeIdealEntitlement() {
+    @Test("Requirements always include their preferred entitlement")
+    func requirementsAlwaysIncludePreferredEntitlement() {
         let requirement = EntitlementRequirement<TestEntitlement>(
-            idealEntitlement: .lifetime,
+            preferredEntitlement: .lifetime,
             entitlements: [.pro]
         )
 
-        #expect(requirement.idealEntitlement == .lifetime)
+        #expect(requirement.preferredEntitlement == .lifetime)
         #expect(requirement.entitlements == [.pro, .lifetime])
         #expect(requirement.contains(.lifetime))
     }

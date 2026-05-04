@@ -21,7 +21,7 @@ extension ProductView where Icon == EmptyView, PlaceholderIcon == EmptyView {
     /// - Parameter feature: The feature resolver to display a StoreKit product for.
     @inlinable
     public init<Feature, Entitlement>(for feature: Entitled<Feature, Entitlement>.Resolver)
-    where Feature: EntitledFeature<Entitlement> {
+    where Feature: EntitlementFeature<Entitlement> {
         self.init(for: feature.value)
     }
 
@@ -30,15 +30,15 @@ extension ProductView where Icon == EmptyView, PlaceholderIcon == EmptyView {
     /// - Parameter entitlement: The entitlement to display a StoreKit product for.
     @inlinable
     public init<Entitlement>(for entitlement: Entitlement) where Entitlement: StoreEntitlement {
-        self.init(id: entitlement.idealProductIdentifier.id)
+        self.init(id: entitlement.preferredProductIdentifier.id)
     }
 
     /// Creates a product view for a feature's preferred entitlement.
     ///
     /// - Parameter feature: The feature to display a StoreKit product for.
     @inlinable
-    public init<Feature, Entitlement>(for feature: Feature) where Feature: EntitledFeature<Entitlement> {
-        self.init(for: feature.entitlementRequirement.idealEntitlement)
+    public init<Feature, Entitlement>(for feature: Feature) where Feature: EntitlementFeature<Entitlement> {
+        self.init(for: feature.entitlementRequirement.preferredEntitlement)
     }
 }
 
@@ -67,7 +67,7 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
         for feature: Entitled<Feature, Entitlement>.Resolver,
         prefersPromotionalIcon: Bool = false,
         @ViewBuilder icon: () -> Icon
-    ) where Feature: EntitledFeature<Entitlement> {
+    ) where Feature: EntitlementFeature<Entitlement> {
         self.init(for: feature.value, prefersPromotionalIcon: prefersPromotionalIcon, icon: icon)
     }
 
@@ -82,7 +82,7 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
         prefersPromotionalIcon: Bool = false,
         @ViewBuilder icon: () -> Icon
     ) where Entitlement: StoreEntitlement {
-        self.init(id: entitlement.idealProductIdentifier.id, prefersPromotionalIcon: prefersPromotionalIcon, icon: icon)
+        self.init(id: entitlement.preferredProductIdentifier.id, prefersPromotionalIcon: prefersPromotionalIcon, icon: icon)
     }
 
     /// Creates a product view for a feature's preferred entitlement with a custom icon.
@@ -95,9 +95,9 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
         for feature: Feature,
         prefersPromotionalIcon: Bool = false,
         @ViewBuilder icon: () -> Icon
-    ) where Feature: EntitledFeature<Entitlement> {
+    ) where Feature: EntitlementFeature<Entitlement> {
         self.init(
-            for: feature.entitlementRequirement.idealEntitlement,
+            for: feature.entitlementRequirement.preferredEntitlement,
             prefersPromotionalIcon: prefersPromotionalIcon
         ) {
             icon()
@@ -151,7 +151,7 @@ extension ProductView {
         for feature: Entitled<Feature, Entitlement>.Resolver,
         @ViewBuilder icon: @escaping (ProductIconPhase) -> Icon,
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
-    ) where Feature: EntitledFeature<Entitlement> {
+    ) where Feature: EntitlementFeature<Entitlement> {
         self.init(for: feature.value, icon: icon, placeholderIcon: placeholderIcon)
     }
 
@@ -167,7 +167,7 @@ extension ProductView {
         prefersPromotionalIcon: Bool = false,
         @ViewBuilder icon: () -> Icon,
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
-    ) where Feature: EntitledFeature<Entitlement> {
+    ) where Feature: EntitlementFeature<Entitlement> {
         self.init(
             for: feature.value,
             prefersPromotionalIcon: prefersPromotionalIcon,
@@ -187,7 +187,7 @@ extension ProductView {
         @ViewBuilder icon: @escaping (ProductIconPhase) -> Icon,
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) where Entitlement: StoreEntitlement {
-        self.init(id: entitlement.idealProductIdentifier.id, icon: icon, placeholderIcon: placeholderIcon)
+        self.init(id: entitlement.preferredProductIdentifier.id, icon: icon, placeholderIcon: placeholderIcon)
     }
 
     /// Creates a product view for an entitlement's preferred product with custom icons.
@@ -204,7 +204,7 @@ extension ProductView {
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) where Entitlement: StoreEntitlement {
         self.init(
-            id: entitlement.idealProductIdentifier.id,
+            id: entitlement.preferredProductIdentifier.id,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon,
             placeholderIcon: placeholderIcon
@@ -221,8 +221,8 @@ extension ProductView {
         for feature: Feature,
         @ViewBuilder icon: @escaping (ProductIconPhase) -> Icon,
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
-    ) where Feature: EntitledFeature<Entitlement> {
-        self.init(for: feature.entitlementRequirement.idealEntitlement, icon: icon, placeholderIcon: placeholderIcon)
+    ) where Feature: EntitlementFeature<Entitlement> {
+        self.init(for: feature.entitlementRequirement.preferredEntitlement, icon: icon, placeholderIcon: placeholderIcon)
     }
 
     /// Creates a product view for a feature's preferred entitlement with custom icons.
@@ -237,9 +237,9 @@ extension ProductView {
         prefersPromotionalIcon: Bool = false,
         @ViewBuilder icon: () -> Icon,
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
-    ) where Feature: EntitledFeature<Entitlement> {
+    ) where Feature: EntitlementFeature<Entitlement> {
         self.init(
-            for: feature.entitlementRequirement.idealEntitlement,
+            for: feature.entitlementRequirement.preferredEntitlement,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon,
             placeholderIcon: placeholderIcon

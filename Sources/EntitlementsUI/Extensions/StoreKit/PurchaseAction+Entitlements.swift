@@ -13,7 +13,7 @@ extension PurchaseAction {
     @_disfavoredOverload
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
-    ) async -> EntitlementPurchaseResult where Value: EntitledFeature<Entitlement> {
+    ) async -> EntitlementPurchaseResult where Value: EntitlementFeature<Entitlement> {
         do {
             return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
         } catch {
@@ -27,7 +27,7 @@ extension PurchaseAction {
     /// - Throws: An entitlement purchase error.
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
-    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Value: EntitledFeature<Entitlement> {
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Value: EntitlementFeature<Entitlement> {
         try await self(resolver.value, with: resolver.entitlementAuthority)
     }
 
@@ -39,7 +39,7 @@ extension PurchaseAction {
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
-        _ feature: some EntitledFeature<Entitlement>,
+        _ feature: some EntitlementFeature<Entitlement>,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult {
         do {
@@ -57,10 +57,10 @@ extension PurchaseAction {
     /// - Throws: An entitlement purchase error.
     @inlinable
     public func callAsFunction<Entitlement>(
-        _ feature: some EntitledFeature<Entitlement>,
+        _ feature: some EntitlementFeature<Entitlement>,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await self(feature.entitlementRequirement.idealEntitlement, with: entitlementAuthority)
+        try await self(feature.entitlementRequirement.preferredEntitlement, with: entitlementAuthority)
     }
 
     /// Purchases the preferred product for an entitlement and returns the purchase result.
@@ -93,7 +93,7 @@ extension PurchaseAction {
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         try await purchaseProduct(
-            entitlement.idealProductIdentifier,
+            entitlement.preferredProductIdentifier,
             with: entitlementAuthority,
             productName: entitlement.title
         )

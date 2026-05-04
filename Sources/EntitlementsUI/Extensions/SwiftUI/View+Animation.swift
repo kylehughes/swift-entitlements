@@ -10,7 +10,7 @@ extension View {
     ///
     /// - Parameter resolver: The entitlement resolver to animate entitlement state changes for.
     public func animation<Entitlement>(
-        forPurchaseOf resolver: Entitled<Entitlement, Entitlement>.Resolver
+        onPurchaseOf resolver: Entitled<Entitlement, Entitlement>.Resolver
     ) -> some View where Entitlement: StoreEntitlement {
         animation(.default, value: resolver.entitlementAuthority.has(resolver.value))
     }
@@ -19,8 +19,8 @@ extension View {
     ///
     /// - Parameter resolver: The feature resolver to animate entitlement state changes for.
     public func animation<Value, Entitlement>(
-        forPurchaseOf resolver: Entitled<Value, Entitlement>.Resolver
-    ) -> some View where Value: EntitledFeature<Entitlement> {
+        onPurchaseOf resolver: Entitled<Value, Entitlement>.Resolver
+    ) -> some View where Value: EntitlementFeature<Entitlement> {
         animation(.default, value: resolver.entitlementAuthority.isEntitled(to: resolver.value))
     }
 }

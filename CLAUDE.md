@@ -39,8 +39,8 @@ Reduce cognitive load and keep the public surface app-shaped. The package exists
 entitlements, not raw StoreKit product strings.
 
 Prefer type-system constraints over runtime checks. `StoreProductIdentifier`, `StoreEntitlement`,
-`EntitledFeature`, and `EntitlementRequirement` should make invalid or drifting product/feature relationships difficult
-to represent.
+`EntitlementFeature`, and `EntitlementRequirement` should make invalid or drifting product/feature relationships
+difficult to represent.
 
 Keep StoreKit policy app-owned. This package must not choose persistence, logging, subscription grouping strategy,
 receipt validation, server policy, or product configuration. Expose hooks and stable semantics; leave app decisions to
@@ -70,7 +70,7 @@ Key types:
 - `StoreProductIdentifier`: Typed StoreKit product identifiers.
 - `StoreEntitlement`: Domain-specific access granted by StoreKit transactions.
 - `EntitlementRequirement`: A checked relationship between unlocking entitlements and the preferred purchase option.
-- `EntitledFeature`: Feature-level access expressed in terms of entitlements, with optional non-StoreKit conditions.
+- `EntitlementFeature`: Feature-level access expressed in terms of entitlements, with optional non-StoreKit conditions.
 - `EntitlementAuthority`: A `@MainActor`, `@Observable` runtime authority for products, entitlements, lifecycle, and
   transaction processing.
 - `EntitlementAuthorityObservation`: A cancellable manual Observation bridge for non-SwiftUI consumers.
@@ -82,7 +82,8 @@ should translate typed package values into native StoreKit and SwiftUI APIs with
 
 Key surfaces:
 
-- `@Entitled`: Resolves entitlements and features from SwiftUI environment.
+- `@EntitledFeature`: Resolves features from the SwiftUI environment.
+- `@Entitled`: Resolves entitlements from the SwiftUI environment and provides the low-level generic resolver.
 - `View.entitlementAuthority(_:startsAutomatically:)`: Installs and optionally starts/stops an authority.
 - `ProductView(for:)`: Typed StoreKit product view initializers for entitlements, features, and resolvers.
 - `PurchaseAction` extensions: Typed purchase helpers that process successful purchases through the authority.
@@ -155,7 +156,7 @@ ProductView(for: AppFeature.export)
 ```
 
 Prefer typed overloads over raw strings when the package already has a domain type. If an overload accepts a feature,
-route through its `entitlementRequirement.idealEntitlement` so purchase and display behavior stay consistent.
+route through its `entitlementRequirement.preferredEntitlement` so purchase and display behavior stay consistent.
 
 Use `EntitlementRequirement` when modeling feature access. It guarantees the preferred purchase entitlement is also in
 the unlocking set.

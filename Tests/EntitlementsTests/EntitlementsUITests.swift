@@ -33,10 +33,10 @@ struct EntitlementsUITests {
             value: .sync
         )
 
-        #expect(!resolver.isEntitled(including: false))
-        #expect(resolver.isNotEntitled(including: false))
-        #expect(resolver.isEntitled(including: true))
-        #expect(!resolver.isNotEntitled(including: true))
+        #expect(!resolver.isEntitled(given: false))
+        #expect(resolver.isNotEntitled(given: false))
+        #expect(resolver.isEntitled(given: true))
+        #expect(!resolver.isNotEntitled(given: true))
     }
 
     @Test("Result error returns failures and hides successes")

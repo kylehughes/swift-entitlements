@@ -7,7 +7,7 @@
 /// Use a feature type when UI or business logic should ask about access to a capability rather than about the specific
 /// product that grants it. A feature can be unlocked by multiple entitlements and can optionally define a separate
 /// app-specific condition for non-StoreKit access.
-public protocol EntitledFeature<Entitlement>: Sendable {
+public protocol EntitlementFeature<Entitlement>: Sendable {
     /// The app-defined entitlement type used by this feature.
     associatedtype Entitlement: StoreEntitlement
 
@@ -25,7 +25,7 @@ public protocol EntitledFeature<Entitlement>: Sendable {
     func isAlternativelyEntitled(basedOn alternativeCondition: AlternativeCondition) -> Bool
 }
 
-extension EntitledFeature {
+extension EntitlementFeature {
     /// The entitlements that unlock this feature.
     @inlinable
     public var entitlements: Set<Entitlement> {
@@ -34,12 +34,12 @@ extension EntitledFeature {
 
     /// The preferred entitlement to display or purchase for this feature.
     @inlinable
-    public var idealEntitlement: Entitlement {
-        entitlementRequirement.idealEntitlement
+    public var preferredEntitlement: Entitlement {
+        entitlementRequirement.preferredEntitlement
     }
 }
 
-extension EntitledFeature where AlternativeCondition == Never {
+extension EntitlementFeature where AlternativeCondition == Never {
     /// Provides alternative entitlement evaluation for features with no alternative access condition.
     ///
     /// No caller can produce the required argument. Use `isAlternativelyEntitled()` when checking the default behavior.

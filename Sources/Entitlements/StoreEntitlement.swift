@@ -22,7 +22,7 @@ public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable wher
     /// The preferred product to display or purchase for this entitlement.
     ///
     /// Use this when more than one product can grant the same entitlement and the UI needs a default purchase option.
-    var idealProductIdentifier: ProductIdentifier { get }
+    var preferredProductIdentifier: ProductIdentifier { get }
 
     /// The localized user-facing entitlement title.
     var title: String { get }

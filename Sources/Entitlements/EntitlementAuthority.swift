@@ -120,7 +120,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter feature: The feature to evaluate.
     @inlinable
-    public func isEntitled(to feature: some EntitledFeature<Entitlement>) -> Bool {
+    public func isEntitled(to feature: some EntitlementFeature<Entitlement>) -> Bool {
         has(anyOf: feature.entitlementRequirement.entitlements)
     }
 
@@ -131,8 +131,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     @inlinable
     public func isEntitled<Feature>(
         to feature: Feature,
-        including alternativeCondition: Feature.AlternativeCondition
-    ) -> Bool where Feature: EntitledFeature<Entitlement> {
+        given alternativeCondition: Feature.AlternativeCondition
+    ) -> Bool where Feature: EntitlementFeature<Entitlement> {
         isEntitled(to: feature) || feature.isAlternativelyEntitled(basedOn: alternativeCondition)
     }
 
@@ -140,7 +140,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter feature: The feature to evaluate.
     @inlinable
-    public func isNotEntitled(to feature: some EntitledFeature<Entitlement>) -> Bool {
+    public func isNotEntitled(to feature: some EntitlementFeature<Entitlement>) -> Bool {
         !isEntitled(to: feature)
     }
 
@@ -151,9 +151,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     @inlinable
     public func isNotEntitled<Feature>(
         to feature: Feature,
-        including alternativeCondition: Feature.AlternativeCondition
-    ) -> Bool where Feature: EntitledFeature<Entitlement> {
-        !isEntitled(to: feature, including: alternativeCondition)
+        given alternativeCondition: Feature.AlternativeCondition
+    ) -> Bool where Feature: EntitlementFeature<Entitlement> {
+        !isEntitled(to: feature, given: alternativeCondition)
     }
 
     /// Runs the update immediately and again when the authority state read by the update changes.
@@ -188,15 +188,15 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// - Parameter entitlement: The entitlement to get a loaded StoreKit product for.
     @inlinable
     public func product(for entitlement: Entitlement) -> Product? {
-        product(for: entitlement.idealProductIdentifier)
+        product(for: entitlement.preferredProductIdentifier)
     }
 
     /// Returns the loaded StoreKit product for the feature's preferred entitlement.
     ///
     /// - Parameter feature: The feature to get a loaded StoreKit product for.
     @inlinable
-    public func product(for feature: some EntitledFeature<Entitlement>) -> Product? {
-        product(for: feature.entitlementRequirement.idealEntitlement)
+    public func product(for feature: some EntitlementFeature<Entitlement>) -> Product? {
+        product(for: feature.entitlementRequirement.preferredEntitlement)
     }
 
     /// Returns the loaded StoreKit product for the product identifier.

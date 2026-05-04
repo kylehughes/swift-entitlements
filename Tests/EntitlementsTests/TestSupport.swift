@@ -27,7 +27,7 @@ enum TestEntitlement: String, StoreEntitlement {
         }
     }
 
-    var idealProductIdentifier: TestProductIdentifier {
+    var preferredProductIdentifier: TestProductIdentifier {
         switch self {
         case .lifetime: .lifetime
         case .pro: .yearly
@@ -42,7 +42,7 @@ enum TestEntitlement: String, StoreEntitlement {
     }
 }
 
-enum TestFeature: EntitledFeature {
+enum TestFeature: EntitlementFeature {
     typealias AlternativeCondition = Bool
     typealias Entitlement = TestEntitlement
 
@@ -51,7 +51,7 @@ enum TestFeature: EntitledFeature {
 
     var entitlementRequirement: EntitlementRequirement<TestEntitlement> {
         switch self {
-        case .export: .init(idealEntitlement: .lifetime, entitlements: [.pro])
+        case .export: .init(preferredEntitlement: .lifetime, entitlements: [.pro])
         case .sync: .init(.pro)
         }
     }
@@ -61,13 +61,27 @@ enum TestFeature: EntitledFeature {
     }
 }
 
-enum StoreOnlyFeature: EntitledFeature {
+enum StoreOnlyFeature: EntitlementFeature {
     typealias Entitlement = TestEntitlement
 
     case archive
 
     var entitlementRequirement: EntitlementRequirement<TestEntitlement> {
         .init(.lifetime)
+    }
+}
+
+struct InferredFeature: EntitlementFeature {
+    typealias Entitlement = TestEntitlement
+
+    var entitlementRequirement: EntitlementRequirement<TestEntitlement> {
+        .init(.pro)
+    }
+}
+
+extension EntitlementFeature where Self == InferredFeature {
+    static var inferredFeature: Self {
+        Self()
     }
 }
 
@@ -86,7 +100,7 @@ enum EmptyEntitlement: StoreEntitlement {
         nil
     }
 
-    var idealProductIdentifier: EmptyProductIdentifier {
+    var preferredProductIdentifier: EmptyProductIdentifier {
         .unused
     }
 

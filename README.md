@@ -15,7 +15,7 @@ The framework encourages:
 
 - Defining StoreKit product identifiers as Swift types
 - Mapping transactions into domain-specific entitlements
-- Expressing gated capabilities as `EntitledFeature` values
+- Expressing gated capabilities as `EntitlementFeature` values
 - Driving purchase UI from entitlements instead of raw product identifiers
 
 Entitlements stays close to StoreKit. Product setup, cache persistence, logging, and server-side policy remain
@@ -43,8 +43,9 @@ package surfaces.
 - [x] Resolution of `Transaction.currentEntitlements`.
 - [x] Observation of `Transaction.updates`.
 - [x] App-owned entitlement caching and debug logging.
-- [x] Feature gating through `EntitledFeature`.
-- [x] SwiftUI access through `@Entitled`.
+- [x] Feature modeling through `EntitlementFeature`.
+- [x] SwiftUI feature access through `@EntitledFeature`.
+- [x] SwiftUI entitlement access through `@Entitled`.
 - [x] StoreKit `ProductView` and `PurchaseAction` conveniences.
 - [x] Debug-only locked and unlocked authorities.
 - [x] Public API documentation.
@@ -133,7 +134,7 @@ enum AppEntitlement: StoreEntitlement {
         }
     }
 
-    var idealProductIdentifier: AppProductIdentifier {
+    var preferredProductIdentifier: AppProductIdentifier {
         .proAnnual
     }
 
@@ -148,7 +149,7 @@ Describe feature access in terms of entitlements.
 ```swift
 import Entitlements
 
-enum AppFeature: EntitledFeature {
+enum AppFeature: EntitlementFeature {
     typealias Entitlement = AppEntitlement
 
     case export
@@ -192,7 +193,7 @@ import EntitlementsUI
 import SwiftUI
 
 struct ContentView: View {
-    @Entitled(feature: AppFeature.export)
+    @EntitledFeature(.export)
     private var export
 
     var body: some View {
@@ -232,16 +233,16 @@ e.g.
 entitlementAuthority.has(.pro)
 ```
 
-`idealProductIdentifier` is used when presenting or purchasing the entitlement.
+`preferredProductIdentifier` is used when presenting or purchasing the entitlement.
 
 ### Features
 
-An `EntitledFeature` describes app functionality that requires one or more entitlements. Use features when UI code
+An `EntitlementFeature` describes app functionality that requires one or more entitlements. Use features when UI code
 should ask about the capability, not the product that unlocks it.
 
 `EntitlementRequirement` keeps the preferred purchase entitlement inside the set of entitlements that unlock the
 feature.
-If the supplied set does not contain `idealEntitlement`, the requirement inserts it.
+If the supplied set does not contain `preferredEntitlement`, the requirement inserts it.
 
 e.g.
 
@@ -253,7 +254,7 @@ Features can also accept an app-defined alternative condition. This is useful fo
 such as team plans, staff accounts, migrations, or temporary promotions.
 
 ```swift
-entitlementAuthority.isEntitled(to: AppFeature.export, including: account.isStaff)
+entitlementAuthority.isEntitled(to: AppFeature.export, given: account.isStaff)
 ```
 
 Features with no alternative access path do not need to declare `AlternativeCondition`; it defaults to `Never`.
@@ -327,16 +328,18 @@ observation token for as long as updates should run.
 
 ### SwiftUI
 
-`@Entitled` resolves an entitlement or feature from the SwiftUI environment.
+`@EntitledFeature` resolves a feature from the SwiftUI environment.
+
+```swift
+@EntitledFeature(.export)
+private var export
+```
+
+`@Entitled` resolves an entitlement from the SwiftUI environment.
 
 ```swift
 @Entitled(entitlement: .pro)
 private var pro
-```
-
-```swift
-@Entitled(feature: AppFeature.export)
-private var export
 ```
 
 Use the resolver to gate UI.
@@ -360,8 +363,9 @@ ProductView(for: AppFeature.export) {
 
 ### Purchases
 
-`PurchaseAction` extensions allow purchase calls to be made with entitlements, features, product identifiers, or
-`@Entitled` resolvers. Successful purchase results are processed by the authority so local entitlement state updates.
+`PurchaseAction` extensions allow purchase calls to be made with entitlements, features, product identifiers,
+`@EntitledFeature` resolvers, or `@Entitled` resolvers. Successful purchase results are processed by the authority so
+local entitlement state updates.
 If no loaded product exists for the requested value, the purchase fails with
 `EntitlementPurchaseError.productUnavailable`.
 
@@ -374,7 +378,7 @@ struct UpgradeView: View {
     @Environment(\.purchase)
     private var purchase
 
-    @Entitled(feature: AppFeature.export)
+    @EntitledFeature(.export)
     private var export
 
     @State private var purchaseResult: EntitlementPurchaseResult?
@@ -424,9 +428,9 @@ identifiers from silently unlocking features.
 StoreKit does not surface transactions deleted during development through Xcode. A cached entitlement tied to a deleted
 development transaction can remain until the app's cache is reset.
 
-### Feature Purchases Use Ideal Entitlements
+### Feature Purchases Use Preferred Entitlements
 
-Purchasing a feature uses `entitlementRequirement.idealEntitlement`, then that entitlement's `idealProductIdentifier`.
+Purchasing a feature uses `entitlementRequirement.preferredEntitlement`, then that entitlement's `preferredProductIdentifier`.
 If a feature can be unlocked by multiple products, choose the product that should be displayed and purchased by default.
 `EntitlementRequirement` ensures that preferred entitlement is also part of the unlocking entitlement set.
 

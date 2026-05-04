@@ -9,11 +9,11 @@ struct StoreEntitlementTests {
     @Test("Entitlements expose identity, purchase preference, and title")
     func entitlementsExposeDisplayAndPurchaseMetadata() {
         #expect(TestEntitlement.pro.id == .pro)
-        #expect(TestEntitlement.pro.idealProductIdentifier == .yearly)
+        #expect(TestEntitlement.pro.preferredProductIdentifier == .yearly)
         #expect(TestEntitlement.pro.title == "Pro")
 
         #expect(TestEntitlement.lifetime.id == .lifetime)
-        #expect(TestEntitlement.lifetime.idealProductIdentifier == .lifetime)
+        #expect(TestEntitlement.lifetime.preferredProductIdentifier == .lifetime)
         #expect(TestEntitlement.lifetime.title == "Lifetime")
     }
 
