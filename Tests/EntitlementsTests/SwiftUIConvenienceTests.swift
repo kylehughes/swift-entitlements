@@ -186,6 +186,20 @@ struct SwiftUIConvenienceTests {
         expectProductUnavailable(result, productName: "Lifetime")
     }
 
+    @Test("Purchasing an entitlement resolver without a loaded product reports its entitlement")
+    func purchasingEntitlementResolverWithoutLoadedProductReportsEntitlement() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+        let resolver = Entitled<TestEntitlement, TestEntitlement>.Resolver(
+            entitlementAuthority: authority,
+            value: .pro
+        )
+
+        let result: EntitlementPurchaseResult = await purchase(resolver)
+
+        expectProductUnavailable(result, productName: "Pro")
+    }
+
     @Test("Purchasing a product identifier without a loaded product reports the identifier")
     func purchasingProductIdentifierWithoutLoadedProductReportsIdentifier() async {
         let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
@@ -233,6 +247,23 @@ struct SwiftUIConvenienceTests {
             Issue.record("Purchasing a feature resolver without a loaded product should throw.")
         } catch {
             expectProductUnavailable(error, productName: "Lifetime")
+        }
+    }
+
+    @Test("Throwing entitlement resolver purchases without a loaded product throw an unavailable product error")
+    func throwingEntitlementResolverPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let purchase = EnvironmentValues().purchase
+        let resolver = Entitled<TestEntitlement, TestEntitlement>.Resolver(
+            entitlementAuthority: authority,
+            value: .pro
+        )
+
+        do {
+            _ = try await purchase(resolver)
+            Issue.record("Purchasing an entitlement resolver without a loaded product should throw.")
+        } catch {
+            expectProductUnavailable(error, productName: "Pro")
         }
     }
 

@@ -31,6 +31,30 @@ extension PurchaseAction {
         try await self(resolver.value, with: resolver.entitlementAuthority)
     }
 
+    /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
+    ///
+    /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
+    @_disfavoredOverload
+    public func callAsFunction<Entitlement>(
+        _ resolver: Entitled<Entitlement, Entitlement>.Resolver
+    ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
+        do {
+            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
+    ///
+    /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
+    /// - Throws: An entitlement purchase error.
+    public func callAsFunction<Entitlement>(
+        _ resolver: Entitled<Entitlement, Entitlement>.Resolver
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
+        try await self(resolver.value, with: resolver.entitlementAuthority)
+    }
+
     /// Purchases the preferred product for a feature and returns the purchase result.
     ///
     /// - Parameter feature: The feature to purchase.
