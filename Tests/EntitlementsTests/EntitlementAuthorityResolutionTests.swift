@@ -42,38 +42,65 @@ struct EntitlementAuthorityResolutionTests {
         #expect(authority.entitlements.completedEntitlements == [.lifetime, .pro])
     }
 
-    @Test("Resolving an unmapped, unrevoked transaction fails an in-progress state and returns no entitlement")
-    func resolvingUnmappedTransactionFailsInProgressState() {
+    @Test("Resolving an unmapped transaction is a no-op from an in-progress state and does not finish")
+    func resolvingUnmappedTransactionIsNoOpFromInProgressState() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let counter = FinishCounter()
 
-        let granted = authority.resolve(TransactionFixture(), mappedTo: nil)
+        let granted = authority.resolve(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil)
 
         #expect(granted == nil)
-        #expect(authority.entitlements.completedEntitlements == nil)
+        switch authority.entitlements {
+        case .inProgress: break
+        case .completed: Issue.record("Expected the in-progress state to be left unchanged.")
+        }
+
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 0)
     }
 
-    @Test("Resolving an unmapped, unrevoked transaction fails a failed state and returns no entitlement")
-    func resolvingUnmappedTransactionFailsFailedState() {
+    @Test("Resolving an unmapped transaction is a no-op from a failed state and does not finish")
+    func resolvingUnmappedTransactionIsNoOpFromFailedState() async {
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
         )
+        let counter = FinishCounter()
 
-        let granted = authority.resolve(TransactionFixture(), mappedTo: nil)
+        let granted = authority.resolve(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil)
 
         #expect(granted == nil)
-        #expect(authority.entitlements.completedEntitlements == nil)
+        switch authority.entitlements {
+        case .completed(.failure): break
+        default: Issue.record("Expected the failed state to be left unchanged.")
+        }
+
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 0)
     }
 
-    @Test("Resolving an unmapped, unrevoked transaction leaves existing entitlements unchanged")
-    func resolvingUnmappedTransactionLeavesExistingEntitlementsUnchanged() {
+    @Test("Resolving an unmapped transaction leaves existing entitlements unchanged and does not finish")
+    func resolvingUnmappedTransactionLeavesExistingEntitlementsUnchanged() async {
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
         )
+        let counter = FinishCounter()
 
-        let granted = authority.resolve(TransactionFixture(), mappedTo: nil)
+        let granted = authority.resolve(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil)
 
         #expect(granted == nil)
         #expect(authority.entitlements.completedEntitlements == [.pro])
+
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 0)
     }
 
     @Test("Resolving a mapped, revoked transaction removes the entitlement and returns no entitlement")
@@ -89,6 +116,40 @@ struct EntitlementAuthorityResolutionTests {
 
         #expect(granted == nil)
         #expect(authority.entitlements.completedEntitlements == [])
+    }
+
+    @Test("Resolving a mapped, revoked transaction leaves an in-progress state in progress")
+    func resolvingRevokedTransactionLeavesInProgressStateUnchanged() {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+
+        let granted = authority.resolve(
+            TransactionFixture(revocationDate: .now),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == nil)
+        switch authority.entitlements {
+        case .inProgress: break
+        case .completed: Issue.record("Expected the in-progress state to be left unchanged.")
+        }
+    }
+
+    @Test("Resolving a mapped, revoked transaction leaves a failed state unchanged")
+    func resolvingRevokedTransactionLeavesFailedStateUnchanged() {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
+        )
+
+        let granted = authority.resolve(
+            TransactionFixture(revocationDate: .now),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == nil)
+        switch authority.entitlements {
+        case .completed(.failure): break
+        default: Issue.record("Expected the failed state to be left unchanged.")
+        }
     }
 
     @Test("Resolving a mapped, expired transaction removes the entitlement and returns no entitlement")
@@ -156,6 +217,32 @@ struct EntitlementAuthorityResolutionTests {
         #expect(counter.count == 1)
     }
 
+    @Test("Resolving an upgraded and expired transaction does not remove the entitlement")
+    func resolvingUpgradedAndExpiredTransactionDoesNotRemoveEntitlement() async {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+        )
+        let counter = FinishCounter()
+
+        let granted = authority.resolve(
+            TransactionFixture(
+                expirationDate: .now.addingTimeInterval(-3600),
+                isUpgraded: true,
+                onFinish: { counter.increment() }
+            ),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == nil)
+        #expect(authority.entitlements.completedEntitlements == [.pro])
+
+        for _ in 0..<10 where counter.count == 0 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 1)
+    }
+
     @Test("Resolving a transaction finishes it exactly once")
     func resolvingTransactionFinishesItExactlyOnce() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
@@ -173,20 +260,61 @@ struct EntitlementAuthorityResolutionTests {
         #expect(counter.count == 1)
     }
 
-    @Test("Resolving an unverified transaction fails an in-progress state")
-    func resolvingUnverifiedTransactionFailsInProgressState() {
+    @Test("Resolving a revoked transaction finishes it exactly once")
+    func resolvingRevokedTransactionFinishesItExactlyOnce() async {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+        )
+        let counter = FinishCounter()
+
+        authority.resolve(
+            TransactionFixture(onFinish: { counter.increment() }, revocationDate: .now),
+            mappedTo: TestEntitlement.pro
+        )
+
+        for _ in 0..<10 where counter.count == 0 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 1)
+    }
+
+    @Test("Resolving an expired transaction finishes it exactly once")
+    func resolvingExpiredTransactionFinishesItExactlyOnce() async {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+        )
+        let counter = FinishCounter()
+
+        authority.resolve(
+            TransactionFixture(
+                expirationDate: .now.addingTimeInterval(-3600),
+                onFinish: { counter.increment() }
+            ),
+            mappedTo: TestEntitlement.pro
+        )
+
+        for _ in 0..<10 where counter.count == 0 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 1)
+    }
+
+    @Test("Resolving an unverified transaction leaves an in-progress state in progress")
+    func resolvingUnverifiedTransactionLeavesInProgressStateUnchanged() {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
 
         authority.resolveUnverified(TestEntitlement.pro, error: TestFailure())
 
         switch authority.entitlements {
-        case .completed(.failure): break
-        default: Issue.record("Expected a failed entitlement state.")
+        case .inProgress: break
+        case .completed: Issue.record("Expected the in-progress state to be left unchanged.")
         }
     }
 
-    @Test("Resolving an unverified transaction fails an already-failed state")
-    func resolvingUnverifiedTransactionFailsFailedState() {
+    @Test("Resolving an unverified transaction leaves an already-failed state unchanged")
+    func resolvingUnverifiedTransactionLeavesFailedStateUnchanged() {
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
         )
@@ -195,19 +323,19 @@ struct EntitlementAuthorityResolutionTests {
 
         switch authority.entitlements {
         case .completed(.failure): break
-        default: Issue.record("Expected a failed entitlement state.")
+        default: Issue.record("Expected the failed state to be left unchanged.")
         }
     }
 
-    @Test("Resolving an unverified, mapped transaction removes the entitlement from a successful state")
-    func resolvingUnverifiedMappedTransactionRemovesEntitlement() {
+    @Test("Resolving an unverified, mapped transaction leaves a successful state unchanged")
+    func resolvingUnverifiedMappedTransactionLeavesEntitlementsUnchanged() {
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
         )
 
         authority.resolveUnverified(TestEntitlement.pro, error: TestFailure())
 
-        #expect(authority.entitlements.completedEntitlements == [])
+        #expect(authority.entitlements.completedEntitlements == [.pro])
     }
 
     @Test("Resolving an unverified, unmapped transaction leaves a successful state unchanged")
@@ -228,36 +356,42 @@ struct EntitlementAuthorityResolutionTests {
             configuration: makeConfiguration()
         )
 
-        authority.settleCurrentEntitlements(granting: [.pro], resolvedAnyResult: true)
+        authority.settleCurrentEntitlements(granting: [.pro], preserving: [])
 
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }
 
-    @Test("Settling with no resolved results clears entitlements")
-    func settlingWithNoResolvedResultsClearsEntitlements() {
+    @Test("Settling with an empty pass clears entitlements")
+    func settlingWithEmptyPassClearsEntitlements() {
         let authority = EntitlementAuthority<TestEntitlement>.unlocked(
             with: [.pro],
             configuration: makeConfiguration()
         )
 
-        authority.settleCurrentEntitlements(granting: [], resolvedAnyResult: false)
+        authority.settleCurrentEntitlements(granting: [], preserving: [])
 
         #expect(authority.entitlements.completedEntitlements == [])
     }
 
-    @Test("Settling preserves failures recorded during resolution")
-    func settlingPreservesFailuresRecordedDuringResolution() {
-        let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .inProgress)
+    @Test("Settling preserves previously held entitlements whose transactions failed verification")
+    func settlingPreservesPreviouslyHeldUnverifiedEntitlements() {
+        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
+            with: [.lifetime, .pro],
+            configuration: makeConfiguration()
         )
 
-        authority.resolveUnverified(TestEntitlement.pro, error: TestFailure())
-        authority.settleCurrentEntitlements(granting: [], resolvedAnyResult: true)
+        authority.settleCurrentEntitlements(granting: [.lifetime], preserving: [.pro])
 
-        switch authority.entitlements {
-        case .completed(.failure): break
-        default: Issue.record("Expected a failed entitlement state.")
-        }
+        #expect(authority.entitlements.completedEntitlements == [.lifetime, .pro])
+    }
+
+    @Test("Settling does not resurrect unverified entitlements that were not previously held")
+    func settlingDoesNotResurrectUnverifiedEntitlementsNotPreviouslyHeld() {
+        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+
+        authority.settleCurrentEntitlements(granting: [], preserving: [.pro])
+
+        #expect(authority.entitlements.completedEntitlements == [])
     }
 
     @Test("Settling from an in-progress state adopts the granted set")
@@ -266,7 +400,18 @@ struct EntitlementAuthorityResolutionTests {
             configuration: makeConfiguration(cachedEntitlements: .inProgress)
         )
 
-        authority.settleCurrentEntitlements(granting: [.pro], resolvedAnyResult: true)
+        authority.settleCurrentEntitlements(granting: [.pro], preserving: [])
+
+        #expect(authority.entitlements.completedEntitlements == [.pro])
+    }
+
+    @Test("Settling replaces a failed state with the granted set")
+    func settlingReplacesFailedStateWithGrantedSet() {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
+        )
+
+        authority.settleCurrentEntitlements(granting: [.pro], preserving: [])
 
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }

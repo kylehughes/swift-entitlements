@@ -232,6 +232,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     }
 
     /// Reloads StoreKit products for this authority's product identifiers.
+    ///
+    /// A failed refresh does not overwrite products already loaded during this session; the previously loaded
+    /// products remain available so in-progress purchases are not interrupted by a transient network failure.
     public func refreshProducts() async {
         await loadProducts()
     }
@@ -292,9 +295,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Resolves a transaction that already carries its mapped entitlement, updating entitlement state and finishing
     /// the transaction.
     ///
-    /// Revoked and expired transactions remove the mapped entitlement from the active set. A transaction superseded
-    /// by an upgrade neither grants nor removes access, since the upgrade transaction itself resolves the current
-    /// entitlement. Every other transaction is currently valid and grants the mapped entitlement.
+    /// Transactions that do not map to the app's entitlement type are skipped and left unfinished, since they may
+    /// belong to a product domain the app handles outside this authority (such as consumables); finishing them here
+    /// would permanently consume them. A transaction superseded by an upgrade is finished but never changes
+    /// entitlement state, since the replacement transaction is authoritative and a superseded transaction is
+    /// typically also expired. Revoked and expired transactions remove the mapped entitlement from the active set.
+    /// Every other transaction is currently valid and grants the mapped entitlement.
     ///
     /// This is the entry point exercised directly by tests, since `EntitlementTransaction` conformances other than
     /// `StoreKit.Transaction` cannot be mapped through `StoreEntitlement.init?(transaction:)`.
@@ -308,12 +314,21 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ transaction: some EntitlementTransaction,
         mappedTo entitlement: Entitlement?
     ) -> Entitlement? {
+        guard let entitlement else {
+            configuration.logDebug("Skipped a transaction that does not map to an entitlement.")
+            return nil
+        }
+
         // StoreKit redelivers unfinished transactions on every launch, so finishing without awaiting completion is
         // safe even if entitlement state updates happen first.
         defer {
             Task {
                 await transaction.finish()
             }
+        }
+
+        guard !transaction.isUpgraded else {
+            return nil
         }
 
         guard transaction.revocationDate == nil else {
@@ -326,84 +341,49 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             return nil
         }
 
-        guard !transaction.isUpgraded else {
-            return nil
-        }
-
         addEntitlement(entitlement)
         return entitlement
     }
 
-    /// Resolves an unverified transaction's mapped entitlement, updating entitlement state without finishing the
-    /// transaction.
+    /// Resolves an unverified transaction's mapped entitlement.
+    ///
+    /// Unverified transactions never grant access, and never revoke it either. Verification failures include
+    /// environmental cases, such as a device restored from a backup or a corrupted receipt, that do not indicate the
+    /// user lost the purchase. Apps that need stricter fraud handling own that policy outside this authority.
     ///
     /// - Parameter entitlement: The entitlement the transaction's product maps to, or `nil` when the product is
     ///   unknown to the app's entitlement type.
     /// - Parameter error: The verification failure StoreKit reported for the transaction.
     package func resolveUnverified(_ entitlement: Entitlement?, error: any Swift.Error) {
-        switch entitlements {
-        case let .completed(result):
-            switch result {
-            case .failure: updateEntitlements(to: .completed(.failure(error)))
-            case var .success(existing):
-                switch entitlement {
-                case .none: break
-                case let .some(entitlement):
-                    existing.remove(entitlement)
-                    updateEntitlements(to: .completed(.success(existing)))
-                }
-            }
-        case .inProgress: updateEntitlements(to: .completed(.failure(error)))
-        }
+        configuration.logDebug("Skipped an unverified transaction: \(error)")
     }
 
     /// Settles entitlement state after a full current-entitlements pass.
     ///
-    /// The granted set becomes the entitlement state wholesale, so stale entitlements from caches or superseded
-    /// subscription tiers are removed, unless resolution recorded a failure during the pass, which is preserved.
+    /// The granted set becomes the entitlement state wholesale, so stale cached entitlements and superseded
+    /// subscription tiers are pruned. Entitlements that were previously held and whose transactions could not be
+    /// verified during this pass are preserved rather than pruned, so a transient verification failure never revokes
+    /// paid access. An empty pass settles to no entitlements.
     ///
     /// - Parameter granted: The entitlements resolved from every verified transaction in the pass.
-    /// - Parameter resolvedAnyResult: Whether the pass observed at least one current-entitlements result.
-    package func settleCurrentEntitlements(granting granted: Set<Entitlement>, resolvedAnyResult: Bool) {
-        guard resolvedAnyResult else {
-            updateEntitlements(to: .completed(.success([])))
-            return
+    /// - Parameter unverified: The entitlements mapped from transactions that failed verification during the pass.
+    package func settleCurrentEntitlements(granting granted: Set<Entitlement>, preserving unverified: Set<Entitlement>) {
+        var settled = granted
+
+        if case let .completed(.success(existing)) = entitlements {
+            settled.formUnion(existing.intersection(unverified))
         }
 
-        switch entitlements {
-        case .completed(.success), .inProgress:
-            updateEntitlements(to: .completed(.success(granted)))
-        case .completed(.failure):
-            break
-        }
+        updateEntitlements(to: .completed(.success(settled)))
     }
 
-    private func addEntitlement(_ entitlement: Entitlement?) {
+    private func addEntitlement(_ entitlement: Entitlement) {
         switch entitlements {
-        case let .completed(result):
-            switch result {
-            case .failure:
-                let entitlements: EntitlementState =
-                    switch entitlement {
-                    case .none: .completed(.failure(Error.unknownTransactionProduct))
-                    case let .some(entitlement): .completed(.success([entitlement]))
-                    }
-                updateEntitlements(to: entitlements)
-            case var .success(existing):
-                switch entitlement {
-                case .none: break
-                case let .some(entitlement):
-                    existing.insert(entitlement)
-                    updateEntitlements(to: .completed(.success(existing)))
-                }
-            }
-        case .inProgress:
-            let entitlements: EntitlementState =
-                switch entitlement {
-                case .none: .completed(.failure(Error.unknownTransactionProduct))
-                case let .some(entitlement): .completed(.success([entitlement]))
-                }
-            updateEntitlements(to: entitlements)
+        case .completed(.success(var existing)):
+            existing.insert(entitlement)
+            updateEntitlements(to: .completed(.success(existing)))
+        case .completed(.failure), .inProgress:
+            updateEntitlements(to: .completed(.success([entitlement])))
         }
     }
 
@@ -421,8 +401,19 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
             products = .completed(.success(loadedProducts))
         } catch {
-            configuration.logDebug("Failed to load products: \(error)")
-            products = .completed(.failure(error))
+            guard !Task.isCancelled else {
+                configuration.logDebug("Skipped applying a cancelled product load.")
+                return
+            }
+
+            guard case .completed(.success) = products else {
+                configuration.logDebug("Failed to load products: \(error)")
+                products = .completed(.failure(error))
+                return
+            }
+
+            // A transient refresh failure must not break purchases for products already loaded this session.
+            configuration.logDebug("Failed to refresh products, keeping previously loaded products: \(error)")
         }
     }
 
@@ -444,27 +435,13 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
-    private func removeEntitlement(_ entitlement: Entitlement?) {
-        switch entitlements {
-        case let .completed(result):
-            switch result {
-            case .failure: updateEntitlements(to: .completed(.success([])))
-            case var .success(existing):
-                switch entitlement {
-                case .none: break
-                case let .some(entitlement):
-                    existing.remove(entitlement)
-                    updateEntitlements(to: .completed(.success(existing)))
-                }
-            }
-        case .inProgress:
-            let entitlements: EntitlementState =
-                switch entitlement {
-                case .none: .completed(.failure(Error.unknownTransactionProduct))
-                case .some: .completed(.success([]))
-                }
-            updateEntitlements(to: entitlements)
+    private func removeEntitlement(_ entitlement: Entitlement) {
+        guard case .completed(.success(var existing)) = entitlements else {
+            return
         }
+
+        existing.remove(entitlement)
+        updateEntitlements(to: .completed(.success(existing)))
     }
 
     private func resolve(_ verificationResult: VerificationResult<Transaction>) {
@@ -489,13 +466,16 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         configuration.logDebug("Loading and resolving current entitlements...")
 
         var granted: Set<Entitlement> = []
-        var resolvedAnyResult = false
+        var unverified: Set<Entitlement> = []
 
         for await result in Transaction.currentEntitlements {
-            resolvedAnyResult = true
             switch result {
             case let .unverified(transaction, error):
-                resolveUnverified(Entitlement(transaction: transaction), error: error)
+                let entitlement = Entitlement(transaction: transaction)
+                resolveUnverified(entitlement, error: error)
+                if let entitlement {
+                    unverified.insert(entitlement)
+                }
             case let .verified(transaction):
                 if let entitlement = resolve(transaction, mappedTo: Entitlement(transaction: transaction)) {
                     granted.insert(entitlement)
@@ -503,7 +483,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             }
         }
 
-        settleCurrentEntitlements(granting: granted, resolvedAnyResult: resolvedAnyResult)
+        guard !Task.isCancelled else {
+            configuration.logDebug("Skipped settling entitlements because loading was cancelled.")
+            return
+        }
+
+        settleCurrentEntitlements(granting: granted, preserving: unverified)
 
         configuration.logDebug("Finished loading and resolving current entitlements.")
     }
@@ -513,14 +498,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             return
         }
         self.entitlements = entitlements
-    }
-}
-
-extension EntitlementAuthority {
-    /// Errors produced while resolving app-defined entitlements.
-    public enum Error: Swift.Error {
-        /// Indicates that a StoreKit transaction could not be mapped to the app's entitlement type.
-        case unknownTransactionProduct
     }
 }
 

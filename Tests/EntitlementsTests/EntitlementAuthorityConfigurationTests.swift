@@ -28,9 +28,7 @@ struct EntitlementAuthorityConfigurationTests {
 
         configuration.storeCachedEntitlements(.completed(.success([.lifetime])))
         configuration.storeCachedEntitlements(.inProgress)
-        configuration.storeCachedEntitlements(
-            .completed(.failure(EntitlementAuthority<TestEntitlement>.Error.unknownTransactionProduct))
-        )
+        configuration.storeCachedEntitlements(.completed(.failure(TestFailure())))
         try await configuration.syncPurchasesWithAppStore()
 
         let emptyConfiguration = EntitlementAuthority<TestEntitlement>.Configuration.cached(
