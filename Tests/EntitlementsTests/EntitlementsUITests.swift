@@ -12,14 +12,7 @@ import Testing
 struct EntitlementsUITests {
     @Test("Entitlement resolvers report the authority state")
     func entitlementResolversReportAuthorityState() {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.pro],
-            configuration: makeConfiguration()
-        )
-        let resolver = Entitled<TestEntitlement, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .pro
-        )
+        let resolver = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
 
         #expect(resolver.isEntitled())
         #expect(!resolver.isNotEntitled())
@@ -27,11 +20,7 @@ struct EntitlementsUITests {
 
     @Test("Feature resolvers can include alternative entitlement conditions")
     func featureResolversIncludeAlternativeEntitlementConditions() {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
-        let resolver = Entitled<TestFeature, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .sync
-        )
+        let resolver = makeResolver(for: TestFeature.sync)
 
         #expect(!resolver.isEntitled(given: false))
         #expect(resolver.isNotEntitled(given: false))
@@ -72,14 +61,7 @@ struct EntitlementsUITests {
 
     @Test("Store-only feature resolvers report the authority state")
     func storeOnlyFeatureResolversReportAuthorityState() {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.lifetime],
-            configuration: makeConfiguration()
-        )
-        let resolver = Entitled<StoreOnlyFeature, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .archive
-        )
+        let resolver = makeResolver(for: StoreOnlyFeature.archive, unlockedWith: [.lifetime])
 
         #expect(resolver.isEntitled())
         #expect(!resolver.isNotEntitled())

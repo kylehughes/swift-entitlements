@@ -9,7 +9,7 @@ import StoreKit
 ///
 /// The authority owns entitlement resolution. The app owns where cached state is stored, how diagnostics are recorded,
 /// whether current StoreKit entitlements should load, and how purchase sync is performed.
-public struct EntitlementAuthorityConfiguration<Entitlement> where Entitlement: StoreEntitlement {
+public struct EntitlementAuthorityConfiguration<Entitlement>: Sendable where Entitlement: StoreEntitlement {
     /// The observable entitlement-loading state stored by an authority.
     public typealias EntitlementState = AsyncResult<Set<Entitlement>, any Error>
 

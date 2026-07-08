@@ -14,7 +14,7 @@ extension View {
     @available(tvOS, unavailable)
     @available(watchOS, unavailable)
     @inlinable
-    nonisolated public func manageSubscriptionsSheet<SubscriptionGroupID>(
+    public nonisolated func manageSubscriptionsSheet<SubscriptionGroupID>(
         isPresented: Binding<Bool>,
         subscriptionGroupID: SubscriptionGroupID
     ) -> some View where SubscriptionGroupID: RawRepresentable, SubscriptionGroupID.RawValue == String {

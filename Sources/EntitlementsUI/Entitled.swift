@@ -5,7 +5,7 @@
 import Entitlements
 import SwiftUI
 
-/// Resolves entitlement state from SwiftUI environment for a feature or entitlement value.
+/// Resolves entitlement state from the SwiftUI environment for a feature or entitlement value.
 ///
 /// Add an `EntitlementAuthority` for the matching entitlement type to the environment before reading this property
 /// wrapper.
@@ -63,7 +63,7 @@ extension Entitled {
         public let value: Value
 
         @usableFromInline
-        package let entitlementAuthority: EntitlementAuthority<Entitlement>
+        let entitlementAuthority: EntitlementAuthority<Entitlement>
 
         /// Creates a resolver.
         ///

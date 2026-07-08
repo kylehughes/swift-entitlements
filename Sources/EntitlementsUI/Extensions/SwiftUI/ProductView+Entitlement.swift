@@ -98,10 +98,9 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
     ) where Feature: EntitlementFeature<Entitlement> {
         self.init(
             for: feature.entitlementRequirement.preferredEntitlement,
-            prefersPromotionalIcon: prefersPromotionalIcon
-        ) {
-            icon()
-        }
+            prefersPromotionalIcon: prefersPromotionalIcon,
+            icon: icon
+        )
     }
 }
 

@@ -13,18 +13,8 @@ import Testing
 struct SwiftUIConvenienceTests {
     @Test("Product views can be initialized from entitlement resolvers")
     func productViewsCanBeInitializedFromEntitlementResolvers() {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.pro],
-            configuration: makeConfiguration()
-        )
-        let resolver = Entitled<TestEntitlement, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .pro
-        )
-        let feature = Entitled<TestFeature, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .sync
-        )
+        let resolver = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
+        let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
 
         _ = ProductView(for: resolver)
         _ = ProductView(for: feature)
@@ -34,18 +24,8 @@ struct SwiftUIConvenienceTests {
 
     @Test("Product views can use custom icons from entitlement and feature resolvers")
     func productViewsCanUseCustomIconsFromResolvers() {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.pro],
-            configuration: makeConfiguration()
-        )
-        let entitlement = Entitled<TestEntitlement, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .pro
-        )
-        let feature = Entitled<TestFeature, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .sync
-        )
+        let entitlement = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
+        let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
 
         _ = ProductView(for: entitlement) {
             Text("Icon")
@@ -103,18 +83,8 @@ struct SwiftUIConvenienceTests {
 
     @Test("Purchase animations can be keyed to entitlement and feature resolvers")
     func purchaseAnimationsCanBeKeyedToResolvers() {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.pro],
-            configuration: makeConfiguration()
-        )
-        let entitlement = Entitled<TestEntitlement, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .pro
-        )
-        let feature = Entitled<TestFeature, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .sync
-        )
+        let entitlement = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
+        let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
 
         _ = EmptyView().animation(onPurchaseOf: entitlement)
         _ = EmptyView().animation(onPurchaseOf: feature)
@@ -145,7 +115,6 @@ struct SwiftUIConvenienceTests {
         let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
 
         _ = EmptyView().entitlementAuthority(authority)
-        _ = EmptyView().entitlementAuthority(authority, startsAutomatically: false)
     }
 
     @Test("Views can install preview entitlement authorities")
@@ -164,12 +133,8 @@ struct SwiftUIConvenienceTests {
 
     @Test("Purchasing a feature resolver without a loaded product reports its preferred entitlement")
     func purchasingFeatureResolverWithoutLoadedProductReportsPreferredEntitlement() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
         let purchase = EnvironmentValues().purchase
-        let resolver = Entitled<TestFeature, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .export
-        )
+        let resolver = makeResolver(for: TestFeature.export)
 
         let result: EntitlementPurchaseResult = await purchase(resolver)
 
@@ -188,12 +153,8 @@ struct SwiftUIConvenienceTests {
 
     @Test("Purchasing an entitlement resolver without a loaded product reports its entitlement")
     func purchasingEntitlementResolverWithoutLoadedProductReportsEntitlement() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
         let purchase = EnvironmentValues().purchase
-        let resolver = Entitled<TestEntitlement, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .pro
-        )
+        let resolver = makeResolver(for: TestEntitlement.pro)
 
         let result: EntitlementPurchaseResult = await purchase(resolver)
 
@@ -235,12 +196,8 @@ struct SwiftUIConvenienceTests {
 
     @Test("Throwing feature resolver purchases without a loaded product throw an unavailable product error")
     func throwingFeatureResolverPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
         let purchase = EnvironmentValues().purchase
-        let resolver = Entitled<TestFeature, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .export
-        )
+        let resolver = makeResolver(for: TestFeature.export)
 
         do {
             _ = try await purchase(resolver)
@@ -252,12 +209,8 @@ struct SwiftUIConvenienceTests {
 
     @Test("Throwing entitlement resolver purchases without a loaded product throw an unavailable product error")
     func throwingEntitlementResolverPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
         let purchase = EnvironmentValues().purchase
-        let resolver = Entitled<TestEntitlement, TestEntitlement>.Resolver(
-            entitlementAuthority: authority,
-            value: .pro
-        )
+        let resolver = makeResolver(for: TestEntitlement.pro)
 
         do {
             _ = try await purchase(resolver)
@@ -290,8 +243,12 @@ struct SwiftUIConvenienceTests {
     }
 
     private func expectProductUnavailable(_ error: EntitlementPurchaseError, productName: String) {
-        #expect(error.errorDescription == "Product Unavailable")
-        #expect(error.failureReason == "No product is loaded for \(productName).")
+        guard case let .productUnavailable(productName: actualProductName) = error else {
+            Issue.record("Expected a product-unavailable error.")
+            return
+        }
+
+        #expect(actualProductName == productName)
     }
 }
 

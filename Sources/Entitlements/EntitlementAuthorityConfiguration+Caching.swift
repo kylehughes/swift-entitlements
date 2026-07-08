@@ -38,18 +38,15 @@ extension EntitlementAuthorityConfiguration {
             },
             storeCachedEntitlements: {
                 switch $0 {
+                case let .completed(.success(entitlements)):
+                    logDebug("Stored cached entitlements: \(entitlements)")
+                    storeEntitlements(entitlements)
+                case .completed(.failure):
+                    logDebug("Cleared cached entitlements because entitlement loading failed.")
+                    storeEntitlements(nil)
                 case .inProgress:
                     logDebug("Cleared cached entitlements because entitlement loading reset.")
                     storeEntitlements(nil)
-                case let .completed(result):
-                    switch result {
-                    case let .success(entitlements):
-                        logDebug("Stored cached entitlements: \(entitlements)")
-                        storeEntitlements(entitlements)
-                    case .failure:
-                        logDebug("Cleared cached entitlements because entitlement loading failed.")
-                        storeEntitlements(nil)
-                    }
                 }
             },
             shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,

@@ -19,6 +19,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// The loading state for the active entitlement set.
     public typealias EntitlementState = Configuration.EntitlementState
 
+    private let configuration: Configuration
+
     /// The currently known entitlement state.
     ///
     /// This value starts with the app's cached state and updates as StoreKit transactions are resolved.
@@ -34,8 +36,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Product lookup returns `nil` while this value is in progress or failed.
     public private(set) var products: AsyncResult<[Product], any Swift.Error>
 
-    private let configuration: Configuration
-
     @ObservationIgnored
     private var observationTask: Task<Void, Never>?
 
@@ -48,11 +48,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         entitlements = configuration.loadCachedEntitlements()
     }
 
-    @MainActor
-    deinit {
-        observationTask?.cancel()
-    }
-
     fileprivate init(
         entitlements: EntitlementState,
         products: AsyncResult<[Product], any Swift.Error>,
@@ -61,6 +56,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         self.configuration = configuration
         self.entitlements = entitlements
         self.products = products
+    }
+
+    @MainActor
+    deinit {
+        observationTask?.cancel()
     }
 
     /// Returns whether the entitlement is not active.
@@ -85,15 +85,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter entitlement: The entitlement to evaluate.
     public func has(_ entitlement: Entitlement) -> Bool {
-        _$observationRegistrar.access(self, keyPath: \.entitlements)
-        switch entitlements {
-        case let .completed(result):
-            switch result {
-            case .failure: return false
-            case let .success(entitlements): return entitlements.contains(entitlement)
-            }
-        case .inProgress: return false
-        }
+        activeEntitlements.contains(entitlement)
     }
 
     /// Returns whether at least one of the supplied entitlements is active.
@@ -102,15 +94,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter entitlements: The entitlements to evaluate.
     public func has(anyOf entitlements: Set<Entitlement>) -> Bool {
-        _$observationRegistrar.access(self, keyPath: \.entitlements)
-        switch self.entitlements {
-        case let .completed(result):
-            switch result {
-            case .failure: return false
-            case let .success(existing): return !existing.isDisjoint(with: entitlements)
-            }
-        case .inProgress: return false
-        }
+        !activeEntitlements.isDisjoint(with: entitlements)
     }
 
     /// Returns whether the feature is available through its StoreKit entitlements.
@@ -182,7 +166,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         case .pending: break
         case let .success(result):
             resolve(result)
-            await resolveCurrentEntitlements()
+            await refreshEntitlements()
         case .userCancelled: break
         @unknown default: break
         }
@@ -211,24 +195,47 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter productIdentifier: The product identifier to match.
     public func product(for productIdentifier: Entitlement.ProductIdentifier) -> Product? {
-        _$observationRegistrar.access(self, keyPath: \.products)
-        return switch products {
-        case let .completed(result):
-            switch result {
-            case .failure: nil
-            case let .success(products):
-                switch products.first(where: { $0.id == productIdentifier.id }) {
-                case .none: nil
-                case let .some(product): product
-                }
-            }
-        case .inProgress: nil
+        guard case let .completed(.success(products)) = products else {
+            return nil
         }
+        return products.first { $0.id == productIdentifier.id }
     }
 
     /// Reloads current StoreKit entitlements.
     public func refreshEntitlements() async {
-        await resolveCurrentEntitlements()
+        guard configuration.shouldLoadCurrentEntitlementsFromStoreKit() else {
+            configuration.logDebug("Skipped loading entitlements from StoreKit.")
+            return
+        }
+
+        configuration.logDebug("Loading and resolving current entitlements...")
+
+        var granted: Set<Entitlement> = []
+        var unverified: Set<Entitlement> = []
+
+        for await result in Transaction.currentEntitlements {
+            switch result {
+            case let .unverified(transaction, error):
+                let entitlement = Entitlement(transaction: transaction)
+                resolveUnverified(entitlement, error: error)
+                if let entitlement {
+                    unverified.insert(entitlement)
+                }
+            case let .verified(transaction):
+                if let entitlement = resolve(transaction, mappedTo: Entitlement(transaction: transaction)) {
+                    granted.insert(entitlement)
+                }
+            }
+        }
+
+        guard !Task.isCancelled else {
+            configuration.logDebug("Skipped settling entitlements because loading was cancelled.")
+            return
+        }
+
+        settleCurrentEntitlements(granting: granted, preserving: unverified)
+
+        configuration.logDebug("Finished loading and resolving current entitlements.")
     }
 
     /// Reloads StoreKit products for this authority's product identifiers.
@@ -236,7 +243,26 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// A failed refresh does not overwrite products already loaded during this session; the previously loaded
     /// products remain available so in-progress purchases are not interrupted by a transient network failure.
     public func refreshProducts() async {
-        await loadProducts()
+        configuration.logDebug("Loading products...")
+        do {
+            let loadedProducts = try await Product.products(for: Entitlement.ProductIdentifier.allIDs)
+            configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
+            products = .completed(.success(loadedProducts))
+        } catch {
+            guard !Task.isCancelled else {
+                configuration.logDebug("Skipped applying a cancelled product load.")
+                return
+            }
+
+            guard case .completed(.success) = products else {
+                configuration.logDebug("Failed to load products: \(error)")
+                products = .completed(.failure(error))
+                return
+            }
+
+            // A transient refresh failure must not break purchases for products already loaded this session.
+            configuration.logDebug("Failed to refresh products, keeping previously loaded products: \(error)")
+        }
     }
 
     /// Asks the App Store to sync purchases, then reloads current StoreKit entitlements.
@@ -377,6 +403,13 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         updateEntitlements(to: .completed(.success(settled)))
     }
 
+    private var activeEntitlements: Set<Entitlement> {
+        guard case let .completed(.success(entitlements)) = entitlements else {
+            return []
+        }
+        return entitlements
+    }
+
     private func addEntitlement(_ entitlement: Entitlement) {
         switch entitlements {
         case .completed(.success(var existing)):
@@ -394,29 +427,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
-    private func loadProducts() async {
-        configuration.logDebug("Loading products...")
-        do {
-            let loadedProducts = try await Product.products(for: Entitlement.ProductIdentifier.allIDs)
-            configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
-            products = .completed(.success(loadedProducts))
-        } catch {
-            guard !Task.isCancelled else {
-                configuration.logDebug("Skipped applying a cancelled product load.")
-                return
-            }
-
-            guard case .completed(.success) = products else {
-                configuration.logDebug("Failed to load products: \(error)")
-                products = .completed(.failure(error))
-                return
-            }
-
-            // A transient refresh failure must not break purchases for products already loaded this session.
-            configuration.logDebug("Failed to refresh products, keeping previously loaded products: \(error)")
-        }
-    }
-
     private func observeTransactionUpdates() {
         observationTask?.cancel()
         configuration.logDebug("Observing transaction updates...")
@@ -430,7 +440,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                     return
                 }
                 resolve(transaction)
-                await resolveCurrentEntitlements()
+                await refreshEntitlements()
             }
         }
     }
@@ -444,6 +454,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         updateEntitlements(to: .completed(.success(existing)))
     }
 
+    private func resolve(_ transaction: Transaction) {
+        resolve(transaction, mappedTo: Entitlement(transaction: transaction))
+    }
+
     private func resolve(_ verificationResult: VerificationResult<Transaction>) {
         switch verificationResult {
         case let .unverified(transaction, error):
@@ -451,46 +465,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         case let .verified(transaction):
             resolve(transaction, mappedTo: Entitlement(transaction: transaction))
         }
-    }
-
-    private func resolve(_ transaction: Transaction) {
-        resolve(transaction, mappedTo: Entitlement(transaction: transaction))
-    }
-
-    private func resolveCurrentEntitlements() async {
-        guard configuration.shouldLoadCurrentEntitlementsFromStoreKit() else {
-            configuration.logDebug("Skipped loading entitlements from StoreKit.")
-            return
-        }
-
-        configuration.logDebug("Loading and resolving current entitlements...")
-
-        var granted: Set<Entitlement> = []
-        var unverified: Set<Entitlement> = []
-
-        for await result in Transaction.currentEntitlements {
-            switch result {
-            case let .unverified(transaction, error):
-                let entitlement = Entitlement(transaction: transaction)
-                resolveUnverified(entitlement, error: error)
-                if let entitlement {
-                    unverified.insert(entitlement)
-                }
-            case let .verified(transaction):
-                if let entitlement = resolve(transaction, mappedTo: Entitlement(transaction: transaction)) {
-                    granted.insert(entitlement)
-                }
-            }
-        }
-
-        guard !Task.isCancelled else {
-            configuration.logDebug("Skipped settling entitlements because loading was cancelled.")
-            return
-        }
-
-        settleCurrentEntitlements(granting: granted, preserving: unverified)
-
-        configuration.logDebug("Finished loading and resolving current entitlements.")
     }
 
     private func updateEntitlements(to entitlements: EntitlementState) {

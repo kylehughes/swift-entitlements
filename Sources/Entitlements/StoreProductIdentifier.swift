@@ -29,17 +29,17 @@ extension StoreProductIdentifier where Self: CaseIterable, AllCases: Collection,
 }
 
 extension StoreProductIdentifier where Self: RawRepresentable, RawValue == String {
-    /// The raw StoreKit product identifier string.
-    @inlinable
-    public var id: String {
-        rawValue
-    }
-
     /// Creates an identifier from a StoreKit transaction.
     ///
     /// - Parameter transaction: The transaction to inspect.
     @inlinable
     public init?(transaction: Transaction) {
         self.init(rawValue: transaction.productID)
+    }
+
+    /// The raw StoreKit product identifier string.
+    @inlinable
+    public var id: String {
+        rawValue
     }
 }

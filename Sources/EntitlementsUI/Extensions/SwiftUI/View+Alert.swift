@@ -30,16 +30,15 @@ extension View {
     ///
     /// - Parameter result: The binding to the most recent entitlement purchase result.
     public func purchaseErrorAlert(for result: Binding<EntitlementPurchaseResult?>) -> some View {
-        alert(
-            isPresented: Binding {
-                result.wrappedValue?.error != nil
-            } set: {
-                guard !$0 else {
+        purchaseErrorAlert(
+            for: Binding {
+                result.wrappedValue?.error
+            } set: { newValue in
+                guard newValue == nil else {
                     return
                 }
                 result.wrappedValue = nil
-            },
-            error: result.wrappedValue?.error
-        ) {}
+            }
+        )
     }
 }

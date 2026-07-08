@@ -9,19 +9,23 @@ import SwiftUI
 extension PurchaseAction {
     /// Purchases the preferred product for a feature resolver and returns the purchase result.
     ///
+    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
+    /// state and the app-owned cache.
+    ///
     /// - Parameter resolver: The feature resolver to purchase the preferred product for.
     @_disfavoredOverload
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
     ) async -> EntitlementPurchaseResult where Value: EntitlementFeature<Entitlement> {
-        do {
-            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
-        } catch {
-            return .failure(error)
+        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await self(resolver.value, with: resolver.entitlementAuthority)
         }
     }
 
     /// Purchases the preferred product for a feature resolver and returns the purchase result.
+    ///
+    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
+    /// state and the app-owned cache.
     ///
     /// - Parameter resolver: The feature resolver to purchase the preferred product for.
     /// - Throws: An entitlement purchase error.
@@ -33,19 +37,23 @@ extension PurchaseAction {
 
     /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
     ///
+    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
+    /// state and the app-owned cache.
+    ///
     /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
     @_disfavoredOverload
     public func callAsFunction<Entitlement>(
         _ resolver: Entitled<Entitlement, Entitlement>.Resolver
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        do {
-            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
-        } catch {
-            return .failure(error)
+        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await self(resolver.value, with: resolver.entitlementAuthority)
         }
     }
 
     /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
+    ///
+    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
+    /// state and the app-owned cache.
     ///
     /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
     /// - Throws: An entitlement purchase error.
@@ -66,10 +74,8 @@ extension PurchaseAction {
         _ feature: some EntitlementFeature<Entitlement>,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult {
-        do {
-            return .success(try await self(feature, with: entitlementAuthority))
-        } catch {
-            return .failure(error)
+        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await self(feature, with: entitlementAuthority)
         }
     }
 
@@ -98,10 +104,8 @@ extension PurchaseAction {
         _ entitlement: Entitlement,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        do {
-            return .success(try await self(entitlement, with: entitlementAuthority))
-        } catch {
-            return .failure(error)
+        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await self(entitlement, with: entitlementAuthority)
         }
     }
 
@@ -134,10 +138,8 @@ extension PurchaseAction {
         _ productIdentifier: Entitlement.ProductIdentifier,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        do {
-            return .success(try await self(productIdentifier, with: entitlementAuthority))
-        } catch {
-            return .failure(error)
+        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await self(productIdentifier, with: entitlementAuthority)
         }
     }
 
@@ -157,6 +159,17 @@ extension PurchaseAction {
             with: entitlementAuthority,
             productName: productIdentifier.id
         )
+    }
+
+    @usableFromInline
+    func entitlementPurchaseResult(
+        of purchase: () async throws(EntitlementPurchaseError) -> Product.PurchaseResult
+    ) async -> EntitlementPurchaseResult {
+        do {
+            return .success(try await purchase())
+        } catch {
+            return .failure(error)
+        }
     }
 
     @usableFromInline

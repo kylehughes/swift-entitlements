@@ -33,5 +33,5 @@ public struct EntitledFeature<Feature>: DynamicProperty where Feature: Entitleme
     }
 }
 
-extension EntitledFeature: Sendable where Feature: Sendable {
+extension EntitledFeature: Sendable {
 }

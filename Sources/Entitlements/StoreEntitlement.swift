@@ -12,13 +12,6 @@ public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable wher
     /// The product identifier type that can grant this entitlement.
     associatedtype ProductIdentifier: StoreProductIdentifier
 
-    /// Creates an entitlement from a StoreKit transaction.
-    ///
-    /// Return `nil` when the transaction's product does not grant this entitlement type.
-    ///
-    /// - Parameter transaction: The transaction to inspect.
-    init?(transaction: Transaction)
-
     /// The preferred product to display or purchase for this entitlement.
     ///
     /// Use this when more than one product can grant the same entitlement and the UI needs a default purchase option.
@@ -26,6 +19,13 @@ public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable wher
 
     /// The localized user-facing entitlement title.
     var title: String { get }
+
+    /// Creates an entitlement from a StoreKit transaction.
+    ///
+    /// Return `nil` when the transaction's product does not grant this entitlement type.
+    ///
+    /// - Parameter transaction: The transaction to inspect.
+    init?(transaction: Transaction)
 }
 
 extension StoreEntitlement {

@@ -4,6 +4,7 @@
 
 import AsyncResult
 import Entitlements
+import EntitlementsUI
 import Foundation
 import StoreKit
 
@@ -142,6 +143,17 @@ func makeConfiguration(
         shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
         logDebug: logDebug,
         syncPurchasesWithAppStore: syncPurchasesWithAppStore
+    )
+}
+
+@MainActor
+func makeResolver<Value>(
+    for value: Value,
+    unlockedWith entitlements: Set<TestEntitlement> = []
+) -> Entitled<Value, TestEntitlement>.Resolver {
+    .init(
+        entitlementAuthority: .unlocked(with: entitlements, configuration: makeConfiguration()),
+        value: value
     )
 }
 
