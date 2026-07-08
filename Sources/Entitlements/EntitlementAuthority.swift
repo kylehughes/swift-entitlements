@@ -285,14 +285,17 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Resolves a transaction that already carries its mapped entitlement, updating entitlement state and finishing
     /// the transaction.
     ///
+    /// Revoked and expired transactions remove the mapped entitlement from the active set. A transaction superseded
+    /// by an upgrade neither grants nor removes access, since the upgrade transaction itself resolves the current
+    /// entitlement. Every other transaction is currently valid and grants the mapped entitlement.
+    ///
     /// This is the entry point exercised directly by tests, since `EntitlementTransaction` conformances other than
     /// `StoreKit.Transaction` cannot be mapped through `StoreEntitlement.init?(transaction:)`.
     ///
     /// - Parameter transaction: The transaction to resolve.
     /// - Parameter entitlement: The entitlement the transaction's product maps to, or `nil` when the product is
     ///   unknown to the app's entitlement type.
-    /// - Returns: The entitlement that was granted, or `nil` when the transaction revoked access or its product was
-    ///   unmapped.
+    /// - Returns: The entitlement that was granted, or `nil` when the transaction did not grant access.
     @discardableResult
     package func resolve(
         _ transaction: some EntitlementTransaction,
@@ -305,14 +308,23 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 await transaction.finish()
             }
         }
-        switch transaction.revocationDate {
-        case .none:
-            addEntitlement(entitlement)
-            return entitlement
-        case .some:
+
+        guard transaction.revocationDate == nil else {
             removeEntitlement(entitlement)
             return nil
         }
+
+        if let expirationDate = transaction.expirationDate, expirationDate <= .now {
+            removeEntitlement(entitlement)
+            return nil
+        }
+
+        guard !transaction.isUpgraded else {
+            return nil
+        }
+
+        addEntitlement(entitlement)
+        return entitlement
     }
 
     /// Resolves an unverified transaction's mapped entitlement, updating entitlement state without finishing the

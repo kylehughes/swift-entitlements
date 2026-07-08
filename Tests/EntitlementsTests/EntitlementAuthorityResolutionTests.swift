@@ -91,6 +91,71 @@ struct EntitlementAuthorityResolutionTests {
         #expect(authority.entitlements.completedEntitlements == [])
     }
 
+    @Test("Resolving a mapped, expired transaction removes the entitlement and returns no entitlement")
+    func resolvingExpiredTransactionRemovesEntitlement() {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+        )
+
+        let granted = authority.resolve(
+            TransactionFixture(expirationDate: .now.addingTimeInterval(-3600)),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == nil)
+        #expect(authority.entitlements.completedEntitlements == [])
+    }
+
+    @Test("Resolving a mapped transaction with a future expiration date grants the entitlement")
+    func resolvingTransactionWithFutureExpirationDateGrantsEntitlement() {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+
+        let granted = authority.resolve(
+            TransactionFixture(expirationDate: .now.addingTimeInterval(3600)),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == .pro)
+        #expect(authority.entitlements.completedEntitlements == [.pro])
+    }
+
+    @Test("Resolving a revoked and expired transaction removes the entitlement and returns no entitlement")
+    func resolvingRevokedAndExpiredTransactionRemovesEntitlement() {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+        )
+
+        let granted = authority.resolve(
+            TransactionFixture(expirationDate: .now.addingTimeInterval(-3600), revocationDate: .now),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == nil)
+        #expect(authority.entitlements.completedEntitlements == [])
+    }
+
+    @Test("Resolving an upgraded transaction leaves entitlements unchanged, returns no entitlement, and finishes")
+    func resolvingUpgradedTransactionLeavesEntitlementsUnchanged() async {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.lifetime])))
+        )
+        let counter = FinishCounter()
+
+        let granted = authority.resolve(
+            TransactionFixture(isUpgraded: true, onFinish: { counter.increment() }),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == nil)
+        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+
+        for _ in 0..<10 where counter.count == 0 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 1)
+    }
+
     @Test("Resolving a transaction finishes it exactly once")
     func resolvingTransactionFinishesItExactlyOnce() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
