@@ -123,7 +123,7 @@ struct SwiftUIConvenienceTests {
     @Test("Purchase error alerts can bind directly to entitlement purchase errors")
     func purchaseErrorAlertsCanBindToEntitlementPurchaseErrors() {
         let error = Binding<EntitlementPurchaseError?> {
-            .unknown
+            .unknown(CancellationError())
         } set: { _ in
         }
 
@@ -133,7 +133,7 @@ struct SwiftUIConvenienceTests {
     @Test("Purchase error alerts can bind to entitlement purchase results")
     func purchaseErrorAlertsCanBindToEntitlementPurchaseResults() {
         let result = Binding<EntitlementPurchaseResult?> {
-            .failure(.unknown)
+            .failure(.unknown(CancellationError()))
         } set: { _ in
         }
 

@@ -41,7 +41,7 @@ struct EntitlementsUITests {
 
     @Test("Result error returns failures and hides successes")
     func resultErrorReturnsFailuresAndHidesSuccesses() throws {
-        let failure: EntitlementPurchaseResult = .failure(.unknown)
+        let failure: EntitlementPurchaseResult = .failure(.unknown(CancellationError()))
         let successWithPurchaseResult: EntitlementPurchaseResult = .success(.userCancelled)
 
         _ = try #require(failure.error)
@@ -50,8 +50,8 @@ struct EntitlementsUITests {
 
     @Test("StoreKit errors forward localized presentation fields")
     func storeKitErrorsForwardLocalizedPresentationFields() {
-        let error = EntitlementPurchaseError.storeKit(.storeKitError(.unknown))
-        let wrappedError = EntitlementPurchaseError.StoreKit.storeKitError(.unknown)
+        let error = EntitlementPurchaseError.storeKit(.store(.unknown))
+        let wrappedError = EntitlementPurchaseError.StoreKitFailure.store(.unknown)
 
         #expect(error.errorDescription == wrappedError.errorDescription)
         #expect(error.failureReason == wrappedError.failureReason)
@@ -61,8 +61,8 @@ struct EntitlementsUITests {
 
     @Test("StoreKit purchase errors forward localized presentation fields")
     func storeKitPurchaseErrorsForwardLocalizedPresentationFields() {
-        let error = EntitlementPurchaseError.storeKit(.productPurchaseError(.productUnavailable))
-        let wrappedError = EntitlementPurchaseError.StoreKit.productPurchaseError(.productUnavailable)
+        let error = EntitlementPurchaseError.storeKit(.purchase(.productUnavailable))
+        let wrappedError = EntitlementPurchaseError.StoreKitFailure.purchase(.productUnavailable)
 
         #expect(error.errorDescription == wrappedError.errorDescription)
         #expect(error.failureReason == wrappedError.failureReason)
@@ -87,7 +87,7 @@ struct EntitlementsUITests {
 
     @Test("Unavailable product errors describe the missing entitlement-backed product")
     func unavailableProductErrorsDescribeMissingProduct() {
-        let error = EntitlementPurchaseError.productUnavailable("Pro")
+        let error = EntitlementPurchaseError.productUnavailable(productName: "Pro")
 
         #expect(error.errorDescription == "Product Unavailable")
         #expect(error.failureReason == "No product is loaded for Pro.")
@@ -97,11 +97,32 @@ struct EntitlementsUITests {
 
     @Test("Unknown purchase errors provide the localized fallback title")
     func unknownPurchaseErrorsProvideLocalizedFallbackTitle() {
-        let error = EntitlementPurchaseError.unknown
+        let error = EntitlementPurchaseError.unknown(CancellationError())
 
         #expect(error.errorDescription == "Something Went Wrong")
         #expect(error.failureReason == nil)
         #expect(error.helpAnchor == nil)
         #expect(error.recoverySuggestion == nil)
+    }
+
+    @Test("Unknown purchase errors preserve the underlying error's identity")
+    func unknownPurchaseErrorsPreserveUnderlyingErrorIdentity() throws {
+        struct MarkerError: Error, Equatable {
+            let identifier: String
+        }
+
+        let underlyingError = MarkerError(identifier: "marker")
+        let error = EntitlementPurchaseError.unknown(underlyingError)
+
+        guard case let .unknown(wrappedError) = error else {
+            Issue.record("Expected an unknown purchase error.")
+            return
+        }
+
+        let markerError = try #require(wrappedError as? MarkerError)
+
+        #expect(markerError == underlyingError)
+        #expect(error.errorDescription == "Something Went Wrong")
+        #expect(error.failureReason == nil)
     }
 }

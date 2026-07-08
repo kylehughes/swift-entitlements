@@ -8,18 +8,24 @@ import StoreKit
 /// Describes a purchase failure in terms suitable for SwiftUI error presentation.
 public enum EntitlementPurchaseError {
     /// The requested entitlement-backed product is not loaded.
-    case productUnavailable(String)
+    ///
+    /// - Parameter productName: The user-facing product name interpolated into the localized failure reason. This
+    ///   is the entitlement's `title` for entitlement or feature purchases, or the raw identifier for
+    ///   product-identifier purchases.
+    case productUnavailable(productName: String)
 
     /// A StoreKit-specific purchase failure.
-    case storeKit(StoreKit)
+    case storeKit(StoreKitFailure)
 
     /// A purchase failure that cannot be classified more specifically.
-    case unknown
+    ///
+    /// - Parameter error: The unrecognized error thrown during purchase, preserved so apps can log or inspect it.
+    ///   The localized presentation remains generic.
+    case unknown(any Error)
 }
 
 extension EntitlementPurchaseError: LocalizedError {
     /// A localized description of the purchase error.
-    @inlinable
     public var errorDescription: String? {
         switch self {
         case .productUnavailable: String.productUnavailableTitle
@@ -29,17 +35,15 @@ extension EntitlementPurchaseError: LocalizedError {
     }
 
     /// A localized failure reason for the purchase error.
-    @inlinable
     public var failureReason: String? {
         switch self {
-        case let .productUnavailable(productName): String(format: String.productUnavailableReasonFormat, productName)
+        case let .productUnavailable(productName): String.productUnavailableReason(productName: productName)
         case let .storeKit(error): error.failureReason
         case .unknown: nil
         }
     }
 
     /// A localized help anchor for the purchase error.
-    @inlinable
     public var helpAnchor: String? {
         switch self {
         case .productUnavailable: nil
@@ -49,7 +53,6 @@ extension EntitlementPurchaseError: LocalizedError {
     }
 
     /// A localized recovery suggestion for the purchase error.
-    @inlinable
     public var recoverySuggestion: String? {
         switch self {
         case .productUnavailable: String.productUnavailableRecoverySuggestion
@@ -61,77 +64,71 @@ extension EntitlementPurchaseError: LocalizedError {
 
 extension EntitlementPurchaseError {
     /// Describes StoreKit errors that can occur while purchasing an entitlement-backed product.
-    public enum StoreKit {
+    public enum StoreKitFailure {
         /// A StoreKit product purchase error.
-        case productPurchaseError(Product.PurchaseError)
+        case purchase(Product.PurchaseError)
 
         /// A general StoreKit error.
-        case storeKitError(StoreKitError)
+        case store(StoreKitError)
     }
 }
 
-extension EntitlementPurchaseError.StoreKit: LocalizedError {
+extension EntitlementPurchaseError.StoreKitFailure: LocalizedError {
     /// A localized description of the StoreKit purchase error.
-    @inlinable
     public var errorDescription: String? {
         switch self {
-        case let .productPurchaseError(error): error.errorDescription
-        case let .storeKitError(error): error.errorDescription
+        case let .purchase(error): error.errorDescription
+        case let .store(error): error.errorDescription
         }
     }
 
     /// A localized failure reason for the StoreKit purchase error.
-    @inlinable
     public var failureReason: String? {
         switch self {
-        case let .productPurchaseError(error): error.failureReason
-        case let .storeKitError(error): error.failureReason
+        case let .purchase(error): error.failureReason
+        case let .store(error): error.failureReason
         }
     }
 
     /// A localized help anchor for the StoreKit purchase error.
-    @inlinable
     public var helpAnchor: String? {
         switch self {
-        case let .productPurchaseError(error): error.helpAnchor
-        case let .storeKitError(error): error.helpAnchor
+        case let .purchase(error): error.helpAnchor
+        case let .store(error): error.helpAnchor
         }
     }
 
     /// A localized recovery suggestion for the StoreKit purchase error.
-    @inlinable
     public var recoverySuggestion: String? {
         switch self {
-        case let .productPurchaseError(error): error.recoverySuggestion
-        case let .storeKitError(error): error.recoverySuggestion
+        case let .purchase(error): error.recoverySuggestion
+        case let .store(error): error.recoverySuggestion
         }
     }
 }
 
 extension String {
-    @usableFromInline
-    static let productUnavailableReasonFormat = String(
-        localized: "No product is loaded for %@.",
-        bundle: .module,
-        comment: "Failure reason shown when an entitlement-backed product cannot be purchased."
-    )
+    fileprivate static func productUnavailableReason(productName: String) -> String {
+        String(
+            localized: "No product is loaded for \(productName).",
+            bundle: .module,
+            comment: "Failure reason shown when an entitlement-backed product cannot be purchased."
+        )
+    }
 
-    @usableFromInline
-    static let productUnavailableRecoverySuggestion = String(
+    fileprivate static let productUnavailableRecoverySuggestion = String(
         localized: "Try again after product loading finishes.",
         bundle: .module,
         comment: "Recovery suggestion shown when an entitlement-backed product cannot be purchased."
     )
 
-    @usableFromInline
-    static let productUnavailableTitle = String(
+    fileprivate static let productUnavailableTitle = String(
         localized: "Product Unavailable",
         bundle: .module,
         comment: "Title of purchase error shown when an entitlement-backed product cannot be purchased."
     )
 
-    @usableFromInline
-    static let somethingWentWrongTitle = String(
+    fileprivate static let somethingWentWrongTitle = String(
         localized: "Something Went Wrong",
         bundle: .module,
         comment: "Title of generic purchase error alert or message."

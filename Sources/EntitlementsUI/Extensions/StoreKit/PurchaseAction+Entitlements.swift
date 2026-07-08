@@ -166,18 +166,22 @@ extension PurchaseAction {
         productName: String
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         guard let product = entitlementAuthority.product(for: productIdentifier) else {
-            throw .productUnavailable(productName)
+            throw .productUnavailable(productName: productName)
         }
         do {
             let result = try await self(product)
             await entitlementAuthority.process(result)
             return result
+        } catch StoreKitError.userCancelled {
+            // Some platforms throw `StoreKitError.userCancelled` instead of returning
+            // `Product.PurchaseResult.userCancelled` when the payment sheet is dismissed.
+            return .userCancelled
         } catch let error as Product.PurchaseError {
-            throw .storeKit(.productPurchaseError(error))
+            throw .storeKit(.purchase(error))
         } catch let error as StoreKitError {
-            throw .storeKit(.storeKitError(error))
+            throw .storeKit(.store(error))
         } catch {
-            throw .unknown
+            throw .unknown(error)
         }
     }
 }
