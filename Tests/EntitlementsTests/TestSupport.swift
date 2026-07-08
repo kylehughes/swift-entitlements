@@ -111,6 +111,21 @@ enum EmptyEntitlement: StoreEntitlement {
     }
 }
 
+struct TestFailure: Error {
+}
+
+struct TransactionFixture: EntitlementTransaction {
+    var expirationDate: Date?
+    var isUpgraded = false
+    var onFinish: @MainActor @Sendable () -> Void = {}
+    var productType: Product.ProductType = .nonConsumable
+    var revocationDate: Date?
+
+    func finish() async {
+        await onFinish()
+    }
+}
+
 @MainActor
 final class EntitlementStateRecorder {
     private(set) var values: [EntitlementAuthority<TestEntitlement>.EntitlementState] = []
@@ -147,31 +162,6 @@ func makeConfiguration(
 }
 
 @MainActor
-func makeResolver<Value>(
-    for value: Value,
-    unlockedWith entitlements: Set<TestEntitlement> = []
-) -> Entitled<Value, TestEntitlement>.Resolver {
-    .init(
-        entitlementAuthority: .unlocked(with: entitlements, configuration: makeConfiguration()),
-        value: value
-    )
-}
-
-struct TestFailure: Error {
-}
-
-struct TransactionFixture: EntitlementTransaction {
-    var expirationDate: Date?
-    var isUpgraded = false
-    var onFinish: @MainActor @Sendable () -> Void = {}
-    var revocationDate: Date?
-
-    func finish() async {
-        await onFinish()
-    }
-}
-
-@MainActor
 func makeEmptyConfiguration(
     cachedEntitlements: EntitlementAuthority<EmptyEntitlement>.EntitlementState = .completed(.success([])),
     shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { false },
@@ -184,5 +174,16 @@ func makeEmptyConfiguration(
         shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
         logDebug: logDebug,
         syncPurchasesWithAppStore: syncPurchasesWithAppStore
+    )
+}
+
+@MainActor
+func makeResolver<Value>(
+    for value: Value,
+    unlockedWith entitlements: Set<TestEntitlement> = []
+) -> Entitled<Value, TestEntitlement>.Resolver {
+    .init(
+        entitlementAuthority: .unlocked(with: entitlements, configuration: makeConfiguration()),
+        value: value
     )
 }

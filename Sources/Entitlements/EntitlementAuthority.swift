@@ -37,6 +37,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     public private(set) var products: AsyncResult<[Product], any Swift.Error>
 
     @ObservationIgnored
+    private var entitlementRefreshGeneration = 0
+
+    @ObservationIgnored
     private var observationTask: Task<Void, Never>?
 
     /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
@@ -210,6 +213,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
         configuration.logDebug("Loading and resolving current entitlements...")
 
+        // Reconciliation passes suspend at every iteration, so a stale pass finishing after a newer one started must
+        // not settle over the newer pass's result.
+        entitlementRefreshGeneration += 1
+        let generation = entitlementRefreshGeneration
+
         var granted: Set<Entitlement> = []
         var unverified: Set<Entitlement> = []
 
@@ -217,7 +225,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             switch result {
             case let .unverified(transaction, error):
                 let entitlement = Entitlement(transaction: transaction)
-                resolveUnverified(entitlement, error: error)
+                resolveUnverified(error: error)
                 if let entitlement {
                     unverified.insert(entitlement)
                 }
@@ -230,6 +238,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
         guard !Task.isCancelled else {
             configuration.logDebug("Skipped settling entitlements because loading was cancelled.")
+            return
+        }
+
+        guard generation == entitlementRefreshGeneration else {
+            configuration.logDebug("Skipped settling entitlements because a newer refresh started.")
             return
         }
 
@@ -323,10 +336,13 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// Transactions that do not map to the app's entitlement type are skipped and left unfinished, since they may
     /// belong to a product domain the app handles outside this authority (such as consumables); finishing them here
-    /// would permanently consume them. A transaction superseded by an upgrade is finished but never changes
-    /// entitlement state, since the replacement transaction is authoritative and a superseded transaction is
-    /// typically also expired. Revoked and expired transactions remove the mapped entitlement from the active set.
-    /// Every other transaction is currently valid and grants the mapped entitlement.
+    /// would permanently consume them. Consumable transactions never grant entitlements and are also left unfinished
+    /// so the app's own consumable delivery code can still receive and finish them; entitlements represent durable
+    /// access backed by transactions that appear in the App Store's current entitlements (auto-renewable
+    /// subscriptions, non-consumables, and non-renewing subscriptions). A transaction superseded by an upgrade is
+    /// finished but never changes entitlement state, since the replacement transaction is authoritative and a
+    /// superseded transaction is typically also expired. Revoked and expired transactions remove the mapped
+    /// entitlement from the active set. Every other transaction is currently valid and grants the mapped entitlement.
     ///
     /// This is the entry point exercised directly by tests, since `EntitlementTransaction` conformances other than
     /// `StoreKit.Transaction` cannot be mapped through `StoreEntitlement.init?(transaction:)`.
@@ -342,6 +358,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ) -> Entitlement? {
         guard let entitlement else {
             configuration.logDebug("Skipped a transaction that does not map to an entitlement.")
+            return nil
+        }
+
+        guard transaction.productType != .consumable else {
+            configuration.logDebug("Skipped a consumable transaction; consumables cannot grant entitlements.")
             return nil
         }
 
@@ -371,16 +392,14 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         return entitlement
     }
 
-    /// Resolves an unverified transaction's mapped entitlement.
+    /// Resolves an unverified transaction.
     ///
     /// Unverified transactions never grant access, and never revoke it either. Verification failures include
     /// environmental cases, such as a device restored from a backup or a corrupted receipt, that do not indicate the
     /// user lost the purchase. Apps that need stricter fraud handling own that policy outside this authority.
     ///
-    /// - Parameter entitlement: The entitlement the transaction's product maps to, or `nil` when the product is
-    ///   unknown to the app's entitlement type.
     /// - Parameter error: The verification failure StoreKit reported for the transaction.
-    package func resolveUnverified(_ entitlement: Entitlement?, error: any Swift.Error) {
+    package func resolveUnverified(error: any Swift.Error) {
         configuration.logDebug("Skipped an unverified transaction: \(error)")
     }
 
@@ -460,8 +479,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     private func resolve(_ verificationResult: VerificationResult<Transaction>) {
         switch verificationResult {
-        case let .unverified(transaction, error):
-            resolveUnverified(Entitlement(transaction: transaction), error: error)
+        case let .unverified(_, error):
+            resolveUnverified(error: error)
         case let .verified(transaction):
             resolve(transaction, mappedTo: Entitlement(transaction: transaction))
         }

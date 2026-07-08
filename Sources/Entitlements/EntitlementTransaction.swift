@@ -16,6 +16,12 @@ package protocol EntitlementTransaction: Sendable {
     /// Whether the transaction was superseded by a higher-tier subscription purchase.
     var isUpgraded: Bool { get }
 
+    /// The kind of product the transaction is for.
+    ///
+    /// Consumable transactions never appear in `Transaction.currentEntitlements`, so the authority refuses to resolve
+    /// them into entitlements.
+    var productType: Product.ProductType { get }
+
     /// The date the transaction was revoked or refunded, if any.
     var revocationDate: Date? { get }
 

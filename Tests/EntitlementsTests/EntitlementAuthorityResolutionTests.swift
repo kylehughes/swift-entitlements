@@ -3,6 +3,7 @@
 //
 
 import Entitlements
+import StoreKit
 import Testing
 
 @MainActor
@@ -101,6 +102,42 @@ struct EntitlementAuthorityResolutionTests {
         }
 
         #expect(counter.count == 0)
+    }
+
+    @Test("Resolving a consumable transaction does not grant the entitlement and does not finish")
+    func resolvingConsumableTransactionDoesNotGrantEntitlement() async {
+        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
+            with: [],
+            configuration: makeConfiguration()
+        )
+        let counter = FinishCounter()
+
+        let granted = authority.resolve(
+            TransactionFixture(onFinish: { counter.increment() }, productType: .consumable),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == nil)
+        #expect(authority.entitlements.completedEntitlements == [])
+
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+
+        #expect(counter.count == 0)
+    }
+
+    @Test("Resolving a mapped, auto-renewable transaction grants the entitlement")
+    func resolvingAutoRenewableTransactionGrantsEntitlement() {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+
+        let granted = authority.resolve(
+            TransactionFixture(productType: .autoRenewable),
+            mappedTo: TestEntitlement.pro
+        )
+
+        #expect(granted == .pro)
+        #expect(authority.entitlements.completedEntitlements == [.pro])
     }
 
     @Test("Resolving a mapped, revoked transaction removes the entitlement and returns no entitlement")
@@ -305,7 +342,7 @@ struct EntitlementAuthorityResolutionTests {
     func resolvingUnverifiedTransactionLeavesInProgressStateUnchanged() {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
 
-        authority.resolveUnverified(TestEntitlement.pro, error: TestFailure())
+        authority.resolveUnverified(error: TestFailure())
 
         switch authority.entitlements {
         case .inProgress: break
@@ -319,7 +356,7 @@ struct EntitlementAuthorityResolutionTests {
             configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
         )
 
-        authority.resolveUnverified(TestEntitlement.pro, error: TestFailure())
+        authority.resolveUnverified(error: TestFailure())
 
         switch authority.entitlements {
         case .completed(.failure): break
@@ -333,7 +370,7 @@ struct EntitlementAuthorityResolutionTests {
             configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
         )
 
-        authority.resolveUnverified(TestEntitlement.pro, error: TestFailure())
+        authority.resolveUnverified(error: TestFailure())
 
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }
@@ -344,7 +381,7 @@ struct EntitlementAuthorityResolutionTests {
             configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
         )
 
-        authority.resolveUnverified(nil, error: TestFailure())
+        authority.resolveUnverified(error: TestFailure())
 
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }

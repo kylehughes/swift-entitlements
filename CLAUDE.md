@@ -193,12 +193,16 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 - Transactions become app entitlements through `StoreEntitlement.init?(transaction:)`.
 - Unknown transactions do not grant access and are left unfinished, since they may belong to a product domain the app
   handles outside the authority.
+- Consumable transactions never grant entitlements. `Transaction.currentEntitlements` never surfaces consumables, so
+  the authority skips them without granting or finishing them, leaving the app's own consumable delivery code to
+  finish them.
 - Revoked, expired, and upgraded (superseded) transactions never grant access; revoked and expired transactions remove
   it.
 - Unverified transactions never grant access and never revoke it, so a transient verification failure does not lock
   out a user who already has access.
 - Reconciliation against `Transaction.currentEntitlements` settles entitlement state wholesale, pruning stale cached
-  entitlements and superseded subscription tiers while preserving entitlements left unverified during the pass.
+  entitlements and superseded subscription tiers while preserving previously held entitlements left unverified during
+  the pass.
 - Failed or in-progress entitlement state is not entitled.
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 

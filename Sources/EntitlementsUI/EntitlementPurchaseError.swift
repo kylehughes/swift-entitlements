@@ -108,14 +108,6 @@ extension EntitlementPurchaseError.StoreKitFailure: LocalizedError {
 }
 
 extension String {
-    fileprivate static func productUnavailableReason(productName: String) -> String {
-        String(
-            localized: "No product is loaded for \(productName).",
-            bundle: .module,
-            comment: "Failure reason shown when an entitlement-backed product cannot be purchased."
-        )
-    }
-
     fileprivate static let productUnavailableRecoverySuggestion = String(
         localized: "Try again after product loading finishes.",
         bundle: .module,
@@ -133,4 +125,12 @@ extension String {
         bundle: .module,
         comment: "Title of generic purchase error alert or message."
     )
+
+    fileprivate static func productUnavailableReason(productName: String) -> String {
+        String(
+            localized: "No product is loaded for \(productName).",
+            bundle: .module,
+            comment: "Failure reason shown when an entitlement-backed product cannot be purchased."
+        )
+    }
 }

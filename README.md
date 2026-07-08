@@ -241,8 +241,15 @@ Features with no alternative access path do not need to declare `AlternativeCond
 StoreKit, such as team plans, staff accounts, migrations, or temporary promotions.
 
 ```swift
-extension AppFeature {
+enum TeamFeature: EntitlementFeature {
     typealias AlternativeCondition = Bool
+    typealias Entitlement = AppEntitlement
+
+    case export
+
+    var entitlementRequirement: EntitlementRequirement<AppEntitlement> {
+        .init(.pro)
+    }
 
     func isAlternativelyEntitled(basedOn alternativeCondition: Bool) -> Bool {
         alternativeCondition
@@ -251,8 +258,11 @@ extension AppFeature {
 ```
 
 ```swift
-entitlementAuthority.isEntitled(to: AppFeature.export, given: account.isStaff)
+entitlementAuthority.isEntitled(to: TeamFeature.export, given: account.isStaff)
 ```
+
+Declaring an alternative condition replaces the resolver's no-argument `isEntitled()` with `isEntitled(given:)`; the
+no-argument form is only available when `AlternativeCondition` is `Never`.
 
 ### Entitlement Authority
 
@@ -433,6 +443,14 @@ Transactions only grant access if the app's `StoreEntitlement` can decode them. 
 identifiers from silently unlocking features. Unknown transactions are also left unfinished rather than consumed, since
 they may belong to a product domain the app handles outside the authority, such as consumables.
 
+### Consumables Cannot Grant Entitlements
+
+`Transaction.currentEntitlements` never surfaces consumable transactions, so this package's durable, reconciled
+entitlement model cannot support them. A consumable transaction is skipped without granting an entitlement and is left
+unfinished so the app's own consumable delivery code can still receive and finish it. Entitlements are backed only by
+transactions that appear in the App Store's current entitlements: auto-renewable subscriptions, non-consumables, and
+non-renewing subscriptions.
+
 ### Revoked, Expired, and Upgraded Transactions Do Not Grant Access
 
 A revoked or expired transaction removes the mapped entitlement from the active set. A transaction superseded by an
@@ -448,9 +466,9 @@ the user lost the purchase. Apps that need stricter fraud handling own that poli
 
 `refreshEntitlements()`, a successful purchase, and the automatic transaction-update observer all resolve
 `Transaction.currentEntitlements` and settle local state to that pass as a whole. Stale cached entitlements and
-superseded subscription tiers are pruned, while entitlements whose transactions failed verification during the pass are
-preserved. This reconciliation is skipped when the configuration's `shouldLoadCurrentEntitlementsFromStoreKit` returns
-`false`.
+superseded subscription tiers are pruned, while previously held entitlements whose transactions failed verification
+during the pass are preserved. This reconciliation is skipped when the configuration's
+`shouldLoadCurrentEntitlementsFromStoreKit` returns `false`.
 
 ### A Failed Product Refresh Keeps Previously Loaded Products
 
@@ -460,8 +478,9 @@ failure does not interrupt purchases of products the app already knows about.
 ### Startup Is Cancellation-Safe
 
 `start()` begins observing `Transaction.updates` before resolving products and current entitlements, so purchases
-completing during startup are not missed. A cancelled startup never commits partial entitlement or product state, and
-calling `start()` while already started has no effect.
+completing during startup are not missed. A cancelled startup never settles entitlement state from a partial
+reconciliation pass and never records a cancelled product load as a failure, so an interrupted pass cannot revoke
+access. Calling `start()` while already started has no effect.
 
 ### Development Transactions Can Leave Cached State
 
