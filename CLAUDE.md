@@ -73,6 +73,7 @@ Key types:
 - `EntitlementFeature`: Feature-level access expressed in terms of entitlements, with optional non-StoreKit conditions.
 - `EntitlementAuthority`: A `@MainActor`, `@Observable` runtime authority for products, entitlements, lifecycle, and
   transaction processing.
+- `EntitlementAuthorityConfiguration.cached(...)`: A factory for apps that cache entitlements as an optional `Set`.
 - `EntitlementAuthorityObservation`: A cancellable manual Observation bridge for non-SwiftUI consumers.
 
 ### EntitlementsUI
@@ -84,9 +85,17 @@ Key surfaces:
 
 - `@EntitledFeature`: Resolves features from the SwiftUI environment.
 - `@Entitled`: Resolves entitlements from the SwiftUI environment and provides the low-level generic resolver.
-- `View.entitlementAuthority(_:startsAutomatically:)`: Installs and optionally starts/stops an authority.
+- `View.entitlementAuthority(_:)`: Installs an authority and starts/stops it with the view's lifecycle.
+- `View.previewEntitlementAuthority(...)`: `#if DEBUG` modifiers that install a preview, locked, or unlocked authority
+  without starting StoreKit observation.
+- `View.animation(onPurchaseOf:)`: Animates entitlement state changes for an `@EntitledFeature` or `@Entitled` resolver.
+- `View.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)`: Presents the system subscription management sheet
+  for a typed subscription group identifier. Unavailable on macOS, tvOS, and watchOS despite the package's macOS 26
+  minimum.
 - `ProductView(for:)`: Typed StoreKit product view initializers for entitlements, features, and resolvers.
 - `PurchaseAction` extensions: Typed purchase helpers that process successful purchases through the authority.
+- `EntitlementPurchaseError` / `EntitlementPurchaseResult`: Typed purchase failure and result types for the helpers
+  above.
 - `purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
 
 ### Tests
@@ -130,6 +139,9 @@ For Swift source changes, run `swift test` unless the change is documentation-on
 configuration, public API, Observation behavior, or StoreKit-facing helpers, run `swift build` and `swift test`.
 
 Use `git diff --check` before committing documentation or source edits.
+
+CI runs `swift build` and `swift test` on macOS for pushes to `main` and every pull request through
+`.github/workflows/ci.yml`.
 
 ## Programming
 
@@ -179,7 +191,14 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 
 - Product identifiers are typed through `StoreProductIdentifier`.
 - Transactions become app entitlements through `StoreEntitlement.init?(transaction:)`.
-- Unknown transactions do not grant access.
+- Unknown transactions do not grant access and are left unfinished, since they may belong to a product domain the app
+  handles outside the authority.
+- Revoked, expired, and upgraded (superseded) transactions never grant access; revoked and expired transactions remove
+  it.
+- Unverified transactions never grant access and never revoke it, so a transient verification failure does not lock
+  out a user who already has access.
+- Reconciliation against `Transaction.currentEntitlements` settles entitlement state wholesale, pruning stale cached
+  entitlements and superseded subscription tiers while preserving entitlements left unverified during the pass.
 - Failed or in-progress entitlement state is not entitled.
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 
@@ -187,8 +206,9 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 
 Install exactly one matching `EntitlementAuthority` in the SwiftUI environment before reading `@Entitled`.
 
-Use `.entitlementAuthority(authority)` when a view owns lifecycle. Use `.environment(authority)` only when lifecycle is
-managed somewhere else.
+Use `.entitlementAuthority(authority)` when a view owns lifecycle; it starts the authority when the view appears and
+stops it when the view disappears. Use `.environment(authority)` only when lifecycle is managed somewhere else. Use
+`.previewEntitlementAuthority(...)` in previews so StoreKit observation never starts outside a running app.
 
 Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep StoreKit purchase helpers in
 `Sources/EntitlementsUI/Extensions/StoreKit/`.
@@ -208,6 +228,11 @@ Use Swift Testing, not XCTest.
 - Cover both success and denial paths for entitlement checks.
 - For new public SwiftUI or StoreKit overloads, add instantiation tests that prove the call sites compile.
 - Avoid asserting private implementation state when observable behavior is enough.
+
+Transaction resolution logic must stay testable through package-visible seams rather than real StoreKit transactions.
+`EntitlementTransaction` is a `package` protocol that `TransactionFixture` conforms to; exercise resolution through
+`EntitlementAuthority.resolve(_:mappedTo:)` and `settleCurrentEntitlements(granting:preserving:)` instead of driving
+tests through `Transaction.updates` or `Transaction.currentEntitlements`.
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.

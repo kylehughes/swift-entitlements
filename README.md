@@ -83,24 +83,10 @@ Add the products needed by the target.
 
 ```swift
 dependencies: [
-    .product(name: "Entitlements", package: "Entitlements"),
-    .product(name: "EntitlementsUI", package: "Entitlements"),
+    .product(name: "Entitlements", package: "swift-entitlements"),
+    .product(name: "EntitlementsUI", package: "swift-entitlements"),
 ]
 ```
-
-## Development
-
-Run local validation with SwiftPM.
-
-```sh
-swift build
-```
-
-```sh
-swift test
-```
-
-`Package.resolved` is generated locally by SwiftPM and is not tracked by this repository.
 
 ## Quick Start
 
@@ -193,7 +179,7 @@ import EntitlementsUI
 import SwiftUI
 
 struct ContentView: View {
-    @EntitledFeature(.export)
+    @EntitledFeature(AppFeature.export)
     private var export
 
     var body: some View {
@@ -227,7 +213,8 @@ Product.products(for: AppProductIdentifier.allIDs)
 A `StoreEntitlement` represents access granted by one or more StoreKit products. The entitlement type owns the mapping
 from transaction product identifiers to app access.
 
-e.g.
+Check an entitlement directly when a view or business logic already thinks in terms of entitlements rather than
+features.
 
 ```swift
 entitlementAuthority.has(.pro)
@@ -241,23 +228,31 @@ An `EntitlementFeature` describes app functionality that requires one or more en
 should ask about the capability, not the product that unlocks it.
 
 `EntitlementRequirement` keeps the preferred purchase entitlement inside the set of entitlements that unlock the
-feature.
-If the supplied set does not contain `preferredEntitlement`, the requirement inserts it.
+feature. If the supplied set does not contain `preferredEntitlement`, the requirement inserts it.
 
-e.g.
+Ask the authority whether a feature is available:
 
 ```swift
 entitlementAuthority.isEntitled(to: AppFeature.export)
 ```
 
-Features can also accept an app-defined alternative condition. This is useful for access granted outside of StoreKit,
-such as team plans, staff accounts, migrations, or temporary promotions.
+Features with no alternative access path do not need to declare `AlternativeCondition`; it defaults to `Never`. Declare
+`AlternativeCondition` and implement `isAlternativelyEntitled(basedOn:)` to also accept access granted outside of
+StoreKit, such as team plans, staff accounts, migrations, or temporary promotions.
+
+```swift
+extension AppFeature {
+    typealias AlternativeCondition = Bool
+
+    func isAlternativelyEntitled(basedOn alternativeCondition: Bool) -> Bool {
+        alternativeCondition
+    }
+}
+```
 
 ```swift
 entitlementAuthority.isEntitled(to: AppFeature.export, given: account.isStaff)
 ```
-
-Features with no alternative access path do not need to declare `AlternativeCondition`; it defaults to `Never`.
 
 ### Entitlement Authority
 
@@ -276,8 +271,19 @@ let authority = EntitlementAuthority<AppEntitlement>(
 )
 ```
 
-`loadCachedEntitlements` should return synchronously so launch UI can reflect the last known entitlement state before
-StoreKit finishes loading.
+`loadCachedEntitlements` is synchronous, so launch UI can reflect the last known entitlement state before StoreKit
+finishes loading.
+
+Apps that cache an optional `Set<Entitlement>` can skip building the state-mapping closures themselves.
+`EntitlementAuthorityConfiguration.cached(loadEntitlements:storeEntitlements:)` treats a `nil` load as in-progress
+entitlement state and clears storage whenever entitlement resolution fails or resets.
+
+```swift
+let configuration = EntitlementAuthorityConfiguration<AppEntitlement>.cached(
+    loadEntitlements: { userDefaults.cachedEntitlements },
+    storeEntitlements: { userDefaults.cachedEntitlements = $0 }
+)
+```
 
 Refresh StoreKit state explicitly when app lifecycle events require it.
 
@@ -331,14 +337,14 @@ observation token for as long as updates should run.
 `@EntitledFeature` resolves a feature from the SwiftUI environment.
 
 ```swift
-@EntitledFeature(.export)
+@EntitledFeature(AppFeature.export)
 private var export
 ```
 
 `@Entitled` resolves an entitlement from the SwiftUI environment.
 
 ```swift
-@Entitled(entitlement: .pro)
+@Entitled(entitlement: AppEntitlement.pro)
 private var pro
 ```
 
@@ -365,9 +371,12 @@ ProductView(for: AppFeature.export) {
 
 `PurchaseAction` extensions allow purchase calls to be made with entitlements, features, product identifiers,
 `@EntitledFeature` resolvers, or `@Entitled` resolvers. Successful purchase results are processed by the authority so
-local entitlement state updates.
-If no loaded product exists for the requested value, the purchase fails with
+local entitlement state updates. If no loaded product exists for the requested value, the purchase fails with
 `EntitlementPurchaseError.productUnavailable`.
+
+`@EntitledFeature` and `@Entitled` resolvers already carry their authority, so `purchase(export)` is enough. Purchasing
+an entitlement, feature, or product identifier directly requires passing the authority explicitly, for example
+`purchase(AppFeature.export, with: entitlementAuthority)`.
 
 ```swift
 import EntitlementsUI
@@ -378,7 +387,7 @@ struct UpgradeView: View {
     @Environment(\.purchase)
     private var purchase
 
-    @EntitledFeature(.export)
+    @EntitledFeature(AppFeature.export)
     private var export
 
     @State private var purchaseResult: EntitlementPurchaseResult?
@@ -397,7 +406,7 @@ struct UpgradeView: View {
 Present StoreKit product UI from an entitlement resolver.
 
 ```swift
-@Entitled(entitlement: .pro)
+@Entitled(entitlement: AppEntitlement.pro)
 private var pro
 
 var body: some View {
@@ -421,7 +430,38 @@ has a deliberate reason to skip it.
 ### Unknown Transactions Are Not Entitlements
 
 Transactions only grant access if the app's `StoreEntitlement` can decode them. This keeps unexpected or retired product
-identifiers from silently unlocking features.
+identifiers from silently unlocking features. Unknown transactions are also left unfinished rather than consumed, since
+they may belong to a product domain the app handles outside the authority, such as consumables.
+
+### Revoked, Expired, and Upgraded Transactions Do Not Grant Access
+
+A revoked or expired transaction removes the mapped entitlement from the active set. A transaction superseded by an
+upgrade never changes entitlement state, since the replacement transaction is authoritative.
+
+### Unverified Transactions Preserve Existing Access
+
+A transaction that fails StoreKit verification never grants access, but it also never revokes access the app already
+has. Verification failures include environmental cases, such as a device restored from a backup, that do not indicate
+the user lost the purchase. Apps that need stricter fraud handling own that policy outside this authority.
+
+### Refreshes Reconcile Wholesale Against the App Store
+
+`refreshEntitlements()`, a successful purchase, and the automatic transaction-update observer all resolve
+`Transaction.currentEntitlements` and settle local state to that pass as a whole. Stale cached entitlements and
+superseded subscription tiers are pruned, while entitlements whose transactions failed verification during the pass are
+preserved. This reconciliation is skipped when the configuration's `shouldLoadCurrentEntitlementsFromStoreKit` returns
+`false`.
+
+### A Failed Product Refresh Keeps Previously Loaded Products
+
+`refreshProducts()` does not overwrite products already loaded this session when a refresh fails. A transient network
+failure does not interrupt purchases of products the app already knows about.
+
+### Startup Is Cancellation-Safe
+
+`start()` begins observing `Transaction.updates` before resolving products and current entitlements, so purchases
+completing during startup are not missed. A cancelled startup never commits partial entitlement or product state, and
+calling `start()` while already started has no effect.
 
 ### Development Transactions Can Leave Cached State
 
@@ -433,6 +473,20 @@ development transaction can remain until the app's cache is reset.
 Purchasing a feature uses `entitlementRequirement.preferredEntitlement`, then that entitlement's `preferredProductIdentifier`.
 If a feature can be unlocked by multiple products, choose the product that should be displayed and purchased by default.
 `EntitlementRequirement` ensures that preferred entitlement is also part of the unlocking entitlement set.
+
+## Development
+
+Run local validation with SwiftPM.
+
+```sh
+swift build
+```
+
+```sh
+swift test
+```
+
+`Package.resolved` is generated locally by SwiftPM and is not tracked by this repository.
 
 ## Contributions
 
