@@ -171,13 +171,18 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Applies a StoreKit purchase result to the current entitlement state when the purchase completes successfully.
     ///
-    /// Pending and cancelled purchases do not change entitlement state.
+    /// A successful purchase also reconciles against the App Store's current entitlements, so a tier change (such as
+    /// an upgrade or downgrade) prunes any entitlement the new purchase supersedes. Reconciliation respects the
+    /// configuration's `shouldLoadCurrentEntitlementsFromStoreKit` policy. Pending and cancelled purchases do not
+    /// change entitlement state.
     ///
     /// - Parameter purchaseResult: The purchase result returned by StoreKit.
-    public func process(_ purchaseResult: Product.PurchaseResult) {
+    public func process(_ purchaseResult: Product.PurchaseResult) async {
         switch purchaseResult {
         case .pending: break
-        case let .success(result): resolve(result)
+        case let .success(result):
+            resolve(result)
+            await resolveCurrentEntitlements()
         case .userCancelled: break
         @unknown default: break
         }
@@ -350,6 +355,27 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
+    /// Settles entitlement state after a full current-entitlements pass.
+    ///
+    /// The granted set becomes the entitlement state wholesale, so stale entitlements from caches or superseded
+    /// subscription tiers are removed, unless resolution recorded a failure during the pass, which is preserved.
+    ///
+    /// - Parameter granted: The entitlements resolved from every verified transaction in the pass.
+    /// - Parameter resolvedAnyResult: Whether the pass observed at least one current-entitlements result.
+    package func settleCurrentEntitlements(granting granted: Set<Entitlement>, resolvedAnyResult: Bool) {
+        guard resolvedAnyResult else {
+            updateEntitlements(to: .completed(.success([])))
+            return
+        }
+
+        switch entitlements {
+        case .completed(.success), .inProgress:
+            updateEntitlements(to: .completed(.success(granted)))
+        case .completed(.failure):
+            break
+        }
+    }
+
     private func addEntitlement(_ entitlement: Entitlement?) {
         switch entitlements {
         case let .completed(result):
@@ -415,6 +441,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                     return
                 }
                 resolve(transaction)
+                await resolveCurrentEntitlements()
             }
         }
     }
@@ -470,16 +497,22 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
         configuration.logDebug("Loading and resolving current entitlements...")
 
-        var doesNotHaveAnyEntitlements = true
+        var granted: Set<Entitlement> = []
+        var resolvedAnyResult = false
 
         for await result in Transaction.currentEntitlements {
-            doesNotHaveAnyEntitlements = false
-            resolve(result)
+            resolvedAnyResult = true
+            switch result {
+            case let .unverified(transaction, error):
+                resolveUnverified(Entitlement(transaction: transaction), error: error)
+            case let .verified(transaction):
+                if let entitlement = resolve(transaction, mappedTo: Entitlement(transaction: transaction)) {
+                    granted.insert(entitlement)
+                }
+            }
         }
 
-        if doesNotHaveAnyEntitlements {
-            updateEntitlements(to: .completed(.success([])))
-        }
+        settleCurrentEntitlements(granting: granted, resolvedAnyResult: resolvedAnyResult)
 
         configuration.logDebug("Finished loading and resolving current entitlements.")
     }

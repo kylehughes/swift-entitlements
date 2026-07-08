@@ -220,6 +220,56 @@ struct EntitlementAuthorityResolutionTests {
 
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }
+
+    @Test("Settling prunes entitlements missing from the granted set")
+    func settlingPrunesEntitlementsMissingFromGrantedSet() {
+        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
+            with: [.lifetime, .pro],
+            configuration: makeConfiguration()
+        )
+
+        authority.settleCurrentEntitlements(granting: [.pro], resolvedAnyResult: true)
+
+        #expect(authority.entitlements.completedEntitlements == [.pro])
+    }
+
+    @Test("Settling with no resolved results clears entitlements")
+    func settlingWithNoResolvedResultsClearsEntitlements() {
+        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
+            with: [.pro],
+            configuration: makeConfiguration()
+        )
+
+        authority.settleCurrentEntitlements(granting: [], resolvedAnyResult: false)
+
+        #expect(authority.entitlements.completedEntitlements == [])
+    }
+
+    @Test("Settling preserves failures recorded during resolution")
+    func settlingPreservesFailuresRecordedDuringResolution() {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .inProgress)
+        )
+
+        authority.resolveUnverified(TestEntitlement.pro, error: TestFailure())
+        authority.settleCurrentEntitlements(granting: [], resolvedAnyResult: true)
+
+        switch authority.entitlements {
+        case .completed(.failure): break
+        default: Issue.record("Expected a failed entitlement state.")
+        }
+    }
+
+    @Test("Settling from an in-progress state adopts the granted set")
+    func settlingFromInProgressStateAdoptsGrantedSet() {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(cachedEntitlements: .inProgress)
+        )
+
+        authority.settleCurrentEntitlements(granting: [.pro], resolvedAnyResult: true)
+
+        #expect(authority.entitlements.completedEntitlements == [.pro])
+    }
 }
 
 @MainActor

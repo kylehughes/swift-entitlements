@@ -146,7 +146,7 @@ extension PurchaseAction {
         }
         do {
             let result = try await self(product)
-            entitlementAuthority.process(result)
+            await entitlementAuthority.process(result)
             return result
         } catch let error as Product.PurchaseError {
             throw .storeKit(.productPurchaseError(error))

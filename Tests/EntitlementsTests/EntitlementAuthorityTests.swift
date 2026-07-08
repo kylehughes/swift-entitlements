@@ -64,14 +64,14 @@ struct EntitlementAuthorityTests {
     }
 
     @Test("Pending and cancelled purchase results do not change cached entitlements")
-    func noOpPurchaseResultsDoNotStoreEntitlements() {
+    func noOpPurchaseResultsDoNotStoreEntitlements() async {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])), recorder: recorder)
         )
 
-        authority.process(.pending)
-        authority.process(.userCancelled)
+        await authority.process(.pending)
+        await authority.process(.userCancelled)
 
         #expect(authority.has(.pro))
         #expect(recorder.values.isEmpty)

@@ -36,11 +36,31 @@ public struct EntitlementRequirement<Entitlement>: Codable, Hashable, Sendable w
         self.preferredEntitlement = preferredEntitlement
     }
 
+    /// Creates a requirement by decoding its preferred entitlement and unlocking entitlements.
+    ///
+    /// Decoded values always uphold the invariant that `entitlements` contains `preferredEntitlement`, even when the
+    /// encoded payload omits it.
+    ///
+    /// - Parameter decoder: The decoder to read data from.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        self.init(
+            preferredEntitlement: try container.decode(Entitlement.self, forKey: .preferredEntitlement),
+            entitlements: try container.decode(Set<Entitlement>.self, forKey: .entitlements)
+        )
+    }
+
     /// Returns whether this requirement includes the entitlement.
     ///
     /// - Parameter entitlement: The entitlement to evaluate.
     @inlinable
     public func contains(_ entitlement: Entitlement) -> Bool {
         entitlements.contains(entitlement)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case entitlements
+        case preferredEntitlement
     }
 }
