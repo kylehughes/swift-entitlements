@@ -221,7 +221,16 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         var granted: Set<Entitlement> = []
         var unverified: Set<Entitlement> = []
 
+        // The loop below reuses the streaming resolver, so grants apply incrementally before the settle at the end of
+        // the pass; that is deliberate, so entitlements unlock as soon as they resolve during launch. A stale pass's
+        // mutations are additive-only and safe because `Transaction.currentEntitlements` only emits active
+        // entitlements, so removals are effectively unreachable in this path.
         for await result in Transaction.currentEntitlements {
+            guard generation == entitlementRefreshGeneration, !Task.isCancelled else {
+                configuration.logDebug("Stopped a superseded entitlement refresh.")
+                return
+            }
+
             switch result {
             case let .unverified(transaction, error):
                 let entitlement = Entitlement(transaction: transaction)
@@ -415,9 +424,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     package func settleCurrentEntitlements(granting granted: Set<Entitlement>, preserving unverified: Set<Entitlement>) {
         var settled = granted
 
-        if case let .completed(.success(existing)) = entitlements {
-            settled.formUnion(existing.intersection(unverified))
-        }
+        settled.formUnion(activeEntitlements.intersection(unverified))
 
         updateEntitlements(to: .completed(.success(settled)))
     }
@@ -482,7 +489,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         case let .unverified(_, error):
             resolveUnverified(error: error)
         case let .verified(transaction):
-            resolve(transaction, mappedTo: Entitlement(transaction: transaction))
+            resolve(transaction)
         }
     }
 

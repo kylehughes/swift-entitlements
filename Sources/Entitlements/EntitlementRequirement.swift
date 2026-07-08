@@ -7,11 +7,6 @@
 /// The preferred entitlement is always included in `entitlements`, so feature purchase and feature access cannot drift
 /// into separate entitlement sets.
 public struct EntitlementRequirement<Entitlement>: Codable, Hashable, Sendable where Entitlement: StoreEntitlement {
-    private enum CodingKeys: String, CodingKey {
-        case entitlements
-        case preferredEntitlement
-    }
-
     /// The entitlements that unlock the feature.
     public let entitlements: Set<Entitlement>
 
