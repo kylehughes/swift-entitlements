@@ -247,6 +247,3 @@ struct EntitlementAuthorityTests {
         #expect(recorder.values.isEmpty)
     }
 }
-
-private struct TestFailure: Error {
-}

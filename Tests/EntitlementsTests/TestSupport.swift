@@ -4,6 +4,7 @@
 
 import AsyncResult
 import Entitlements
+import Foundation
 import StoreKit
 
 enum TestProductIdentifier: String, CaseIterable, StoreProductIdentifier {
@@ -142,6 +143,20 @@ func makeConfiguration(
         logDebug: logDebug,
         syncPurchasesWithAppStore: syncPurchasesWithAppStore
     )
+}
+
+struct TestFailure: Error {
+}
+
+struct TransactionFixture: EntitlementTransaction {
+    var expirationDate: Date?
+    var isUpgraded = false
+    var onFinish: @MainActor @Sendable () -> Void = {}
+    var revocationDate: Date?
+
+    func finish() async {
+        await onFinish()
+    }
 }
 
 @MainActor
