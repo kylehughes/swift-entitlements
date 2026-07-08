@@ -187,13 +187,18 @@ struct EntitlementAuthorityTests {
         #expect(!authority.isStarted)
     }
 
-    @Test("Stopping during startup prevents transaction observation")
-    func stoppingDuringStartupPreventsTransactionObservation() async {
+    @Test("Stopping during startup cancels transaction observation")
+    func stoppingDuringStartupCancelsTransactionObservation() async {
         var authority: EntitlementAuthority<EmptyEntitlement>?
         var loggedMessages: [String] = []
+        var hasStoppedOnce = false
         authority = EntitlementAuthority<EmptyEntitlement>(
             configuration: makeEmptyConfiguration(
                 shouldLoadCurrentEntitlementsFromStoreKit: {
+                    guard !hasStoppedOnce else {
+                        return false
+                    }
+                    hasStoppedOnce = true
                     authority?.stop()
                     return false
                 },
@@ -203,8 +208,31 @@ struct EntitlementAuthorityTests {
 
         await authority?.start()
 
+        #expect(loggedMessages.contains("Observing transaction updates..."))
         #expect(authority?.isStarted == false)
-        #expect(!loggedMessages.contains("Observing transaction updates..."))
+
+        await authority?.start()
+
+        #expect(authority?.isStarted == true)
+    }
+
+    @Test("Transaction observation begins before entitlement resolution")
+    func transactionObservationBeginsBeforeEntitlementResolution() async {
+        var loggedMessages: [String] = []
+        var observationLoggedBeforeResolution = false
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(
+                shouldLoadCurrentEntitlementsFromStoreKit: {
+                    observationLoggedBeforeResolution = loggedMessages.contains("Observing transaction updates...")
+                    return false
+                },
+                logDebug: { loggedMessages.append($0) }
+            )
+        )
+
+        await authority.start()
+
+        #expect(observationLoggedBeforeResolution)
     }
 
     @Test("Sync purchase failures are surfaced without refreshing entitlements")

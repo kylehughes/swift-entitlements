@@ -248,13 +248,16 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Starts product loading and transaction observation.
     ///
     /// Call from an app lifecycle task. The authority remains usable before `start()` completes, but its product and
-    /// entitlement state may still be in progress.
+    /// entitlement state may still be in progress. Observation of transaction updates begins before products and
+    /// entitlements refresh, so purchases completing during startup are not missed. Calling `start()` while already
+    /// started has no effect; use `refreshProducts()` or `refreshEntitlements()` to reload state instead.
     public func start() async {
         guard !isStarted else {
             return
         }
 
         isStarted = true
+        observeTransactionUpdates()
 
         await withTaskGroup(of: Void.self) {
             $0.addTask {
@@ -265,7 +268,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 // StoreKit does not surface transactions deleted during development through Xcode. In that case, a
                 // cached entitlement tied to a deleted transaction may remain until the cache is reset.
                 await refreshEntitlements()
-                await observeTransactionUpdatesIfStarted()
             }
         }
     }
@@ -424,15 +426,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
-    private func logDebug(_ message: String) {
-        configuration.logDebug(message)
-    }
-
     private func observeTransactionUpdates() {
         observationTask?.cancel()
+        configuration.logDebug("Observing transaction updates...")
         observationTask = Task(priority: .background) {
             [weak self] in
-            self?.logDebug("Observing transaction updates...")
             for await transaction in Transaction.updates {
                 guard !Task.isCancelled else {
                     return
@@ -444,13 +442,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 await resolveCurrentEntitlements()
             }
         }
-    }
-
-    private func observeTransactionUpdatesIfStarted() {
-        guard isStarted else {
-            return
-        }
-        observeTransactionUpdates()
     }
 
     private func removeEntitlement(_ entitlement: Entitlement?) {
