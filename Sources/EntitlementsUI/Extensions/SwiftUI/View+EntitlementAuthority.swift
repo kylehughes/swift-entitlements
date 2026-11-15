@@ -8,20 +8,79 @@ import SwiftUI
 extension View {
     /// Adds an entitlement authority to the environment and manages its observation lifecycle.
     ///
-    /// The authority starts when this view appears and stops when it disappears. Use `.environment(_:)` instead when
-    /// lifecycle is managed somewhere else.
+    /// The authority starts when this view appears and stops when it disappears. Replacing the authority while the
+    /// view is visible stops the previous authority before starting its replacement. Use one lifecycle owner for each
+    /// authority; use `.environment(_:)` instead when lifecycle is managed somewhere else.
     ///
     /// - Parameter entitlementAuthority: The entitlement authority to add to the SwiftUI environment.
     public func entitlementAuthority<Entitlement>(
         _ entitlementAuthority: EntitlementAuthority<Entitlement>
     ) -> some View where Entitlement: StoreEntitlement {
-        environment(entitlementAuthority)
-            .task {
-                await entitlementAuthority.start()
+        self.entitlementAuthority(entitlementAuthority, start: { await $0.start() })
+    }
+
+    func entitlementAuthority<Entitlement>(
+        _ entitlementAuthority: EntitlementAuthority<Entitlement>,
+        start: @escaping @MainActor (EntitlementAuthority<Entitlement>) async -> Void
+    ) -> some View where Entitlement: StoreEntitlement {
+        modifier(EntitlementAuthorityModifier(entitlementAuthority: entitlementAuthority, start: start))
+    }
+}
+
+@MainActor
+private struct EntitlementAuthorityModifier<Entitlement>: ViewModifier where Entitlement: StoreEntitlement {
+    let entitlementAuthority: EntitlementAuthority<Entitlement>
+    let start: @MainActor (EntitlementAuthority<Entitlement>) async -> Void
+
+    @State private var activeAuthority: EntitlementAuthority<Entitlement>?
+    @State private var isVisible = false
+    @State private var startupTask: Task<Void, Never>?
+
+    init(
+        entitlementAuthority: EntitlementAuthority<Entitlement>,
+        start: @escaping @MainActor (EntitlementAuthority<Entitlement>) async -> Void
+    ) {
+        self.entitlementAuthority = entitlementAuthority
+        self.start = start
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(entitlementAuthority)
+            .onAppear {
+                isVisible = true
+                activate(entitlementAuthority)
+            }
+            .onChange(of: ObjectIdentifier(entitlementAuthority)) {
+                guard isVisible else {
+                    return
+                }
+                activate(entitlementAuthority)
             }
             .onDisappear {
-                entitlementAuthority.stop()
+                isVisible = false
+                startupTask?.cancel()
+                startupTask = nil
+                activeAuthority?.stop()
+                activeAuthority = nil
             }
+    }
+
+    private func activate(_ authority: EntitlementAuthority<Entitlement>) {
+        guard activeAuthority !== authority else {
+            return
+        }
+
+        startupTask?.cancel()
+        activeAuthority?.stop()
+        activeAuthority = authority
+        let start = start
+        startupTask = Task { @MainActor in
+            guard !Task.isCancelled else {
+                return
+            }
+            await start(authority)
+        }
     }
 }
 

@@ -150,6 +150,7 @@ Create an authority and put it in the SwiftUI environment.
 
 ```swift
 import Entitlements
+import EntitlementsUI
 import SwiftUI
 
 @MainActor
@@ -282,7 +283,8 @@ let authority = EntitlementAuthority<AppEntitlement>(
 ```
 
 `loadCachedEntitlements` is synchronous, so launch UI can reflect the last known entitlement state before StoreKit
-finishes loading.
+finishes loading. An entitlement refresh publishes its result after the complete current-entitlements pass; verified
+purchases can grant access immediately.
 
 Apps that cache an optional `Set<Entitlement>` can skip building the state-mapping closures themselves.
 `EntitlementAuthorityConfiguration.cached(loadEntitlements:storeEntitlements:)` treats a `nil` load as in-progress
@@ -343,6 +345,11 @@ Use `observeState(_:)` for manual bridges outside UIKit's native properties upda
 observation token for as long as updates should run.
 
 ### SwiftUI
+
+Use `.entitlementAuthority(authority)` when a view owns the authority's lifecycle. It starts the authority on appearance,
+stops it on disappearance, and stops the previous authority before starting a replacement in the same visible view.
+Give each authority one lifecycle owner. When lifecycle is managed elsewhere, install it with `.environment(authority)`.
+Use `.previewEntitlementAuthority(...)` in previews to avoid starting StoreKit observation.
 
 `@EntitledFeature` resolves a feature from the SwiftUI environment.
 
@@ -437,6 +444,10 @@ mechanism. Apps decide whether cached state belongs in `UserDefaults`, a file, t
 The cache is launch-time state, not an independent source of truth. StoreKit resolution should still run unless an app
 has a deliberate reason to skip it.
 
+Cached entitlement sets do not identify the purchases that granted them. Transaction updates therefore preserve cached
+access until a completed reconciliation establishes current access. Disabling reconciliation can retain access after a
+refund; apps that disable it own that freshness policy. An empty, verified reconciliation clears stale cached access.
+
 ### Unknown Transactions Are Not Entitlements
 
 Transactions only grant access if the app's `StoreEntitlement` can decode them. This keeps unexpected or retired product
@@ -451,10 +462,19 @@ unfinished so the app's own consumable delivery code can still receive and finis
 transactions that appear in the App Store's current entitlements: auto-renewable subscriptions, non-consumables, and
 non-renewing subscriptions.
 
-### Revoked, Expired, and Upgraded Transactions Do Not Grant Access
+### Revocation, Expiration, and Upgrades
 
-A revoked or expired transaction removes the mapped entitlement from the active set. A transaction superseded by an
-upgrade never changes entitlement state, since the replacement transaction is authoritative.
+A revoked purchase withdraws that product's support for an entitlement, as does an expired non-renewing purchase.
+Other products granting the same entitlement continue to provide access. When StoreKit loading is enabled,
+reconciliation completes before a transaction update
+removes access. When loading is disabled, a revocation withdraws only the affected product's known support; cached access
+without purchase provenance remains until reconciliation.
+
+An auto-renewable subscription's ordinary expiration date does not establish that access has ended: StoreKit includes
+subscriptions in billing grace in `Transaction.currentEntitlements`. Those subscriptions retain access. An update carrying
+a past expiration date alone neither grants new auto-renewable subscription access nor removes existing access; an allowed
+reconciliation determines current eligibility. A transaction superseded by an upgrade never directly changes access,
+since the replacement transaction is authoritative.
 
 ### Unverified Transactions Preserve Existing Access
 
@@ -465,9 +485,10 @@ the user lost the purchase. Apps that need stricter fraud handling own that poli
 ### Refreshes Reconcile Wholesale Against the App Store
 
 `refreshEntitlements()`, a successful purchase, and the automatic transaction-update observer all resolve
-`Transaction.currentEntitlements` and settle local state to that pass as a whole. Stale cached entitlements and
-superseded subscription tiers are pruned, while previously held entitlements whose transactions failed verification
-during the pass are preserved. This reconciliation is skipped when the configuration's
+`Transaction.currentEntitlements` and publish the completed pass as one result. Stale cached entitlements and superseded
+subscription tiers are pruned, while previously held entitlements whose transactions failed verification during the
+pass are preserved. Cancelled and superseded passes publish none of their results. Cached access and direct verified
+purchase grants remain available while a refresh is in progress. This reconciliation is skipped when the configuration's
 `shouldLoadCurrentEntitlementsFromStoreKit` returns `false`.
 
 ### A Failed Product Refresh Keeps Previously Loaded Products
@@ -477,10 +498,9 @@ failure does not interrupt purchases of products the app already knows about.
 
 ### Startup Is Cancellation-Safe
 
-`start()` begins observing `Transaction.updates` before resolving products and current entitlements, so purchases
-completing during startup are not missed. A cancelled startup never settles entitlement state from a partial
-reconciliation pass and never records a cancelled product load as a failure, so an interrupted pass cannot revoke
-access. Calling `start()` while already started has no effect.
+`start()` loads products, reconciles entitlements, and observes transaction updates. Cancelling startup discards its
+unfinished entitlement pass and does not record a cancelled product load as a failure. Calling `start()` while already
+started has no effect. `stop()` stops transaction observation; it does not cancel independently requested refreshes.
 
 ### Development Transactions Can Leave Cached State
 

@@ -52,17 +52,16 @@ struct EntitlementAuthorityResolutionTests {
 
     @Test("Resolving an unmapped transaction is a no-op from an in-progress state and does not finish")
     func resolvingUnmappedTransactionIsNoOpFromInProgressState() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress, shouldLoadCurrentEntitlementsFromStoreKit: { false }))
         let counter = FinishCounter()
 
-        let granted = authority.resolve(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil)
+        let finishTasks = await authority.processTransactionEvent(
+            .verified(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil),
+            refreshingWith: transactionResults([])
+        )
 
-        #expect(granted == nil)
+        #expect(finishTasks.isEmpty)
         #expect(authority.entitlements.isInProgress)
-
-        for _ in 0..<10 {
-            await Task.yield()
-        }
 
         #expect(counter.count == 0)
     }
@@ -70,18 +69,17 @@ struct EntitlementAuthorityResolutionTests {
     @Test("Resolving an unmapped transaction is a no-op from a failed state and does not finish")
     func resolvingUnmappedTransactionIsNoOpFromFailedState() async {
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
+            configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())), shouldLoadCurrentEntitlementsFromStoreKit: { false })
         )
         let counter = FinishCounter()
 
-        let granted = authority.resolve(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil)
+        let finishTasks = await authority.processTransactionEvent(
+            .verified(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil),
+            refreshingWith: transactionResults([])
+        )
 
-        #expect(granted == nil)
+        #expect(finishTasks.isEmpty)
         #expect(authority.entitlements.isFailure)
-
-        for _ in 0..<10 {
-            await Task.yield()
-        }
 
         #expect(counter.count == 0)
     }
@@ -89,18 +87,17 @@ struct EntitlementAuthorityResolutionTests {
     @Test("Resolving an unmapped transaction leaves existing entitlements unchanged and does not finish")
     func resolvingUnmappedTransactionLeavesExistingEntitlementsUnchanged() async {
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])), shouldLoadCurrentEntitlementsFromStoreKit: { false })
         )
         let counter = FinishCounter()
 
-        let granted = authority.resolve(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil)
+        let finishTasks = await authority.processTransactionEvent(
+            .verified(TransactionFixture(onFinish: { counter.increment() }), mappedTo: nil),
+            refreshingWith: transactionResults([])
+        )
 
-        #expect(granted == nil)
+        #expect(finishTasks.isEmpty)
         #expect(authority.entitlements.completedEntitlements == [.pro])
-
-        for _ in 0..<10 {
-            await Task.yield()
-        }
 
         #expect(counter.count == 0)
     }
@@ -109,21 +106,17 @@ struct EntitlementAuthorityResolutionTests {
     func resolvingConsumableTransactionDoesNotGrantEntitlement() async {
         let authority = EntitlementAuthority<TestEntitlement>.unlocked(
             with: [],
-            configuration: makeConfiguration()
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false })
         )
         let counter = FinishCounter()
 
-        let granted = authority.resolve(
-            TransactionFixture(onFinish: { counter.increment() }, productType: .consumable),
-            mappedTo: TestEntitlement.pro
+        let finishTasks = await authority.processTransactionEvent(
+            .verified(TransactionFixture(onFinish: { counter.increment() }, productType: .consumable), mappedTo: .pro),
+            refreshingWith: transactionResults([])
         )
 
-        #expect(granted == nil)
+        #expect(finishTasks.isEmpty)
         #expect(authority.entitlements.completedEntitlements == [])
-
-        for _ in 0..<10 {
-            await Task.yield()
-        }
 
         #expect(counter.count == 0)
     }
@@ -166,9 +159,10 @@ struct EntitlementAuthorityResolutionTests {
     )
     func resolvingRevokedOrExpiredTransactionRemovesEntitlement(transaction: TransactionFixture) {
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+            configuration: makeConfiguration(cachedEntitlements: .completed(.success([])))
         )
 
+        authority.resolve(TransactionFixture(), mappedTo: TestEntitlement.pro)
         let granted = authority.resolve(transaction, mappedTo: TestEntitlement.pro)
 
         #expect(granted == nil)
@@ -190,10 +184,7 @@ struct EntitlementAuthorityResolutionTests {
         #expect(granted == nil)
         #expect(authority.entitlements.completedEntitlements == [.lifetime])
 
-        for _ in 0..<10 where counter.count == 0 {
-            await Task.yield()
-        }
-
+        #expect(await counter.finished.wait())
         #expect(counter.count == 1)
     }
 
@@ -216,10 +207,7 @@ struct EntitlementAuthorityResolutionTests {
         #expect(granted == nil)
         #expect(authority.entitlements.completedEntitlements == [.pro])
 
-        for _ in 0..<10 where counter.count == 0 {
-            await Task.yield()
-        }
-
+        #expect(await counter.finished.wait())
         #expect(counter.count == 1)
     }
 
@@ -240,10 +228,7 @@ struct EntitlementAuthorityResolutionTests {
 
         authority.resolve(transaction, mappedTo: TestEntitlement.pro)
 
-        for _ in 0..<10 where counter.count == 0 {
-            await Task.yield()
-        }
-
+        #expect(await counter.finished.wait())
         #expect(counter.count == 1)
     }
 
@@ -279,46 +264,53 @@ struct EntitlementAuthorityResolutionTests {
     }
 
     @Test("Settling prunes entitlements missing from the granted set")
-    func settlingPrunesEntitlementsMissingFromGrantedSet() {
+    func settlingPrunesEntitlementsMissingFromGrantedSet() async {
         let authority = EntitlementAuthority<TestEntitlement>.unlocked(
             with: [.lifetime, .pro],
             configuration: makeConfiguration()
         )
 
-        authority.settleCurrentEntitlements(granting: [.pro], preserving: [])
+        await authority.processCurrentEntitlements(transactionResults([
+            .verified(TransactionFixture(), mappedTo: .pro),
+        ]))
 
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }
 
     @Test("Settling with an empty pass clears entitlements")
-    func settlingWithEmptyPassClearsEntitlements() {
+    func settlingWithEmptyPassClearsEntitlements() async {
         let authority = EntitlementAuthority<TestEntitlement>.unlocked(
             with: [.pro],
             configuration: makeConfiguration()
         )
 
-        authority.settleCurrentEntitlements(granting: [], preserving: [])
+        await authority.processCurrentEntitlements(transactionResults([]))
 
         #expect(authority.entitlements.completedEntitlements == [])
     }
 
     @Test("Settling preserves previously held entitlements whose transactions failed verification")
-    func settlingPreservesPreviouslyHeldUnverifiedEntitlements() {
+    func settlingPreservesPreviouslyHeldUnverifiedEntitlements() async {
         let authority = EntitlementAuthority<TestEntitlement>.unlocked(
             with: [.lifetime, .pro],
             configuration: makeConfiguration()
         )
 
-        authority.settleCurrentEntitlements(granting: [.lifetime], preserving: [.pro])
+        await authority.processCurrentEntitlements(transactionResults([
+            .verified(TransactionFixture(), mappedTo: .lifetime),
+            .unverified(mappedTo: .pro, error: TestFailure()),
+        ]))
 
         #expect(authority.entitlements.completedEntitlements == [.lifetime, .pro])
     }
 
     @Test("Settling does not resurrect unverified entitlements that were not previously held")
-    func settlingDoesNotResurrectUnverifiedEntitlementsNotPreviouslyHeld() {
+    func settlingDoesNotResurrectUnverifiedEntitlementsNotPreviouslyHeld() async {
         let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
 
-        authority.settleCurrentEntitlements(granting: [], preserving: [.pro])
+        await authority.processCurrentEntitlements(transactionResults([
+            .unverified(mappedTo: .pro, error: TestFailure()),
+        ]))
 
         #expect(authority.entitlements.completedEntitlements == [])
     }
@@ -330,10 +322,12 @@ struct EntitlementAuthorityResolutionTests {
             .completed(.failure(TestFailure())),
         ]
     )
-    func settlingAdoptsGrantedSet(initialState: EntitlementAuthority<TestEntitlement>.EntitlementState) {
+    func settlingAdoptsGrantedSet(initialState: EntitlementAuthority<TestEntitlement>.EntitlementState) async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: initialState))
 
-        authority.settleCurrentEntitlements(granting: [.pro], preserving: [])
+        await authority.processCurrentEntitlements(transactionResults([
+            .verified(TransactionFixture(), mappedTo: .pro),
+        ]))
 
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }
@@ -341,9 +335,11 @@ struct EntitlementAuthorityResolutionTests {
 
 @MainActor
 private final class FinishCounter {
+    let finished = TestSignal()
     private(set) var count = 0
 
     func increment() {
         count += 1
+        finished.signal()
     }
 }

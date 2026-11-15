@@ -116,9 +116,12 @@ struct TestFailure: Error {
 
 struct TransactionFixture: EntitlementTransaction {
     var expirationDate: Date?
+    var id: UInt64 = 1
     var isUpgraded = false
     var onFinish: @MainActor @Sendable () -> Void = {}
+    var productID = TestProductIdentifier.monthly.id
     var productType: Product.ProductType = .nonConsumable
+    var purchaseDate = Date(timeIntervalSince1970: 100)
     var revocationDate: Date?
 
     func finish() async {
@@ -186,4 +189,56 @@ func makeResolver<Value>(
         entitlementAuthority: .unlocked(with: entitlements, configuration: makeConfiguration()),
         value: value
     )
+}
+
+@MainActor
+final class TestSignal {
+    private var isSignalled = false
+    private var waiters: [UUID: (CheckedContinuation<Bool, Never>, Task<Void, Never>)] = [:]
+
+    func signal() {
+        isSignalled = true
+        let pending = waiters.values
+        waiters.removeAll()
+        for (continuation, timeout) in pending {
+            timeout.cancel()
+            continuation.resume(returning: true)
+        }
+    }
+
+    func wait(timeout: Duration = .seconds(2)) async -> Bool {
+        if isSignalled {
+            return true
+        }
+        return await withCheckedContinuation { continuation in
+            let id = UUID()
+            let timeoutTask = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: timeout)
+                } catch {
+                    return
+                }
+                guard let (continuation, _) = self?.waiters.removeValue(forKey: id) else {
+                    return
+                }
+                continuation.resume(returning: false)
+            }
+            waiters[id] = (continuation, timeoutTask)
+        }
+    }
+}
+
+struct TransactionCheckpoint: Error, CustomStringConvertible {
+    var description: String { "transaction-checkpoint" }
+}
+
+typealias TestTransactionResult = EntitlementTransactionResult<TestEntitlement>
+
+func transactionResults(_ results: [TestTransactionResult]) -> AsyncStream<TestTransactionResult> {
+    AsyncStream { continuation in
+        for result in results {
+            continuation.yield(result)
+        }
+        continuation.finish()
+    }
 }

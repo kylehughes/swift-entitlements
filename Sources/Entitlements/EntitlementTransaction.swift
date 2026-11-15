@@ -13,14 +13,23 @@ package protocol EntitlementTransaction: Sendable {
     /// The date the subscription transaction expires, if it is a subscription.
     var expirationDate: Date? { get }
 
+    /// The unique transaction identifier, without any chronological ordering guarantee.
+    var id: UInt64 { get }
+
     /// Whether the transaction was superseded by a higher-tier subscription purchase.
     var isUpgraded: Bool { get }
+
+    /// The product whose access this transaction supplies.
+    var productID: String { get }
 
     /// The kind of product the transaction is for.
     ///
     /// Consumable transactions never appear in `Transaction.currentEntitlements`, so the authority refuses to resolve
     /// them into entitlements.
     var productType: Product.ProductType { get }
+
+    /// The purchase or renewal date used to distinguish older evidence for the same product.
+    var purchaseDate: Date { get }
 
     /// The date the transaction was revoked or refunded, if any.
     var revocationDate: Date? { get }

@@ -87,13 +87,21 @@ struct EntitlementAuthorityTests {
             _ = $0.product(for: EmptyProductIdentifier.unused)
             productLookups += 1
         }
-
+        let delivered = TestSignal()
+        var liveLookups = 0
+        let liveObservation = authority.observeState {
+            _ = $0.product(for: EmptyProductIdentifier.unused)
+            liveLookups += 1
+            if liveLookups == 2 {
+                delivered.signal()
+            }
+        }
         observation.cancel()
 
         await authority.refreshProducts()
-        await Task.yield()
-
+        #expect(await delivered.wait())
         #expect(productLookups == 1)
+        liveObservation.cancel()
     }
 
     @Test("State observations run immediately and rerun when read product state changes")
@@ -102,17 +110,19 @@ struct EntitlementAuthorityTests {
             configuration: makeEmptyConfiguration()
         )
         var productLookups = 0
+        let changed = TestSignal()
         let observation = authority.observeState {
             _ = $0.product(for: EmptyProductIdentifier.unused)
             productLookups += 1
+            if productLookups > 1 {
+                changed.signal()
+            }
         }
 
         #expect(productLookups == 1)
 
         await authority.refreshProducts()
-        for _ in 0..<10 where productLookups == 1 {
-            await Task.yield()
-        }
+        #expect(await changed.wait())
 
         #expect(productLookups == 2)
 

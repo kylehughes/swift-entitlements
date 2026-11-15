@@ -196,13 +196,19 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 - Consumable transactions never grant entitlements. `Transaction.currentEntitlements` never surfaces consumables, so
   the authority skips them without granting or finishing them, leaving the app's own consumable delivery code to
   finish them.
-- Revoked, expired, and upgraded (superseded) transactions never grant access; revoked and expired transactions remove
-  it.
+- Track purchase support per product. Revocation withdraws only the affected product's support, preserving access
+  granted by other products. Defer removals until reconciliation when StoreKit loading is enabled.
+- A past ordinary expiration date on an auto-renewable subscription does not establish loss of access. Verified
+  current-entitlements membership includes billing grace; an update carrying a past expiration date alone neither grants
+  new access nor removes existing access. Upgraded (superseded) transactions never directly change access.
+- Preserve cached access without purchase provenance until a completed, allowed reconciliation. When StoreKit loading
+  is disabled, even a verified revocation cannot attribute that cached access to a particular purchase.
 - Unverified transactions never grant access and never revoke it, so a transient verification failure does not lock
   out a user who already has access.
-- Reconciliation against `Transaction.currentEntitlements` settles entitlement state wholesale, pruning stale cached
+- Reconciliation against `Transaction.currentEntitlements` publishes one completed snapshot, pruning stale cached
   entitlements and superseded subscription tiers while preserving previously held entitlements left unverified during
-  the pass.
+  the pass. Cancelled and superseded passes must not mutate purchase support, access, or cache. Direct verified purchase
+  grants remain immediate.
 - Failed or in-progress entitlement state is not entitled.
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 
@@ -211,8 +217,10 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 Install exactly one matching `EntitlementAuthority` in the SwiftUI environment before reading `@Entitled`.
 
 Use `.entitlementAuthority(authority)` when a view owns lifecycle; it starts the authority when the view appears and
-stops it when the view disappears. Use `.environment(authority)` only when lifecycle is managed somewhere else. Use
-`.previewEntitlementAuthority(...)` in previews so StoreKit observation never starts outside a running app.
+stops it when the view disappears. A visible authority replacement stops the old authority before starting the new one
+without replacing the content's identity. Give each authority exactly one lifecycle owner. Use `.environment(authority)`
+only when lifecycle is managed somewhere else. Use `.previewEntitlementAuthority(...)` in previews so StoreKit observation
+never starts outside a running app.
 
 Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep StoreKit purchase helpers in
 `Sources/EntitlementsUI/Extensions/StoreKit/`.
@@ -234,9 +242,10 @@ Use Swift Testing, not XCTest.
 - Avoid asserting private implementation state when observable behavior is enough.
 
 Transaction resolution logic must stay testable through package-visible seams rather than real StoreKit transactions.
-`EntitlementTransaction` is a `package` protocol that `TransactionFixture` conforms to; exercise resolution through
-`EntitlementAuthority.resolve(_:mappedTo:)` and `settleCurrentEntitlements(granting:preserving:)` instead of driving
-tests through `Transaction.updates` or `Transaction.currentEntitlements`.
+`EntitlementTransaction` is a `package` protocol that `TransactionFixture` conforms to. Exercise transaction resolution
+and the shared refresh processor with mapped fixture events instead of driving tests through `Transaction.updates` or
+`Transaction.currentEntitlements`. Use explicit readiness and completion signals for overlapping passes, cancellation,
+finishing, and hosted SwiftUI lifecycle tests; fixed-count yields do not establish those boundaries.
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.

@@ -1,0 +1,479 @@
+//
+//  Copyright © 2026 Kyle Hughes. All rights reserved.
+//
+
+#if os(macOS)
+
+import AppKit
+import Entitlements
+@testable import EntitlementsUI
+import Observation
+import SwiftUI
+import Testing
+
+@MainActor
+@Suite("Entitlement Authority View Lifecycle", .serialized)
+struct EntitlementAuthorityLifecycleTests {
+    @Test("Visible authority replacements transfer lifecycle ownership without resetting content")
+    func replacementsTransferOwnershipWithoutResettingContent() async throws {
+        let fixture = LifecycleFixture()
+
+        do {
+            let originalIdentity = try await fixture.renderedIdentity(for: fixture.first, revision: 0)
+            try await fixture.started(fixture.first)
+
+            var baseline = fixture.events.count
+            fixture.model.revision = 1
+            let unchangedIdentity = try await fixture.renderedIdentity(for: fixture.first, revision: 1, after: baseline)
+            #expect(unchangedIdentity == originalIdentity)
+            #expect(fixture.first.isStarted)
+            #expect(!fixture.second.isStarted)
+
+            baseline = fixture.events.count
+            fixture.model.authority = fixture.second
+            let secondIdentity = try await fixture.renderedIdentity(for: fixture.second, revision: 1, after: baseline)
+            try await fixture.started(fixture.second, after: baseline)
+            #expect(!fixture.first.isStarted)
+            #expect(secondIdentity == originalIdentity)
+
+            baseline = fixture.events.count
+            fixture.model.authority = fixture.first
+            let returnedIdentity = try await fixture.renderedIdentity(for: fixture.first, revision: 1, after: baseline)
+            try await fixture.started(fixture.first, after: baseline)
+            #expect(!fixture.second.isStarted)
+            #expect(returnedIdentity == originalIdentity)
+
+            baseline = fixture.events.count
+            fixture.model.isVisible = false
+            try await fixture.stopped(fixture.first, after: baseline)
+            try await fixture.hidden(after: baseline)
+
+            baseline = fixture.events.count
+            fixture.model.authority = fixture.second
+            fixture.model.revision = 2
+            try await fixture.hidden(revision: 2, after: baseline)
+            #expect(!fixture.first.isStarted)
+            #expect(!fixture.second.isStarted)
+
+            baseline = fixture.events.count
+            fixture.model.isVisible = true
+            _ = try await fixture.renderedIdentity(for: fixture.second, revision: 2, after: baseline)
+            try await fixture.started(fixture.second, after: baseline)
+            #expect(!fixture.first.isStarted)
+
+            baseline = fixture.events.count
+            fixture.model.isVisible = false
+            try await fixture.stopped(fixture.second, after: baseline)
+        } catch {
+            await fixture.close()
+            throw error
+        }
+
+        await fixture.close()
+    }
+
+    @Test("Old suspended startups cannot stop an authority after it is installed again")
+    func suspendedStartupsCannotStopNewOwnership() async throws {
+        let fixture = LifecycleFixture(holdsStartupCompletions: true)
+        let firstID = ObjectIdentifier(fixture.first)
+        let secondID = ObjectIdentifier(fixture.second)
+
+        do {
+            let originalIdentity = try await fixture.renderedIdentity(for: fixture.first, revision: 0)
+            try await fixture.startups.waitForEntry(authority: firstID, number: 1)
+
+            var baseline = fixture.events.count
+            fixture.model.authority = fixture.second
+            let secondIdentity = try await fixture.renderedIdentity(for: fixture.second, revision: 0, after: baseline)
+            try await fixture.startups.waitForEntry(authority: secondID, number: 1)
+            #expect(!fixture.first.isStarted)
+            #expect(fixture.second.isStarted)
+            #expect(secondIdentity == originalIdentity)
+
+            baseline = fixture.events.count
+            fixture.model.authority = fixture.first
+            let returnedIdentity = try await fixture.renderedIdentity(for: fixture.first, revision: 0, after: baseline)
+            try await fixture.startups.waitForEntry(authority: firstID, number: 2)
+            #expect(fixture.first.isStarted)
+            #expect(!fixture.second.isStarted)
+            #expect(returnedIdentity == originalIdentity)
+
+            fixture.startups.release(authority: firstID, number: 1)
+            fixture.startups.release(authority: secondID, number: 1)
+            try await fixture.startups.waitForExit(authority: firstID, number: 1)
+            try await fixture.startups.waitForExit(authority: secondID, number: 1)
+            #expect(fixture.first.isStarted)
+            #expect(!fixture.second.isStarted)
+
+            baseline = fixture.events.count
+            fixture.model.isVisible = false
+            try await fixture.stopped(fixture.first, after: baseline)
+            fixture.startups.release(authority: firstID, number: 2)
+            try await fixture.startups.waitForExit(authority: firstID, number: 2)
+            #expect(!fixture.first.isStarted)
+        } catch {
+            await fixture.close()
+            throw error
+        }
+
+        await fixture.close()
+    }
+}
+
+private enum LifecycleEvent: Sendable {
+    case hidden(revision: Int)
+    case rendered(authority: ObjectIdentifier, revision: Int, identity: UUID)
+    case started(authority: ObjectIdentifier, value: Bool)
+    case startupEntered(authority: ObjectIdentifier, number: Int)
+    case startupExited(authority: ObjectIdentifier, number: Int)
+}
+
+@MainActor
+private final class LifecycleFixture {
+    let events: LifecycleMailbox
+    let first: EntitlementAuthority<EmptyEntitlement>
+    let model: LifecycleModel
+    let second: EntitlementAuthority<EmptyEntitlement>
+    let startups: LifecycleStartups
+
+    private var observations: [EntitlementAuthorityObservation<EmptyEntitlement>] = []
+    private let window: NSWindow
+
+    init(holdsStartupCompletions: Bool = false) {
+        _ = NSApplication.shared
+        let events = LifecycleMailbox()
+        let first = EntitlementAuthority<EmptyEntitlement>(configuration: makeEmptyConfiguration())
+        let second = EntitlementAuthority<EmptyEntitlement>(configuration: makeEmptyConfiguration())
+        self.events = events
+        self.first = first
+        self.second = second
+        model = LifecycleModel(authority: first)
+        startups = LifecycleStartups(authorities: [first, second], events: events)
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+
+        for authority in [first, second] {
+            let identifier = ObjectIdentifier(authority)
+            observations.append(authority.observeState {
+                events.record(.started(authority: identifier, value: $0.isStarted))
+            })
+        }
+
+        let startups = startups
+        let start: (@MainActor (EntitlementAuthority<EmptyEntitlement>) async -> Void)?
+        if holdsStartupCompletions {
+            start = { @MainActor authority in
+                await startups.start(authority)
+            }
+        } else {
+            start = nil
+        }
+        window.contentView = NSHostingView(rootView: LifecycleHarness(model: model, events: events, start: start))
+        window.orderFront(nil)
+    }
+
+    func close() async {
+        let baseline = events.count
+        model.isVisible = false
+        model.revision += 1
+        do {
+            try await hidden(revision: model.revision, after: baseline)
+            for authority in [first, second] where authority.isStarted {
+                try await stopped(authority, after: baseline)
+            }
+        } catch {
+            Issue.record("The hosted view did not disappear during cleanup: \(error)")
+        }
+        window.orderOut(nil)
+        window.contentView = nil
+        window.close()
+        await startups.finish()
+        first.stop()
+        second.stop()
+        for observation in observations {
+            observation.cancel()
+        }
+        observations.removeAll()
+        events.cancelWaiters()
+    }
+
+    func hidden(revision: Int = 1, after baseline: Int) async throws {
+        _ = try await events.wait(after: baseline) {
+            if case let .hidden(revision: actualRevision) = $0 {
+                return actualRevision == revision
+            }
+            return false
+        }
+    }
+
+    func renderedIdentity(
+        for authority: EntitlementAuthority<EmptyEntitlement>,
+        revision: Int,
+        after baseline: Int = 0
+    ) async throws -> UUID {
+        let identifier = ObjectIdentifier(authority)
+        let event = try await events.wait(after: baseline) {
+            guard case let .rendered(authority: actualAuthority, revision: actualRevision, identity: _) = $0 else {
+                return false
+            }
+            return actualAuthority == identifier && actualRevision == revision
+        }
+        guard case let .rendered(authority: _, revision: _, identity: identity) = event else {
+            throw LifecycleWaitError.unexpectedEvent
+        }
+        return identity
+    }
+
+    func started(_ authority: EntitlementAuthority<EmptyEntitlement>, after baseline: Int = 0) async throws {
+        let identifier = ObjectIdentifier(authority)
+        _ = try await events.wait(after: baseline) {
+            if case let .started(authority: actualAuthority, value: value) = $0 {
+                return actualAuthority == identifier && value
+            }
+            return false
+        }
+    }
+
+    func stopped(_ authority: EntitlementAuthority<EmptyEntitlement>, after baseline: Int) async throws {
+        let identifier = ObjectIdentifier(authority)
+        _ = try await events.wait(after: baseline) {
+            if case let .started(authority: actualAuthority, value: value) = $0 {
+                return actualAuthority == identifier && !value
+            }
+            return false
+        }
+    }
+}
+
+@MainActor
+private struct LifecycleHarness: View {
+    let model: LifecycleModel
+    let events: LifecycleMailbox
+    let start: (@MainActor (EntitlementAuthority<EmptyEntitlement>) async -> Void)?
+
+    var body: some View {
+        if model.isVisible {
+            if let start {
+                LifecycleProbe(events: events, revision: model.revision)
+                    .entitlementAuthority(model.authority, start: start)
+            } else {
+                LifecycleProbe(events: events, revision: model.revision)
+                    .entitlementAuthority(model.authority)
+            }
+        } else {
+            Color.clear
+                .onChange(of: model.revision, initial: true) {
+                    events.record(.hidden(revision: model.revision))
+                }
+        }
+    }
+}
+
+@MainActor
+private final class LifecycleMailbox {
+    private var transcript: [LifecycleEvent] = []
+    private var waiters: [UUID: Waiter] = [:]
+
+    var count: Int {
+        transcript.count
+    }
+
+    func cancelWaiters() {
+        for identifier in Array(waiters.keys) {
+            fail(identifier, error: CancellationError())
+        }
+    }
+
+    func record(_ event: LifecycleEvent) {
+        transcript.append(event)
+        let matching = waiters.keys.filter { waiters[$0]?.matches(event) == true }
+        for identifier in matching {
+            guard let waiter = waiters.removeValue(forKey: identifier) else {
+                continue
+            }
+            waiter.timeout.cancel()
+            waiter.continuation.resume(returning: event)
+        }
+    }
+
+    func wait(
+        after baseline: Int = 0,
+        matching matches: @escaping @MainActor (LifecycleEvent) -> Bool
+    ) async throws -> LifecycleEvent {
+        let identifier = UUID()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            if let event = transcript.dropFirst(baseline).first(where: matches) {
+                return event
+            }
+            return try await withCheckedThrowingContinuation { continuation in
+                let timeout = Task { @MainActor [weak self] in
+                    do {
+                        try await Task.sleep(for: .seconds(2))
+                        self?.fail(identifier, error: LifecycleWaitError.timedOut)
+                    } catch {
+                        return
+                    }
+                }
+                waiters[identifier] = Waiter(continuation: continuation, matches: matches, timeout: timeout)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.fail(identifier, error: CancellationError())
+            }
+        }
+    }
+
+    private func fail(_ identifier: UUID, error: any Error) {
+        guard let waiter = waiters.removeValue(forKey: identifier) else {
+            return
+        }
+        waiter.timeout.cancel()
+        waiter.continuation.resume(throwing: error)
+    }
+
+    private struct Waiter {
+        let continuation: CheckedContinuation<LifecycleEvent, any Error>
+        let matches: @MainActor (LifecycleEvent) -> Bool
+        let timeout: Task<Void, Never>
+    }
+}
+
+@MainActor
+@Observable
+private final class LifecycleModel {
+    var authority: EntitlementAuthority<EmptyEntitlement>
+    var isVisible = true
+    var revision = 0
+
+    init(authority: EntitlementAuthority<EmptyEntitlement>) {
+        self.authority = authority
+    }
+}
+
+@MainActor
+private struct LifecycleProbe: View {
+    let events: LifecycleMailbox
+    let revision: Int
+
+    @Environment(EntitlementAuthority<EmptyEntitlement>.self)
+    private var authority
+
+    @State private var identity = UUID()
+
+    var body: some View {
+        Text("Lifecycle probe \(revision)")
+            .onChange(of: Snapshot(authority: ObjectIdentifier(authority), revision: revision), initial: true) {
+                events.record(.rendered(authority: ObjectIdentifier(authority), revision: revision, identity: identity))
+            }
+    }
+
+    private struct Snapshot: Equatable {
+        let authority: ObjectIdentifier
+        let revision: Int
+    }
+}
+
+@MainActor
+private final class LifecycleStartups {
+    private let authorities: [EntitlementAuthority<EmptyEntitlement>]
+    private let events: LifecycleMailbox
+    private var gates: [ObjectIdentifier: [LifecycleStartupGate]] = [:]
+    private var isClosing = false
+
+    init(authorities: [EntitlementAuthority<EmptyEntitlement>], events: LifecycleMailbox) {
+        self.authorities = authorities
+        self.events = events
+    }
+
+    func finish() async {
+        isClosing = true
+        let pending = gates
+        for gates in pending.values {
+            for gate in gates {
+                gate.release()
+            }
+        }
+        for (authority, gates) in pending {
+            for number in 1...gates.count {
+                do {
+                    try await waitForExit(authority: authority, number: number)
+                } catch {
+                    Issue.record("A hosted startup did not finish during cleanup: \(error)")
+                }
+            }
+        }
+    }
+
+    func release(authority: ObjectIdentifier, number: Int) {
+        gates[authority]?[number - 1].release()
+    }
+
+    func start(_ authority: EntitlementAuthority<EmptyEntitlement>) async {
+        guard !isClosing else {
+            return
+        }
+        for previousAuthority in authorities where previousAuthority !== authority {
+            #expect(!previousAuthority.isStarted)
+        }
+        let identifier = ObjectIdentifier(authority)
+        let gate = LifecycleStartupGate()
+        gates[identifier, default: []].append(gate)
+        let number = gates[identifier, default: []].count
+        await authority.start()
+        events.record(.startupEntered(authority: identifier, number: number))
+        await gate.wait()
+        events.record(.startupExited(authority: identifier, number: number))
+    }
+
+    func waitForEntry(authority: ObjectIdentifier, number: Int) async throws {
+        _ = try await events.wait {
+            if case let .startupEntered(authority: actualAuthority, number: actualNumber) = $0 {
+                return actualAuthority == authority && actualNumber == number
+            }
+            return false
+        }
+    }
+
+    func waitForExit(authority: ObjectIdentifier, number: Int) async throws {
+        _ = try await events.wait {
+            if case let .startupExited(authority: actualAuthority, number: actualNumber) = $0 {
+                return actualAuthority == authority && actualNumber == number
+            }
+            return false
+        }
+    }
+}
+
+@MainActor
+private final class LifecycleStartupGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var isReleased = false
+
+    func release() {
+        isReleased = true
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func wait() async {
+        guard !isReleased else {
+            return
+        }
+        await withCheckedContinuation {
+            continuation = $0
+        }
+    }
+}
+
+private enum LifecycleWaitError: Error {
+    case timedOut
+    case unexpectedEvent
+}
+
+#endif
