@@ -16,6 +16,9 @@ package protocol EntitlementTransaction: Sendable {
     /// The unique transaction identifier, without any chronological ordering guarantee.
     var id: UInt64 { get }
 
+    /// Whether a family member's purchase supplies the transaction through Family Sharing.
+    var isFamilyShared: Bool { get }
+
     /// Whether the transaction was superseded by a higher-tier subscription purchase.
     var isUpgraded: Bool { get }
 
@@ -38,4 +41,8 @@ package protocol EntitlementTransaction: Sendable {
     func finish() async
 }
 
-extension Transaction: EntitlementTransaction {}
+extension Transaction: EntitlementTransaction {
+    package var isFamilyShared: Bool {
+        ownershipType == .familyShared
+    }
+}

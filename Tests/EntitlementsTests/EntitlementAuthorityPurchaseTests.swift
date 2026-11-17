@@ -43,6 +43,58 @@ struct EntitlementAuthorityPurchaseTests {
         #expect(authority.hasPurchased(.yearly))
     }
 
+    @Test("A family-shared purchase grants access but is not reported as the person's own")
+    func familySharedPurchaseIsNotReported() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let shared = TransactionFixture(isFamilyShared: true, productID: TestProductIdentifier.yearly.id)
+
+        await authority.processCurrentEntitlements(transactionResults([.verified(shared, mappedTo: .pro)]))
+
+        #expect(authority.has(.pro))
+        #expect(!authority.hasPurchased(.yearly))
+    }
+
+    @Test("An own purchase is reported alongside a newer family-shared purchase of the same product")
+    func ownPurchaseIsReportedAlongsideFamilySharedPurchase() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let own = TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id)
+        let shared = TransactionFixture(
+            id: 2,
+            isFamilyShared: true,
+            productID: TestProductIdentifier.yearly.id,
+            purchaseDate: Date(timeIntervalSince1970: 200)
+        )
+
+        await authority.processCurrentEntitlements(transactionResults([
+            .verified(own, mappedTo: .pro),
+            .verified(shared, mappedTo: .pro),
+        ]))
+
+        #expect(authority.hasPurchased(.yearly))
+    }
+
+    @Test("Losing a family-shared purchase keeps access from the person's own purchase of the same product")
+    func losingFamilySharedPurchaseKeepsOwnPurchase() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(
+            shouldLoadCurrentEntitlementsFromStoreKit: { false }
+        ))
+        let own = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
+        var shared = TransactionFixture(
+            id: 2,
+            isFamilyShared: true,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 200)
+        )
+        authority.resolve(own, mappedTo: .lifetime)
+        authority.resolve(shared, mappedTo: .lifetime)
+        shared.revocationDate = .now
+
+        await authority.processTransactionEvent(.verified(shared, mappedTo: .lifetime), refreshingWith: transactionResults([]))
+
+        #expect(authority.has(.lifetime))
+        #expect(authority.hasPurchased(.lifetime))
+    }
+
     @Test("A current-entitlements pass replaces the reported purchases")
     func currentEntitlementsPassReplacesPurchases() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))

@@ -46,7 +46,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private var opaqueEntitlements: Set<Entitlement>
 
     @ObservationIgnored
-    private var productSupports: [String: ProductState] = [:]
+    private var productSupports: [PurchaseKey: ProductState] = [:]
 
     private var purchasedProductIDs: Set<String> = []
 
@@ -115,10 +115,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         !activeEntitlements.isDisjoint(with: entitlements)
     }
 
-    /// Returns whether a current purchase of the product grants access.
+    /// Returns whether the person's own current purchase of the product grants access.
     ///
     /// Use this to tell apart products that grant the same entitlement, such as a subscription and a lifetime purchase.
-    /// A revoked, expired, or superseded purchase is not current. Access restored from the app's cache is attributed to
+    /// A revoked, expired, or superseded purchase is not current. A purchase shared by a family member through Family
+    /// Sharing grants its entitlement but is not the person's own, so it is not reported. Access restored from the app's cache is attributed to
     /// no product until the authority reconciles with StoreKit, and debug authorities report no purchases.
     ///
     /// - Parameter productIdentifier: The product to evaluate.
@@ -340,7 +341,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         entitlementRefreshGeneration += 1
         let generation = entitlementRefreshGeneration
         let heldAtStart = activeEntitlements
-        var snapshot: [String: ProductState] = [:]
+        var snapshot: [PurchaseKey: ProductState] = [:]
         var unverified: Set<Entitlement> = []
         var transactionsToFinish: [any EntitlementTransaction] = []
 
@@ -451,7 +452,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         guard !transaction.isUpgraded else {
             return nil
         }
-        let existing = productSupports[transaction.productID]
+        let existing = productSupports[PurchaseKey(transaction)]
         if let existing,
             existing.transactionID != transaction.id,
             existing.purchaseDate > transaction.purchaseDate {
@@ -513,7 +514,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     }
 
     private func publishSupportedEntitlements() {
-        let purchased = Set(productSupports.filter { $0.value.grantedEntitlement != nil }.keys)
+        let purchased = Set(
+            productSupports.filter { !$0.key.isFamilyShared && $0.value.grantedEntitlement != nil }.map(\.key.productID)
+        )
         if purchased != purchasedProductIDs {
             purchasedProductIDs = purchased
         }
@@ -524,14 +527,14 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private func record(
         _ transaction: any EntitlementTransaction,
         granting entitlement: Entitlement?,
-        in supports: inout [String: ProductState]
+        in supports: inout [PurchaseKey: ProductState]
     ) {
-        if let existing = supports[transaction.productID],
+        if let existing = supports[PurchaseKey(transaction)],
             existing.transactionID != transaction.id,
             existing.purchaseDate > transaction.purchaseDate {
             return
         }
-        supports[transaction.productID] = ProductState(
+        supports[PurchaseKey(transaction)] = ProductState(
             transactionID: transaction.id,
             purchaseDate: transaction.purchaseDate,
             grantedEntitlement: entitlement
@@ -574,6 +577,19 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             return
         }
         self.entitlements = entitlements
+    }
+}
+
+extension EntitlementAuthority {
+    /// Identifies one source of a product's support: the person's own purchase, or a family member's shared purchase.
+    private struct PurchaseKey: Hashable {
+        let isFamilyShared: Bool
+        let productID: String
+
+        init(_ transaction: any EntitlementTransaction) {
+            isFamilyShared = transaction.isFamilyShared
+            productID = transaction.productID
+        }
     }
 }
 

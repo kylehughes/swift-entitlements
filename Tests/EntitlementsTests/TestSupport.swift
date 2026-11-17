@@ -117,6 +117,7 @@ struct TestFailure: Error {
 struct TransactionFixture: EntitlementTransaction {
     var expirationDate: Date?
     var id: UInt64 = 1
+    var isFamilyShared = false
     var isUpgraded = false
     var onFinish: @MainActor @Sendable () -> Void = {}
     var productID = TestProductIdentifier.monthly.id

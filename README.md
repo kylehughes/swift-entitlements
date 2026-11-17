@@ -312,7 +312,8 @@ try await authority.restorePurchases()
 
 When several products grant the same entitlement, `hasPurchased(_:)` reports which of them currently provide it, for
 example to offer a lifetime purchase to a subscriber or to tell someone who owns both that the subscription is no
-longer needed. It follows the same rules as entitlement resolution, and cached access counts as no purchase until the
+longer needed. It follows the same rules as entitlement resolution. It reports only the person's own purchases: a
+purchase shared through Family Sharing still grants its entitlement, and cached access counts as no purchase until the
 authority reconciles with StoreKit.
 
 ```swift
