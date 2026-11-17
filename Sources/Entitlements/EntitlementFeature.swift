@@ -11,7 +11,7 @@ public protocol EntitlementFeature<Entitlement>: Sendable {
     /// The app-defined entitlement type used by this feature.
     associatedtype Entitlement: StoreEntitlement
 
-    /// The condition to evaluate for feature entitlement if the associated store entitlements are not present.
+    /// The condition to evaluate for feature entitlement when the required StoreKit entitlements are absent.
     ///
     /// Use `Never` when a feature has no alternative access path.
     associatedtype AlternativeCondition = Never

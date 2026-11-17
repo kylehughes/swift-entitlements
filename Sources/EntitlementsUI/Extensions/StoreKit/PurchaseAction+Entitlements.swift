@@ -9,8 +9,8 @@ import SwiftUI
 extension PurchaseAction {
     /// Purchases the preferred product for a feature resolver and returns the purchase result.
     ///
-    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
-    /// state and the app-owned cache.
+    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
+    /// app-owned cache.
     ///
     /// - Parameter resolver: The feature resolver to purchase the preferred product for.
     @_disfavoredOverload
@@ -24,8 +24,8 @@ extension PurchaseAction {
 
     /// Purchases the preferred product for a feature resolver and returns the purchase result.
     ///
-    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
-    /// state and the app-owned cache.
+    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
+    /// app-owned cache.
     ///
     /// - Parameter resolver: The feature resolver to purchase the preferred product for.
     /// - Throws: An entitlement purchase error.
@@ -37,8 +37,8 @@ extension PurchaseAction {
 
     /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
     ///
-    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
-    /// state and the app-owned cache.
+    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
+    /// app-owned cache.
     ///
     /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
     @_disfavoredOverload
@@ -52,8 +52,8 @@ extension PurchaseAction {
 
     /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
     ///
-    /// Successful purchases are processed through the resolver's entitlement authority, updating local entitlement
-    /// state and the app-owned cache.
+    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
+    /// app-owned cache.
     ///
     /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
     /// - Throws: An entitlement purchase error.

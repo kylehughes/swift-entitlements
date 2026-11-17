@@ -24,15 +24,14 @@ application concerns.
 All constraints of [`Product`][product-docs], [`Transaction`][transaction-docs], and StoreKit configuration apply.
 Familiarity with StoreKit products, purchases, subscriptions, and transaction verification is recommended.
 
-Entitlements is documented with public API comments and backed by a Swift Testing suite that covers the core and SwiftUI
-package surfaces.
+Public APIs are documented in source, and a Swift Testing suite covers the core and SwiftUI package surfaces.
 
 [product-docs]: https://developer.apple.com/documentation/storekit/product
 [transaction-docs]: https://developer.apple.com/documentation/storekit/transaction
 
 ### Capabilities
 
-- [x] Strongly-typed StoreKit product identifiers.
+- [x] Strongly typed StoreKit product identifiers.
 - [x] Domain-specific entitlement models.
 - [x] Feature requirements that keep preferred purchase options inside the unlocking entitlement set.
 - [x] Observable authority for loaded products and active entitlements.
@@ -64,8 +63,8 @@ package surfaces.
 
 ## Documentation
 
-Documentation is provided by this README and public API comments in source. The README explains the package model and
-common workflows; symbol documentation describes API contracts, parameters, return behavior, and StoreKit boundaries.
+This README explains the package model and common workflows. Symbol comments in source describe API contracts,
+parameters, return behavior, and StoreKit boundaries.
 
 ## Installation
 
@@ -386,9 +385,9 @@ ProductView(for: AppFeature.export) {
 
 ### Purchases
 
-`PurchaseAction` extensions allow purchase calls to be made with entitlements, features, product identifiers,
-`@EntitledFeature` resolvers, or `@Entitled` resolvers. Successful purchase results are processed by the authority so
-local entitlement state updates. If no loaded product exists for the requested value, the purchase fails with
+`PurchaseAction` extensions purchase products using entitlements, features, product identifiers, `@EntitledFeature`
+resolvers, or `@Entitled` resolvers. The authority processes successful purchase results so local entitlement state
+updates. If no loaded product exists for the requested value, the purchase fails with
 `EntitlementPurchaseError.productUnavailable`.
 
 `@EntitledFeature` and `@Entitled` resolvers already carry their authority, so `purchase(export)` is enough. Purchasing
@@ -433,7 +432,7 @@ var body: some View {
 
 ## Important Behavior Differences
 
-Entitlements is type-safe infrastructure on top of StoreKit. Behavior is changed only where the package needs a stable,
+Entitlements is type-safe infrastructure on top of StoreKit. It changes behavior only where the package needs a stable,
 app-shaped interface.
 
 ### Cache Persistence Is App-Owned
@@ -450,25 +449,24 @@ refund; apps that disable it own that freshness policy. An empty, verified recon
 
 ### Unknown Transactions Are Not Entitlements
 
-Transactions only grant access if the app's `StoreEntitlement` can decode them. This keeps unexpected or retired product
+Transactions grant access only if the app's `StoreEntitlement` can decode them. This keeps unexpected or retired product
 identifiers from silently unlocking features. Unknown transactions are also left unfinished rather than consumed, since
 they may belong to a product domain the app handles outside the authority, such as consumables.
 
 ### Consumables Cannot Grant Entitlements
 
 `Transaction.currentEntitlements` never surfaces consumable transactions, so this package's durable, reconciled
-entitlement model cannot support them. A consumable transaction is skipped without granting an entitlement and is left
-unfinished so the app's own consumable delivery code can still receive and finish it. Entitlements are backed only by
-transactions that appear in the App Store's current entitlements: auto-renewable subscriptions, non-consumables, and
-non-renewing subscriptions.
+entitlement model cannot support them. The authority skips consumable transactions without granting an entitlement and
+leaves them unfinished so the app's own consumable delivery code can still receive and finish them. Entitlements are
+backed only by transactions that appear in the App Store's current entitlements: auto-renewable subscriptions,
+non-consumables, and non-renewing subscriptions.
 
 ### Revocation, Expiration, and Upgrades
 
 A revoked purchase withdraws that product's support for an entitlement, as does an expired non-renewing purchase.
 Other products granting the same entitlement continue to provide access. When StoreKit loading is enabled,
-reconciliation completes before a transaction update
-removes access. When loading is disabled, a revocation withdraws only the affected product's known support; cached access
-without purchase provenance remains until reconciliation.
+reconciliation completes before a transaction update removes access. When loading is disabled, a revocation withdraws
+only the affected product's known support; cached access without purchase provenance remains until reconciliation.
 
 An auto-renewable subscription's ordinary expiration date does not establish that access has ended: StoreKit includes
 subscriptions in billing grace in `Transaction.currentEntitlements`. Those subscriptions retain access. An update carrying
@@ -485,11 +483,11 @@ the user lost the purchase. Apps that need stricter fraud handling own that poli
 ### Refreshes Reconcile Wholesale Against the App Store
 
 `refreshEntitlements()`, a successful purchase, and the automatic transaction-update observer all resolve
-`Transaction.currentEntitlements` and publish the completed pass as one result. Stale cached entitlements and superseded
-subscription tiers are pruned, while previously held entitlements whose transactions failed verification during the
-pass are preserved. Cancelled and superseded passes publish none of their results. Cached access and direct verified
-purchase grants remain available while a refresh is in progress. This reconciliation is skipped when the configuration's
-`shouldLoadCurrentEntitlementsFromStoreKit` returns `false`.
+`Transaction.currentEntitlements` and publish the completed pass as one result. Reconciliation prunes stale cached
+entitlements and superseded subscription tiers while preserving previously held entitlements whose transactions failed
+verification during the pass. Cancelled and superseded passes publish none of their results. Cached access and direct
+verified purchase grants remain available while a refresh is in progress. Reconciliation is skipped when the
+configuration's `shouldLoadCurrentEntitlementsFromStoreKit` returns `false`.
 
 ### A Failed Product Refresh Keeps Previously Loaded Products
 

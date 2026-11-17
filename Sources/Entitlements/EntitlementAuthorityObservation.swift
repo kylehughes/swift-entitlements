@@ -22,7 +22,7 @@ public final class EntitlementAuthorityObservation<Entitlement> where Entitlemen
         observe()
     }
 
-    /// Stops future updates from being delivered.
+    /// Stops delivering future updates.
     public func cancel() {
         isCancelled = true
     }

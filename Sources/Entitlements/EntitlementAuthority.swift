@@ -79,7 +79,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         observationTask?.cancel()
     }
 
-    /// Returns whether the entitlement is not active.
+    /// Returns whether the entitlement is inactive.
     ///
     /// - Parameter entitlement: The entitlement to evaluate.
     @inlinable
@@ -115,8 +115,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Returns whether the feature is available through its StoreKit entitlements.
     ///
-    /// Evaluation uses only StoreKit-backed entitlements. Use the feature's alternative-condition API when access also
-    /// comes from app-specific state.
+    /// Evaluation uses only StoreKit-backed entitlements. Use `isEntitled(to:given:)` when access also comes from
+    /// app-specific state.
     ///
     /// - Parameter feature: The feature to evaluate.
     @inlinable
@@ -158,8 +158,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Runs the update immediately and again when the authority state read by the update changes.
     ///
-    /// Retain the returned observation for as long as updates should be delivered. Call `cancel()` when the observer
-    /// should stop receiving changes.
+    /// Retain the returned observation for as long as updates should run. Call `cancel()` when the observer should
+    /// stop receiving changes.
     ///
     /// - Parameter update: The update to run from observable authority state.
     /// - Returns: A cancellable observation token.
@@ -234,8 +234,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Reloads StoreKit products for this authority's product identifiers.
     ///
-    /// A failed refresh does not overwrite products already loaded during this session; the previously loaded
-    /// products remain available so in-progress purchases are not interrupted by a transient network failure.
+    /// A failed refresh does not overwrite products already loaded during this session; previously loaded products
+    /// remain available so a transient network failure does not interrupt in-progress purchases.
     public func refreshProducts() async {
         configuration.logDebug("Loading products...")
         do {

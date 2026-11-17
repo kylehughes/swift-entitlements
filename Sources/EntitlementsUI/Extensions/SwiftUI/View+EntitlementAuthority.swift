@@ -99,7 +99,7 @@ extension View {
 
     /// Adds a locked preview entitlement authority to the environment.
     ///
-    /// - Parameter entitlementType: The entitlement type to install a locked authority for.
+    /// - Parameter entitlementType: The entitlement type for the locked preview authority.
     /// - Parameter configuration: The configuration to keep on the preview authority.
     @inlinable
     public func previewEntitlementAuthority<Entitlement>(

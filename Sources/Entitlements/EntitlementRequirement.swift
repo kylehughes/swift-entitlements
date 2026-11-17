@@ -4,8 +4,8 @@
 
 /// Describes the StoreKit entitlements that unlock a feature.
 ///
-/// The preferred entitlement is always included in `entitlements`, so feature purchase and feature access cannot drift
-/// into separate entitlement sets.
+/// `entitlements` always includes `preferredEntitlement`, so feature purchase and feature access cannot drift into
+/// separate entitlement sets.
 public struct EntitlementRequirement<Entitlement>: Codable, Hashable, Sendable where Entitlement: StoreEntitlement {
     /// The entitlements that unlock the feature.
     public let entitlements: Set<Entitlement>
@@ -39,7 +39,7 @@ public struct EntitlementRequirement<Entitlement>: Codable, Hashable, Sendable w
 
     /// Creates a requirement unlocked by the supplied entitlements.
     ///
-    /// `preferredEntitlement` is inserted into `entitlements` when the supplied set does not already contain it.
+    /// Inserts `preferredEntitlement` into `entitlements` when the supplied set does not already contain it.
     ///
     /// - Parameter preferredEntitlement: The preferred entitlement to display or purchase for the feature.
     /// - Parameter entitlements: The entitlements that unlock the feature.

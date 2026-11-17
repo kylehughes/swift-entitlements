@@ -2,7 +2,7 @@
   "sourceLanguage" : "en",
   "strings" : {
     "No product is loaded for %@." : {
-      "comment" : "Failure reason shown when an entitlement-backed product cannot be purchased.",
+      "comment" : "Failure reason shown when an entitlement-backed product is not loaded for purchase.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -13,7 +13,7 @@
       }
     },
     "Product Unavailable" : {
-      "comment" : "Title of purchase error shown when an entitlement-backed product cannot be purchased.",
+      "comment" : "Title of purchase error shown when an entitlement-backed product is not loaded for purchase.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -35,7 +35,7 @@
       }
     },
     "Try again after product loading finishes." : {
-      "comment" : "Recovery suggestion shown when an entitlement-backed product cannot be purchased.",
+      "comment" : "Recovery suggestion shown when an entitlement-backed product is not loaded for purchase.",
       "localizations" : {
         "en" : {
           "stringUnit" : {

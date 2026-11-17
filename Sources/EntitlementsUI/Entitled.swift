@@ -67,7 +67,7 @@ extension Entitled {
 
         /// Creates a resolver.
         ///
-        /// - Parameter entitlementAuthority: The authority to resolve entitlement state with.
+        /// - Parameter entitlementAuthority: The authority used to resolve entitlement state.
         /// - Parameter value: The feature or entitlement to resolve.
         @inlinable
         public init(entitlementAuthority: EntitlementAuthority<Entitlement>, value: Value) {
