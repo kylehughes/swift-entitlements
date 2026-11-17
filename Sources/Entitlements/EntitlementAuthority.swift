@@ -338,6 +338,19 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ transactions: Transactions
     ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
         Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
+        await processCurrentEntitlements(transactions, retaining: nil)
+    }
+
+    /// Processes a current-entitlements pass, keeping a grant that the triggering delivery just applied.
+    ///
+    /// `Transaction.updates` can deliver a purchase before `Transaction.currentEntitlements` includes it, so a pass
+    /// triggered by that delivery may not know about it yet. The delivered grant is recorded into the snapshot, where
+    /// it yields to any newer transaction the snapshot holds for the same product.
+    private func processCurrentEntitlements<Transactions>(
+        _ transactions: Transactions,
+        retaining delivered: (transaction: any EntitlementTransaction, entitlement: Entitlement)?
+    ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
+        Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
         entitlementRefreshGeneration += 1
         let generation = entitlementRefreshGeneration
         let heldAtStart = activeEntitlements
@@ -369,6 +382,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             return []
         }
 
+        if let delivered {
+            record(delivered.transaction, granting: delivered.entitlement, in: &snapshot)
+        }
         productSupports = snapshot
         opaqueEntitlements = heldAtStart.intersection(unverified)
         publishSupportedEntitlements()
@@ -394,9 +410,13 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         entitlementRefreshGeneration += 1
         let shouldReconcile = configuration.shouldLoadCurrentEntitlementsFromStoreKit()
         var finishTasks: [Task<Void, Never>] = []
+        var delivered: (transaction: any EntitlementTransaction, entitlement: Entitlement)?
         switch result {
         case let .verified(transaction, entitlement):
-            let (_, finishTask) = resolveEvent(transaction, mappedTo: entitlement, reconciling: shouldReconcile)
+            let (granted, finishTask) = resolveEvent(transaction, mappedTo: entitlement, reconciling: shouldReconcile)
+            if let granted {
+                delivered = (transaction, granted)
+            }
             if let finishTask {
                 finishTasks.append(finishTask)
             }
@@ -404,7 +424,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             logUnverified(error: error)
         }
         if shouldReconcile {
-            finishTasks.append(contentsOf: await processCurrentEntitlements(transactions))
+            finishTasks.append(contentsOf: await processCurrentEntitlements(transactions, retaining: delivered))
         } else {
             configuration.logDebug("Skipped loading entitlements from StoreKit.")
         }

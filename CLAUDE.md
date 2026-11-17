@@ -210,7 +210,8 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 - Reconciliation against `Transaction.currentEntitlements` publishes one completed snapshot, pruning stale cached
   entitlements and superseded subscription tiers while preserving previously held entitlements left unverified during
   the pass. Cancelled and superseded passes must not mutate purchase support, access, or cache. Direct verified purchase
-  grants remain immediate.
+  grants remain immediate, and the reconciliation a granting delivery starts keeps that grant, since
+  `Transaction.currentEntitlements` can lag behind the delivered transaction.
 - Failed or in-progress entitlement state is not entitled.
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 

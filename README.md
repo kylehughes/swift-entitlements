@@ -499,7 +499,9 @@ the user lost the purchase. Apps that need stricter fraud handling own that poli
 `Transaction.currentEntitlements` and publish the completed pass as one result. Reconciliation prunes stale cached
 entitlements and superseded subscription tiers while preserving previously held entitlements whose transactions failed
 verification during the pass. Cancelled and superseded passes publish none of their results. Cached access and direct
-verified purchase grants remain available while a refresh is in progress. Reconciliation is skipped when the
+verified purchase grants remain available while a refresh is in progress. A purchase or update that grants a product
+keeps that product through the reconciliation it starts, because `Transaction.currentEntitlements` can lag behind the
+delivered transaction. Reconciliation is skipped when the
 configuration's `shouldLoadCurrentEntitlementsFromStoreKit` returns `false`.
 
 ### A Failed Product Refresh Keeps Previously Loaded Products
