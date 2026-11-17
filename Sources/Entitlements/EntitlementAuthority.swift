@@ -48,6 +48,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     @ObservationIgnored
     private var productSupports: [String: ProductState] = [:]
 
+    private var purchasedProductIDs: Set<String> = []
+
     /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
     ///
     /// - Parameter configuration: The configuration to use for persistence, logging, and StoreKit behavior.
@@ -111,6 +113,17 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// - Parameter entitlements: The entitlements to evaluate.
     public func has(anyOf entitlements: Set<Entitlement>) -> Bool {
         !activeEntitlements.isDisjoint(with: entitlements)
+    }
+
+    /// Returns whether a current purchase of the product grants access.
+    ///
+    /// Use this to tell apart products that grant the same entitlement, such as a subscription and a lifetime purchase.
+    /// A revoked, expired, or superseded purchase is not current. Access restored from the app's cache is attributed to
+    /// no product until the authority reconciles with StoreKit, and debug authorities report no purchases.
+    ///
+    /// - Parameter productIdentifier: The product to evaluate.
+    public func hasPurchased(_ productIdentifier: Entitlement.ProductIdentifier) -> Bool {
+        purchasedProductIDs.contains(productIdentifier.id)
     }
 
     /// Returns whether the feature is available through its StoreKit entitlements.
@@ -500,6 +513,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     }
 
     private func publishSupportedEntitlements() {
+        let purchased = Set(productSupports.filter { $0.value.grantedEntitlement != nil }.keys)
+        if purchased != purchasedProductIDs {
+            purchasedProductIDs = purchased
+        }
         let supported = opaqueEntitlements.union(productSupports.values.compactMap(\.grantedEntitlement))
         updateEntitlements(to: .completed(.success(supported)))
     }

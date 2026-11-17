@@ -35,6 +35,7 @@ Public APIs are documented in source, and a Swift Testing suite covers the core 
 - [x] Domain-specific entitlement models.
 - [x] Feature requirements that keep preferred purchase options inside the unlocking entitlement set.
 - [x] Observable authority for loaded products and active entitlements.
+- [x] Per-product purchase checks for entitlements that several products grant.
 - [x] Observation token for UIKit, AppKit, and `@Observable` view models.
 - [x] Explicit authority lifecycle control with `start()`, `stop()`, and `isStarted`.
 - [x] Product and entitlement refresh APIs.
@@ -307,6 +308,17 @@ Use `restorePurchases()` from explicit restore UI.
 
 ```swift
 try await authority.restorePurchases()
+```
+
+When several products grant the same entitlement, `hasPurchased(_:)` reports which of them currently provide it, for
+example to offer a lifetime purchase to a subscriber or to tell someone who owns both that the subscription is no
+longer needed. It follows the same rules as entitlement resolution, and cached access counts as no purchase until the
+authority reconciles with StoreKit.
+
+```swift
+if authority.hasPurchased(.yearly), !authority.hasPurchased(.lifetime) {
+    // Offer the lifetime purchase.
+}
 ```
 
 UIKit code can observe the same authority without importing `EntitlementsUI`. On iOS 26 and later, UIKit tracks

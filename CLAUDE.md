@@ -73,6 +73,8 @@ Key types:
 - `EntitlementFeature`: Feature-level access expressed in terms of entitlements, with optional non-StoreKit conditions.
 - `EntitlementAuthority`: A `@MainActor`, `@Observable` runtime authority for products, entitlements, lifecycle, and
   transaction processing.
+  `hasPurchased(_:)` reports which products currently grant access, from the same per-product support that drives
+  entitlements.
 - `EntitlementAuthorityConfiguration.cached(...)`: A factory for apps that cache entitlements as an optional `Set`.
 - `EntitlementAuthorityObservation`: A cancellable manual Observation bridge for non-SwiftUI consumers.
 
