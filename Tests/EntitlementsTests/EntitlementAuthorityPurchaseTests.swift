@@ -46,7 +46,7 @@ struct EntitlementAuthorityPurchaseTests {
     @Test("A family-shared purchase grants access but is not reported as the person's own")
     func familySharedPurchaseIsNotReported() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
-        let shared = TransactionFixture(isFamilyShared: true, productID: TestProductIdentifier.yearly.id)
+        let shared = TransactionFixture(ownershipType: .familyShared, productID: TestProductIdentifier.yearly.id)
 
         await authority.processCurrentEntitlements(transactionResults([.verified(shared, mappedTo: .pro)]))
 
@@ -60,7 +60,7 @@ struct EntitlementAuthorityPurchaseTests {
         let own = TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id)
         let shared = TransactionFixture(
             id: 2,
-            isFamilyShared: true,
+            ownershipType: .familyShared,
             productID: TestProductIdentifier.yearly.id,
             purchaseDate: Date(timeIntervalSince1970: 200)
         )
@@ -81,7 +81,7 @@ struct EntitlementAuthorityPurchaseTests {
         let own = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
         var shared = TransactionFixture(
             id: 2,
-            isFamilyShared: true,
+            ownershipType: .familyShared,
             productID: TestProductIdentifier.lifetime.id,
             purchaseDate: Date(timeIntervalSince1970: 200)
         )

@@ -105,7 +105,7 @@ struct EntitlementAuthorityReconciliationTests {
 
         policy.isEnabled = true
         await authority.processTransactionEvent(
-            .unverified(mappedTo: nil, error: TestFailure()), refreshingWith: transactionResults([])
+            .unverified(TransactionFixture(), mappedTo: nil, error: TestFailure()), refreshingWith: transactionResults([])
         )
         #expect(!authority.has(.pro))
         #expect(recorder.values.map(\.completedEntitlements) == [[]])
@@ -117,8 +117,8 @@ struct EntitlementAuthorityReconciliationTests {
             cachedEntitlements: .completed(.success([.pro]))
         ))
         await authority.processCurrentEntitlements(transactionResults([
-            .unverified(mappedTo: .pro, error: TestFailure()),
-            .unverified(mappedTo: .lifetime, error: TestFailure()),
+            .unverified(TransactionFixture(), mappedTo: .pro, error: TestFailure()),
+            .unverified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime, error: TestFailure()),
         ]))
         #expect(authority.entitlements.completedEntitlements == [.pro])
         await authority.processCurrentEntitlements(transactionResults([]))
@@ -143,18 +143,23 @@ struct EntitlementAuthorityReconciliationTests {
         #expect(!authority.has(.pro))
 
         renewed.revocationDate = nil
+        renewed.signedDateOverride = .now.addingTimeInterval(60)
         authority.resolve(renewed, mappedTo: .pro)
         #expect(authority.has(.pro))
     }
 
-    @Test("Tied purchase dates use delivery order without ordering numeric transaction IDs")
-    func tiedDatesUseDeliveryOrder() {
+    @Test("Tied purchase dates of distinct transactions are settled by current membership, not delivery order")
+    func tiedDatesAreSettledByCurrentMembership() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration())
-        authority.resolve(TransactionFixture(id: 999), mappedTo: .pro)
+        let granted = TransactionFixture(id: 999)
+        authority.resolve(granted, mappedTo: .pro)
         authority.resolve(TransactionFixture(id: 1, revocationDate: .now), mappedTo: .pro)
-        #expect(!authority.has(.pro))
-        authority.resolve(TransactionFixture(id: 999), mappedTo: .pro)
         #expect(authority.has(.pro))
+
+        await authority.processCurrentEntitlements(transactionResults([
+            .verified(TransactionFixture(id: 1, revocationDate: .now), mappedTo: .pro),
+        ]))
+        #expect(!authority.has(.pro))
     }
 
     @Test("Repeated renewals replace a product's support rather than leaving historical fallback grants")
@@ -211,7 +216,7 @@ struct EntitlementAuthorityReconciliationTests {
         let (stream, continuation) = AsyncStream<TestTransactionResult>.makeStream()
         let operation = Task { await authority.processCurrentEntitlements(stream) }
         continuation.yield(.verified(fixture, mappedTo: .pro))
-        continuation.yield(.unverified(mappedTo: nil, error: TransactionCheckpoint()))
+        continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         #expect(authority.entitlements.isInProgress)
         #expect(recorder.values.isEmpty)
@@ -242,7 +247,7 @@ struct EntitlementAuthorityReconciliationTests {
         let (stream, continuation) = AsyncStream<TestTransactionResult>.makeStream()
         let operation = Task { await authority.processCurrentEntitlements(stream) }
         continuation.yield(.verified(TransactionFixture(onFinish: { finishCount += 1 }), mappedTo: .pro))
-        continuation.yield(.unverified(mappedTo: nil, error: TransactionCheckpoint()))
+        continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         if cancel {
             operation.cancel()
@@ -280,7 +285,7 @@ struct EntitlementAuthorityReconciliationTests {
         let (stream, continuation) = AsyncStream<TestTransactionResult>.makeStream()
         let operation = Task { await authority.processCurrentEntitlements(stream) }
         continuation.yield(.verified(TransactionFixture(), mappedTo: .pro))
-        continuation.yield(.unverified(mappedTo: nil, error: TransactionCheckpoint()))
+        continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
 
         await authority.processTransactionEvent(
@@ -318,7 +323,7 @@ struct EntitlementAuthorityReconciliationTests {
                 refreshingWith: stream
             )
         }
-        continuation.yield(.unverified(mappedTo: nil, error: TransactionCheckpoint()))
+        continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         #expect(authority.has(.pro))
         #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
@@ -346,7 +351,7 @@ struct EntitlementAuthorityReconciliationTests {
         let operation = Task {
             await authority.processTransactionEvent(.verified(transaction, mappedTo: .pro), refreshingWith: stream)
         }
-        continuation.yield(.unverified(mappedTo: nil, error: TransactionCheckpoint()))
+        continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         #expect(authority.has(.pro))
         #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
@@ -375,7 +380,7 @@ struct EntitlementAuthorityReconciliationTests {
         let operation = Task {
             await authority.processTransactionEvent(.verified(grace, mappedTo: .pro), refreshingWith: stream)
         }
-        continuation.yield(.unverified(mappedTo: nil, error: TransactionCheckpoint()))
+        continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         #expect(authority.has(.pro))
         #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])

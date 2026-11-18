@@ -41,7 +41,7 @@ Public APIs are documented in source, and a Swift Testing suite covers the core 
 - [x] Product and entitlement refresh APIs.
 - [x] Restore-purchases support through `AppStore.sync()`.
 - [x] Resolution of `Transaction.currentEntitlements`.
-- [x] Observation of `Transaction.updates`.
+- [x] Observation of `Transaction.updates` and subscription status changes.
 - [x] App-owned entitlement caching and debug logging.
 - [x] Feature modeling through `EntitlementFeature`.
 - [x] SwiftUI feature access through `@EntitledFeature`.
@@ -297,6 +297,20 @@ let configuration = EntitlementAuthorityConfiguration<AppEntitlement>.cached(
 )
 ```
 
+StoreKit gives non-renewing subscriptions no expiration date, so apps that sell them supply the cutoff. The closure
+receives the verified transaction and may run off the main actor. Without a cutoff, a non-renewing subscription grants
+nothing and is left unfinished.
+
+```swift
+let configuration = EntitlementAuthorityConfiguration<AppEntitlement>.cached(
+    loadEntitlements: { userDefaults.cachedEntitlements },
+    storeEntitlements: { userDefaults.cachedEntitlements = $0 },
+    nonRenewingSubscriptionExpirationDate: { transaction in
+        Calendar.current.date(byAdding: .month, value: 1, to: transaction.purchaseDate)
+    }
+)
+```
+
 Refresh StoreKit state explicitly when app lifecycle events require it.
 
 ```swift
@@ -313,8 +327,8 @@ try await authority.restorePurchases()
 When several products grant the same entitlement, `hasPurchased(_:)` reports which of them currently provide it, for
 example to offer a lifetime purchase to a subscriber or to tell someone who owns both that the subscription is no
 longer needed. It follows the same rules as entitlement resolution. It reports only the person's own purchases: a
-purchase shared through Family Sharing still grants its entitlement, and cached access counts as no purchase until the
-authority reconciles with StoreKit.
+purchase shared through Family Sharing, or any other ownership StoreKit reports, still grants its entitlement, and
+cached access counts as no purchase until the authority reconciles with StoreKit.
 
 ```swift
 if authority.hasPurchased(.yearly), !authority.hasPurchased(.lifetime) {
@@ -476,44 +490,71 @@ non-consumables, and non-renewing subscriptions.
 
 ### Revocation, Expiration, and Upgrades
 
-A revoked purchase withdraws that product's support for an entitlement, as does an expired non-renewing purchase.
-Other products granting the same entitlement continue to provide access. When StoreKit loading is enabled,
-reconciliation completes before a transaction update removes access. When loading is disabled, a revocation withdraws
-only the affected product's known support; cached access without purchase provenance remains until reconciliation.
+A revoked purchase withdraws that product's support for an entitlement, as does a non-renewing subscription past the
+app-supplied cutoff. Other products granting the same entitlement continue to provide access. When StoreKit loading is
+enabled, reconciliation completes before a transaction update removes access. When loading is disabled, a revocation
+withdraws only the affected product's known support; cached access without purchase provenance remains until
+reconciliation.
+
+A refund and a refund reversal re-sign the same transaction, so the authority orders them by signing date. An older
+copy of a transaction, such as a delayed purchase result, never undoes a newer refund. Non-renewing cutoffs are
+evaluated whenever the authority publishes access, so an app that needs access to end at the exact cutoff should refresh
+entitlements at that time.
 
 An auto-renewable subscription's ordinary expiration date does not establish that access has ended: StoreKit includes
 subscriptions in billing grace in `Transaction.currentEntitlements`. Those subscriptions retain access. An update carrying
 a past expiration date alone neither grants new auto-renewable subscription access nor removes existing access; an allowed
-reconciliation determines current eligibility. A transaction superseded by an upgrade never directly changes access,
-since the replacement transaction is authoritative.
+reconciliation determines current eligibility. While started, the authority also reconciles when StoreKit reports a
+subscription status change, so access ends when a billing grace period does. A transaction superseded by an upgrade never
+directly changes access, since the replacement transaction is authoritative.
 
 ### Unverified Transactions Preserve Existing Access
 
 A transaction that fails StoreKit verification never grants access, but it also never revokes access the app already
 has. Verification failures include environmental cases, such as a device restored from a backup, that do not indicate
-the user lost the purchase. Apps that need stricter fraud handling own that policy outside this authority.
+the user lost the purchase. A purchase the authority already verified keeps its attribution, so `hasPurchased(_:)` and a
+later refund still apply to it. An unverified transaction keeps only that same product's support; it never keeps access
+from a different product. Apps that need stricter fraud handling own that policy outside this authority.
 
-### Refreshes Reconcile Wholesale Against the App Store
+### Refreshes Reconcile Against the App Store
 
-`refreshEntitlements()`, a successful purchase, and the automatic transaction-update observer all resolve
+`refreshEntitlements()`, a successful purchase, and the automatic observers all resolve
 `Transaction.currentEntitlements` and publish the completed pass as one result. Reconciliation prunes stale cached
-entitlements and superseded subscription tiers while preserving previously held entitlements whose transactions failed
-verification during the pass. Cancelled and superseded passes publish none of their results. Cached access and direct
-verified purchase grants remain available while a refresh is in progress. A purchase or update that grants a product
-keeps that product through the reconciliation it starts, because `Transaction.currentEntitlements` can lag behind the
-delivered transaction. Reconciliation is skipped when the
-configuration's `shouldLoadCurrentEntitlementsFromStoreKit` returns `false`.
+entitlements, products the App Store no longer lists, and superseded subscription tiers, while preserving previously held
+access whose transactions failed verification during the pass. Cancelled and superseded passes publish none of their
+results, and a refresh that is already cancelled when it starts never interrupts one in progress. Cached access and
+direct verified purchase grants remain available while a refresh is in progress. Products granted by purchases or
+updates delivered while a pass is pending are kept through the pass that completes, because
+`Transaction.currentEntitlements` can lag behind the delivered transactions. A later refresh prunes them normally if the
+App Store still does not list them. Reconciliation is skipped when the configuration's
+`shouldLoadCurrentEntitlementsFromStoreKit` returns `false`.
+
+### Transactions Finish Once Their Outcome Is Settled
+
+The authority finishes a mapped transaction after it publishes the resulting access, and finishes each transaction at most
+once per delivery. An auto-renewable update with a past expiration date may still be in billing grace, so it finishes only
+after a completed reconciliation settles its product; it stays unfinished, and StoreKit delivers it again, if that
+reconciliation is cancelled or cannot verify the product. A non-renewing subscription without an app-supplied cutoff is
+never finished.
+
+### One Purchase Source per Product
+
+The authority tracks one current purchase per product identifier and ownership type. Apps that sell several items under
+one generic product identifier, as Advanced Commerce does, should return `nil` from `StoreEntitlement.init?(transaction:)`
+for those transactions and deliver them in their own code.
 
 ### A Failed Product Refresh Keeps Previously Loaded Products
 
 `refreshProducts()` does not overwrite products already loaded this session when a refresh fails. A transient network
-failure does not interrupt purchases of products the app already knows about.
+failure does not interrupt purchases of products the app already knows about. Only the most recently started product
+load is applied, so an older request that completes late never replaces a newer result.
 
 ### Startup Is Cancellation-Safe
 
-`start()` loads products, reconciles entitlements, and observes transaction updates. Cancelling startup discards its
+`start()` loads products, reconciles entitlements, and observes transaction updates and subscription status changes. Cancelling startup discards its
 unfinished entitlement pass and does not record a cancelled product load as a failure. Calling `start()` while already
-started has no effect. `stop()` stops transaction observation; it does not cancel independently requested refreshes.
+started has no effect. `stop()` stops both observers, even when called from the app's own logging during startup; it does
+not cancel independently requested refreshes.
 
 ### Development Transactions Can Leave Cached State
 

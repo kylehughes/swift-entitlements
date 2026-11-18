@@ -46,6 +46,7 @@ struct EntitlementAuthorityTests {
         #expect(recorder.values.isEmpty)
     }
 
+    #if DEBUG
     @Test("Locked debug authorities report no active entitlements")
     func lockedAuthorityReportsNoActiveEntitlements() {
         let recorder = EntitlementStateRecorder()
@@ -62,6 +63,7 @@ struct EntitlementAuthorityTests {
         #expect(authority.product(for: TestFeature.sync) == nil)
         #expect(recorder.values.isEmpty)
     }
+    #endif
 
     @Test("Pending and cancelled purchase results do not change cached entitlements")
     func noOpPurchaseResultsDoNotStoreEntitlements() async {
@@ -267,6 +269,7 @@ struct EntitlementAuthorityTests {
         #expect(loggedMessages == ["Syncing purchases with the App Store..."])
     }
 
+    #if DEBUG
     @Test("Unlocked debug authorities report the supplied active entitlements")
     func unlockedAuthorityReportsSuppliedEntitlements() {
         let recorder = EntitlementStateRecorder()
@@ -284,4 +287,5 @@ struct EntitlementAuthorityTests {
         #expect(authority.isNotEntitled(to: StoreOnlyFeature.archive))
         #expect(recorder.values.isEmpty)
     }
+    #endif
 }

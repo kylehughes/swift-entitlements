@@ -23,7 +23,9 @@ public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable wher
     /// Creates an entitlement from a StoreKit transaction.
     ///
     /// Return `nil` when the transaction's product does not grant this entitlement type. Consumable products must not
-    /// map to entitlements; the authority skips consumable transactions without granting or finishing them.
+    /// map to entitlements; the authority skips consumable transactions without granting or finishing them. The
+    /// authority tracks one current purchase per product identifier and ownership type, so return `nil` for items sold
+    /// under a shared generic product identifier, such as Advanced Commerce items, and deliver those in app code.
     ///
     /// - Parameter transaction: The transaction to inspect.
     init?(transaction: Transaction)

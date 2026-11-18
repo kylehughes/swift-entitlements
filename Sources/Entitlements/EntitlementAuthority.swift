@@ -24,8 +24,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// The currently known entitlement state.
     ///
     /// This value starts with the app's cached state and updates as StoreKit transactions are resolved.
-    public private(set) var entitlements: EntitlementState {
-        didSet { configuration.storeCachedEntitlements(entitlements) }
+    public var entitlements: EntitlementState {
+        access.entitlements
     }
 
     /// Whether the authority is observing StoreKit transaction updates.
@@ -35,6 +35,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// Product lookup returns `nil` while this value is in progress or failed.
     public private(set) var products: AsyncResult<[Product], any Swift.Error>
+
+    private var access: Access
 
     @ObservationIgnored
     private var entitlementRefreshGeneration = 0
@@ -46,9 +48,22 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private var opaqueEntitlements: Set<Entitlement>
 
     @ObservationIgnored
-    private var productSupports: [PurchaseKey: ProductState] = [:]
+    private var pendingRetention: [PurchaseKey: Revision] = [:]
 
-    private var purchasedProductIDs: Set<String> = []
+    @ObservationIgnored
+    private var lastAppliedProductGeneration = 0
+
+    @ObservationIgnored
+    private var productRefreshGeneration = 0
+
+    @ObservationIgnored
+    private var hasUnpublishedWithdrawal = false
+
+    @ObservationIgnored
+    private var records: [PurchaseKey: ProductRecord] = [:]
+
+    @ObservationIgnored
+    private var statusObservationTask: Task<Void, Never>?
 
     /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
     ///
@@ -67,7 +82,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         configuration: Configuration
     ) {
         self.configuration = configuration
-        self.entitlements = entitlements
+        access = Access(entitlements: entitlements, purchasedProductIDs: [])
         self.products = products
         if case let .completed(.success(cached)) = entitlements {
             opaqueEntitlements = cached
@@ -79,6 +94,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     @MainActor
     deinit {
         observationTask?.cancel()
+        statusObservationTask?.cancel()
     }
 
     /// Returns whether the entitlement is inactive.
@@ -118,13 +134,14 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Returns whether the person's own current purchase of the product grants access.
     ///
     /// Use this to tell apart products that grant the same entitlement, such as a subscription and a lifetime purchase.
-    /// A revoked, expired, or superseded purchase is not current. A purchase shared by a family member through Family
-    /// Sharing grants its entitlement but is not the person's own, so it is not reported. Access restored from the app's cache is attributed to
-    /// no product until the authority reconciles with StoreKit, and debug authorities report no purchases.
+    /// A revoked, expired, or superseded purchase is not current. Only a purchase the person made counts: a purchase
+    /// shared through Family Sharing, or any other kind of ownership StoreKit reports, grants its entitlement but is not
+    /// reported. Access restored from the app's cache is attributed to no product until the authority reconciles with
+    /// StoreKit, and debug authorities start with no purchases.
     ///
     /// - Parameter productIdentifier: The product to evaluate.
     public func hasPurchased(_ productIdentifier: Entitlement.ProductIdentifier) -> Bool {
-        purchasedProductIDs.contains(productIdentifier.id)
+        access.purchasedProductIDs.contains(productIdentifier.id)
     }
 
     /// Returns whether the feature is available through its StoreKit entitlements.
@@ -195,10 +212,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         switch purchaseResult {
         case .pending: break
         case let .success(result):
-            await processTransactionEvent(
-                EntitlementTransactionResult(result),
-                refreshingWith: Transaction.currentEntitlements.map { EntitlementTransactionResult<Entitlement>($0) }
-            )
+            await processTransactionEvent(mapped(result), refreshingWith: currentEntitlementResults())
         case .userCancelled: break
         @unknown default: break
         }
@@ -238,39 +252,33 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// A cancelled or superseded pass leaves entitlement state and cached access unchanged. Subscriptions in billing
     /// grace remain entitled when StoreKit includes them among current entitlements.
     public func refreshEntitlements() async {
-        entitlementRefreshGeneration += 1
         guard configuration.shouldLoadCurrentEntitlementsFromStoreKit() else {
             configuration.logDebug("Skipped loading entitlements from StoreKit.")
             return
         }
-        await processCurrentEntitlements(Transaction.currentEntitlements.map { EntitlementTransactionResult<Entitlement>($0) })
+        await reconcile(currentEntitlementResults(), alreadyFinished: [], confirming: nil)
     }
 
     /// Reloads StoreKit products for this authority's product identifiers.
     ///
     /// A failed refresh does not overwrite products already loaded during this session; previously loaded products
     /// remain available so a transient network failure does not interrupt in-progress purchases.
+    ///
+    /// An older request that completes after a newer one has been applied never replaces the newer result.
     public func refreshProducts() async {
+        let generation = beginProductLoad()
         configuration.logDebug("Loading products...")
+        let result: Result<[Product], any Swift.Error>
         do {
-            let loadedProducts = try await Product.products(for: Entitlement.ProductIdentifier.allIDs)
-            configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
-            products = .completed(.success(loadedProducts))
+            result = .success(try await Product.products(for: Entitlement.ProductIdentifier.allIDs))
         } catch {
             guard !Task.isCancelled else {
                 configuration.logDebug("Skipped applying a cancelled product load.")
                 return
             }
-
-            guard case .completed(.success) = products else {
-                configuration.logDebug("Failed to load products: \(error)")
-                products = .completed(.failure(error))
-                return
-            }
-
-            // A transient refresh failure must not break purchases for products already loaded this session.
-            configuration.logDebug("Failed to refresh products, keeping previously loaded products: \(error)")
+            result = .failure(error)
         }
+        applyProductLoad(result, generation: generation)
     }
 
     /// Asks the App Store to sync purchases, then reloads current StoreKit entitlements.
@@ -286,7 +294,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// Call from an app lifecycle task. The authority remains usable before `start()` completes, but its product and
     /// entitlement state may still be in progress. Startup schedules transaction observation and refreshes products
-    /// and current entitlements. Calling `start()` while already started has no effect; use `refreshProducts()` or
+    /// and current entitlements. While started, the authority also reconciles current entitlements when StoreKit
+    /// reports a subscription status change, such as the end of a billing grace period. Calling `start()` while already started has no effect; use `refreshProducts()` or
     /// `refreshEntitlements()` to reload state instead.
     public func start() async {
         guard !isStarted else {
@@ -313,6 +322,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     public func stop() {
         observationTask?.cancel()
         observationTask = nil
+        statusObservationTask?.cancel()
+        statusObservationTask = nil
         isStarted = false
     }
 
@@ -328,7 +339,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Processes a mapped current-entitlements sequence without publishing partial results.
     ///
-    /// Only a complete, uncancelled, current pass replaces product support and opaque cached access. Verified
+    /// Only a complete, uncancelled, current pass changes purchase records, opaque cached access, or cache. Verified
     /// auto-renewable members remain eligible during billing grace despite their ordinary expiration dates.
     ///
     /// - Parameter transactions: The mapped verification results from one current-entitlements pass.
@@ -338,65 +349,14 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ transactions: Transactions
     ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
         Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
-        await processCurrentEntitlements(transactions, retaining: nil)
-    }
-
-    /// Processes a current-entitlements pass, keeping a grant that the triggering delivery just applied.
-    ///
-    /// `Transaction.updates` can deliver a purchase before `Transaction.currentEntitlements` includes it, so a pass
-    /// triggered by that delivery may not know about it yet. The delivered grant is recorded into the snapshot, where
-    /// it yields to any newer transaction the snapshot holds for the same product.
-    private func processCurrentEntitlements<Transactions>(
-        _ transactions: Transactions,
-        retaining delivered: (transaction: any EntitlementTransaction, entitlement: Entitlement)?
-    ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
-        Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
-        entitlementRefreshGeneration += 1
-        let generation = entitlementRefreshGeneration
-        let heldAtStart = activeEntitlements
-        var snapshot: [PurchaseKey: ProductState] = [:]
-        var unverified: Set<Entitlement> = []
-        var transactionsToFinish: [any EntitlementTransaction] = []
-
-        configuration.logDebug("Loading and resolving current entitlements...")
-        for await result in transactions {
-            guard generation == entitlementRefreshGeneration, !Task.isCancelled else {
-                return []
-            }
-            switch result {
-            case let .unverified(entitlement, error):
-                logUnverified(error: error)
-                if let entitlement {
-                    unverified.insert(entitlement)
-                }
-            case let .verified(transaction, entitlement):
-                guard let entitlement, transaction.productType != .consumable else {
-                    continue
-                }
-                transactionsToFinish.append(transaction)
-                let granted = resolution(of: transaction, source: .currentEntitlements) == .grant ? entitlement : nil
-                record(transaction, granting: granted, in: &snapshot)
-            }
-        }
-        guard generation == entitlementRefreshGeneration, !Task.isCancelled else {
-            return []
-        }
-
-        if let delivered {
-            record(delivered.transaction, granting: delivered.entitlement, in: &snapshot)
-        }
-        productSupports = snapshot
-        opaqueEntitlements = heldAtStart.intersection(unverified)
-        publishSupportedEntitlements()
-        let finishTasks = transactionsToFinish.map(finish)
-        configuration.logDebug("Finished loading and resolving current entitlements.")
-        return finishTasks
+        await reconcile(transactions, alreadyFinished: [], confirming: nil)
     }
 
     /// Handles one purchase or update delivery and samples the app's reconciliation policy once.
     ///
-    /// Direct grants publish immediately. Negative evidence retains existing access while an allowed authoritative
-    /// pass is pending. Disabled reconciliation permits removal of known product support, but never opaque cache.
+    /// Direct grants publish and finish immediately. Negative evidence retains existing access while an allowed
+    /// authoritative pass is pending. Disabled reconciliation permits removal of known product support, but never
+    /// opaque cache.
     ///
     /// - Parameter result: The mapped verification result delivered by a purchase or transaction update.
     /// - Parameter transactions: The current-entitlements sequence used if reconciliation is allowed.
@@ -407,24 +367,26 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         refreshingWith transactions: Transactions
     ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
         Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
-        entitlementRefreshGeneration += 1
         let shouldReconcile = configuration.shouldLoadCurrentEntitlementsFromStoreKit()
         var finishTasks: [Task<Void, Never>] = []
-        var delivered: (transaction: any EntitlementTransaction, entitlement: Entitlement)?
+        var finished: Set<UInt64> = []
+        var unresolved: (any EntitlementTransaction)?
         switch result {
         case let .verified(transaction, entitlement):
-            let (granted, finishTask) = resolveEvent(transaction, mappedTo: entitlement, reconciling: shouldReconcile)
-            if let granted {
-                delivered = (transaction, granted)
+            switch applyEvent(transaction, mappedTo: entitlement, reconciling: shouldReconcile).finishing {
+            case .afterConfirmation:
+                unresolved = transaction
+            case .never:
+                break
+            case .now:
+                finishTasks.append(finish(transaction))
+                finished.insert(transaction.id)
             }
-            if let finishTask {
-                finishTasks.append(finishTask)
-            }
-        case let .unverified(_, error):
+        case let .unverified(_, _, error):
             logUnverified(error: error)
         }
         if shouldReconcile {
-            finishTasks.append(contentsOf: await processCurrentEntitlements(transactions, retaining: delivered))
+            finishTasks.append(contentsOf: await reconcile(transactions, alreadyFinished: finished, confirming: unresolved))
         } else {
             configuration.logDebug("Skipped loading entitlements from StoreKit.")
         }
@@ -434,8 +396,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Resolves verified event evidence without loading StoreKit, for package-level transaction tests.
     ///
     /// Product support is independent of opaque cached access. Past-expiry auto-renewable evidence grants nothing
-    /// new and preserves held support because an ordinary expiration date cannot rule out billing grace.
-    /// Unknown and consumable transactions remain unfinished; other mapped verified deliveries are finished.
+    /// new and preserves held support because an ordinary expiration date cannot rule out billing grace; it is
+    /// finished only by a committed reconciliation, so without one it stays unfinished. Unknown, consumable, and undeliverable non-renewing transactions remain
+    /// unfinished; other mapped verified deliveries are finished.
     ///
     /// - Parameter transaction: The verified transaction to handle.
     /// - Parameter entitlement: Its app-defined entitlement, or `nil` for an unknown product.
@@ -445,55 +408,139 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ transaction: some EntitlementTransaction,
         mappedTo entitlement: Entitlement?
     ) -> Entitlement? {
-        entitlementRefreshGeneration += 1
-        return resolveEvent(transaction, mappedTo: entitlement, reconciling: false).0
+        let outcome = applyEvent(transaction, mappedTo: entitlement, reconciling: false)
+        if outcome.finishing == .now {
+            _ = finish(transaction)
+        }
+        return outcome.granted
     }
 
     /// Handles unverified event evidence without granting or withdrawing access.
     ///
     /// - Parameter error: The verification failure reported for the transaction.
     package func resolveUnverified(error: any Swift.Error) {
-        entitlementRefreshGeneration += 1
         logUnverified(error: error)
     }
 
+    /// Whether the authority currently holds a transaction observation task, for package-level lifecycle tests.
+    package var isObservingTransactionUpdates: Bool {
+        observationTask != nil
+    }
+
+    /// Reserves the next product-load generation, for package-level product-loading tests.
+    ///
+    /// - Returns: The generation a completed load must present to be applied.
+    package func beginProductLoad() -> Int {
+        productRefreshGeneration += 1
+        return productRefreshGeneration
+    }
+
+    /// Applies a completed product load unless a newer load has already been applied.
+    ///
+    /// A load that never completes, such as a cancelled one, does not block an older load from applying.
+    ///
+    /// - Parameter result: The outcome of the product request.
+    /// - Parameter generation: The generation reserved when the request started.
+    package func applyProductLoad(_ result: Result<[Product], any Swift.Error>, generation: Int) {
+        guard generation > lastAppliedProductGeneration else {
+            configuration.logDebug("Skipped applying a superseded product load.")
+            return
+        }
+        lastAppliedProductGeneration = generation
+        switch result {
+        case let .success(loadedProducts):
+            configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
+            products = .completed(.success(loadedProducts))
+        case let .failure(error):
+            guard case .completed(.success) = products else {
+                configuration.logDebug("Failed to load products: \(error)")
+                products = .completed(.failure(error))
+                return
+            }
+            // A transient refresh failure must not break purchases for products already loaded this session.
+            configuration.logDebug("Failed to refresh products, keeping previously loaded products: \(error)")
+        }
+    }
+
     private var activeEntitlements: Set<Entitlement> {
-        guard case let .completed(.success(entitlements)) = entitlements else {
+        guard case let .completed(.success(entitlements)) = access.entitlements else {
             return []
         }
         return entitlements
     }
 
+    /// Discards a pass; if it ended by cancellation, publishes any withdrawal it was deferring, since nothing else will.
+    private func abandonCancelledPass() -> [Task<Void, Never>] {
+        if Task.isCancelled, hasUnpublishedWithdrawal {
+            publishAccess()
+        }
+        return []
+    }
+
     private func applyEvent(
         _ transaction: any EntitlementTransaction,
-        mappedTo entitlement: Entitlement,
+        mappedTo entitlement: Entitlement?,
         reconciling: Bool
-    ) -> Entitlement? {
-        guard !transaction.isUpgraded else {
-            return nil
-        }
-        let existing = productSupports[PurchaseKey(transaction)]
-        if let existing,
-            existing.transactionID != transaction.id,
-            existing.purchaseDate > transaction.purchaseDate {
-            return nil
+    ) -> EventOutcome {
+        guard let entitlement, transaction.productType != .consumable else {
+            return EventOutcome(granted: nil, finishing: .never)
         }
         let resolution = resolution(of: transaction, source: .transactionEvent)
-        let granted: Entitlement?
+        guard resolution != .unsupported else {
+            logUnsupported(transaction)
+            return EventOutcome(granted: nil, finishing: .never)
+        }
+        let key = PurchaseKey(transaction)
+        let existing = records[key]
+        if let existing, ProductRecord(transaction, disposition: .absent).order(relativeTo: existing) != .newer {
+            return EventOutcome(granted: nil, finishing: .now)
+        }
         switch resolution {
         case .grant:
-            granted = entitlement
+            let record = ProductRecord(transaction, disposition: .granting(entitlement))
+            commitEvent(record, for: key)
+            if reconciling {
+                pendingRetention[key] = record.revision
+            }
+            publishAccess()
+            return EventOutcome(granted: entitlement, finishing: .now)
         case .preserve:
-            granted = existing?.grantedEntitlement
+            // Only advance granting support; a withdrawn or omitted source must stay restorable by reconciliation.
+            if let existing, existing.isGranting {
+                commitEvent(ProductRecord(transaction, disposition: existing.disposition), for: key)
+            }
+            if transaction.isUpgraded {
+                return EventOutcome(granted: nil, finishing: .now)
+            }
+            return EventOutcome(granted: nil, finishing: reconciling ? .afterConfirmation : .never)
+        case .unsupported:
+            return EventOutcome(granted: nil, finishing: .never)
         case .withdraw:
-            granted = reconciling ? existing?.grantedEntitlement : nil
+            commitEvent(ProductRecord(transaction, disposition: .withdrawn), for: key)
+            pendingRetention[key] = nil
+            if existing?.isGranting == true {
+                if reconciling {
+                    hasUnpublishedWithdrawal = true
+                } else {
+                    publishAccess()
+                }
+            }
+            return EventOutcome(granted: nil, finishing: .now)
         }
-        record(transaction, granting: granted, in: &productSupports)
-        if resolution == .grant ||
-            (resolution == .withdraw && !reconciling && existing?.grantedEntitlement != nil) {
-            publishSupportedEntitlements()
+    }
+
+    private func commitEvent(_ record: ProductRecord, for key: PurchaseKey) {
+        records[key] = record
+        // Changed evidence invalidates any pass that started before it.
+        entitlementRefreshGeneration += 1
+    }
+
+    private func currentEntitlementResults() -> some AsyncSequence<EntitlementTransactionResult<Entitlement>, Never>
+        & Sendable {
+        let expirationDate = configuration.nonRenewingSubscriptionExpirationDate
+        return Transaction.currentEntitlements.map {
+            EntitlementTransactionResult<Entitlement>($0, nonRenewingSubscriptionExpirationDate: expirationDate)
         }
-        return resolution == .grant ? entitlement : nil
     }
 
     private func finish(_ transaction: any EntitlementTransaction) -> Task<Void, Never> {
@@ -502,20 +549,26 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
-    private func hasSameSuccessfulEntitlements(as entitlements: EntitlementState) -> Bool {
-        switch (self.entitlements, entitlements) {
-        case let (.completed(.success(current)), .completed(.success(updated))): current == updated
-        default: false
-        }
+    private func logUnsupported(_ transaction: any EntitlementTransaction) {
+        configuration.logDebug(
+            "Skipped non-renewing subscription \(transaction.productID) without an app-supplied expiration date."
+        )
     }
 
     private func logUnverified(error: any Swift.Error) {
         configuration.logDebug("Skipped an unverified transaction: \(error)")
     }
 
+    private func mapped(_ result: VerificationResult<Transaction>) -> EntitlementTransactionResult<Entitlement> {
+        EntitlementTransactionResult(
+            result,
+            nonRenewingSubscriptionExpirationDate: configuration.nonRenewingSubscriptionExpirationDate
+        )
+    }
+
     private func observeTransactionUpdates() {
         observationTask?.cancel()
-        configuration.logDebug("Observing transaction updates...")
+        statusObservationTask?.cancel()
         observationTask = Task(priority: .background) {
             [weak self] in
             for await transaction in Transaction.updates {
@@ -525,40 +578,140 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 guard let self else {
                     return
                 }
-                await processTransactionEvent(
-                    EntitlementTransactionResult(transaction),
-                    refreshingWith: Transaction.currentEntitlements.map { EntitlementTransactionResult<Entitlement>($0) }
-                )
+                await processTransactionEvent(mapped(transaction), refreshingWith: currentEntitlementResults())
             }
         }
-    }
-
-    private func publishSupportedEntitlements() {
-        let purchased = Set(
-            productSupports.filter { !$0.key.isFamilyShared && $0.value.grantedEntitlement != nil }.map(\.key.productID)
-        )
-        if purchased != purchasedProductIDs {
-            purchasedProductIDs = purchased
+        statusObservationTask = Task(priority: .background) {
+            [weak self] in
+            // Billing grace and billing retry transitions surface as status changes, not as new transactions.
+            for await _ in Product.SubscriptionInfo.Status.updates {
+                guard !Task.isCancelled else {
+                    return
+                }
+                guard let self else {
+                    return
+                }
+                await refreshEntitlements()
+            }
         }
-        let supported = opaqueEntitlements.union(productSupports.values.compactMap(\.grantedEntitlement))
-        updateEntitlements(to: .completed(.success(supported)))
+        // Logging runs app code, which may stop the authority; the tasks must already be installed to be cancelled.
+        configuration.logDebug("Observing transaction updates...")
     }
 
-    private func record(
-        _ transaction: any EntitlementTransaction,
-        granting entitlement: Entitlement?,
-        in supports: inout [PurchaseKey: ProductState]
-    ) {
-        if let existing = supports[PurchaseKey(transaction)],
-            existing.transactionID != transaction.id,
-            existing.purchaseDate > transaction.purchaseDate {
+    private func publishAccess() {
+        hasUnpublishedWithdrawal = false
+        let now = Date.now
+        var granted = opaqueEntitlements
+        var purchased: Set<String> = []
+        for (key, record) in records {
+            guard let entitlement = record.activeEntitlement(at: now) else {
+                continue
+            }
+            granted.insert(entitlement)
+            if key.ownershipType == .purchased {
+                purchased.insert(key.productID)
+            }
+        }
+        let updated = Access(entitlements: .completed(.success(granted)), purchasedProductIDs: purchased)
+        let entitlementsChanged = !access.hasSameSuccessfulEntitlements(as: updated)
+        guard entitlementsChanged || access.purchasedProductIDs != purchased else {
             return
         }
-        supports[PurchaseKey(transaction)] = ProductState(
-            transactionID: transaction.id,
-            purchaseDate: transaction.purchaseDate,
-            grantedEntitlement: entitlement
-        )
+        access = updated
+        if entitlementsChanged {
+            configuration.storeCachedEntitlements(updated.entitlements)
+        }
+    }
+
+    @discardableResult
+    private func reconcile<Transactions>(
+        _ transactions: Transactions,
+        alreadyFinished: Set<UInt64>,
+        confirming unresolved: (any EntitlementTransaction)?
+    ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
+        Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
+        // An already-cancelled pass must not claim a generation, or it would discard a live pass it cannot replace.
+        guard !Task.isCancelled else {
+            configuration.logDebug("Skipped a cancelled entitlement reconciliation.")
+            return abandonCancelledPass()
+        }
+        entitlementRefreshGeneration += 1
+        let generation = entitlementRefreshGeneration
+        var snapshot: [PurchaseKey: ProductRecord] = [:]
+        var unverifiedKeys: Set<PurchaseKey> = []
+        var unverifiedEntitlements: Set<Entitlement> = []
+        var transactionsToFinish: [UInt64: any EntitlementTransaction] = [:]
+
+        configuration.logDebug("Loading and resolving current entitlements...")
+        for await result in transactions {
+            guard generation == entitlementRefreshGeneration, !Task.isCancelled else {
+                return abandonCancelledPass()
+            }
+            switch result {
+            case let .unverified(transaction, entitlement, error):
+                logUnverified(error: error)
+                unverifiedKeys.insert(PurchaseKey(transaction))
+                if let entitlement {
+                    unverifiedEntitlements.insert(entitlement)
+                }
+            case let .verified(transaction, entitlement):
+                guard let entitlement, transaction.productType != .consumable else {
+                    continue
+                }
+                let resolution = resolution(of: transaction, source: .currentEntitlements)
+                guard resolution != .unsupported else {
+                    logUnsupported(transaction)
+                    continue
+                }
+                if !alreadyFinished.contains(transaction.id) {
+                    transactionsToFinish[transaction.id] = transaction
+                }
+                let key = PurchaseKey(transaction)
+                let candidate = ProductRecord(
+                    transaction,
+                    disposition: resolution == .grant ? .granting(entitlement) : .withdrawn
+                )
+                if let prior = records[key], prior.isWithdrawn, candidate.order(relativeTo: prior) != .newer {
+                    continue
+                }
+                if let existing = snapshot[key], candidate.order(relativeTo: existing) == .older {
+                    continue
+                }
+                snapshot[key] = candidate
+            }
+        }
+        guard generation == entitlementRefreshGeneration, !Task.isCancelled else {
+            return abandonCancelledPass()
+        }
+
+        let now = Date.now
+        var updated = records
+        for (key, prior) in records where snapshot[key] == nil && prior.isGranting {
+            let isRetainedDelivery = pendingRetention[key] == prior.revision
+            let isUnverifiedThisPass = unverifiedKeys.contains(key) && prior.activeEntitlement(at: now) != nil
+            if !isRetainedDelivery, !isUnverifiedThisPass {
+                updated[key] = prior.with(disposition: .absent)
+            }
+        }
+        for (key, candidate) in snapshot {
+            // A delivered grant outranks an older row from a snapshot that lags behind it.
+            if let prior = records[key], prior.isGranting, pendingRetention[key] == prior.revision,
+                candidate.order(relativeTo: prior) == .older {
+                continue
+            }
+            updated[key] = candidate
+        }
+        records = updated
+        pendingRetention = [:]
+        opaqueEntitlements.formIntersection(unverifiedEntitlements)
+        publishAccess()
+
+        // A committed pass settles an unresolved delivery unless it could not verify that delivery's source.
+        if let unresolved, !alreadyFinished.contains(unresolved.id), !unverifiedKeys.contains(PurchaseKey(unresolved)) {
+            transactionsToFinish[unresolved.id] = unresolved
+        }
+        configuration.logDebug("Finished loading and resolving current entitlements.")
+        return transactionsToFinish.values.map(finish)
     }
 
     private func resolution(
@@ -571,60 +724,173 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         guard transaction.revocationDate == nil else {
             return .withdraw
         }
-        if let expiration = transaction.expirationDate, expiration <= .now {
-            if transaction.productType == .autoRenewable {
-                return source == .currentEntitlements ? .grant : .preserve
-            }
-            return .withdraw
+        guard let expiration = transaction.expirationDate else {
+            return transaction.productType == .nonRenewable ? .unsupported : .grant
         }
-        return .grant
-    }
-
-    private func resolveEvent(
-        _ transaction: any EntitlementTransaction,
-        mappedTo entitlement: Entitlement?,
-        reconciling: Bool
-    ) -> (Entitlement?, Task<Void, Never>?) {
-        guard let entitlement, transaction.productType != .consumable else {
-            return (nil, nil)
+        guard expiration <= .now else {
+            return .grant
         }
-        let granted = applyEvent(transaction, mappedTo: entitlement, reconciling: reconciling)
-        return (granted, finish(transaction))
-    }
-
-    private func updateEntitlements(to entitlements: EntitlementState) {
-        guard !hasSameSuccessfulEntitlements(as: entitlements) else {
-            return
+        if transaction.productType == .autoRenewable {
+            return source == .currentEntitlements ? .grant : .preserve
         }
-        self.entitlements = entitlements
+        return .withdraw
     }
 }
 
 extension EntitlementAuthority {
-    /// Identifies one source of a product's support: the person's own purchase, or a family member's shared purchase.
+    /// The published entitlement state and the purchases behind it, changed together in one observable update.
+    private struct Access {
+        let entitlements: EntitlementState
+        let purchasedProductIDs: Set<String>
+
+        func hasSameSuccessfulEntitlements(as other: Access) -> Bool {
+            switch (entitlements, other.entitlements) {
+            case let (.completed(.success(current)), .completed(.success(updated))): current == updated
+            default: false
+            }
+        }
+    }
+}
+
+extension EntitlementAuthority {
+    private struct EventOutcome {
+        let finishing: Finishing
+        let granted: Entitlement?
+
+        init(granted: Entitlement?, finishing: Finishing) {
+            self.finishing = finishing
+            self.granted = granted
+        }
+    }
+}
+
+extension EntitlementAuthority {
+    private enum Finishing: Equatable {
+        /// Finish once a committed reconciliation settles the transaction's source.
+        case afterConfirmation
+        /// Leave the transaction for other code or a later delivery.
+        case never
+        /// Finish now; the delivery's outcome is settled.
+        case now
+    }
+}
+
+extension EntitlementAuthority {
+    /// Identifies one source of a product's support, such as the person's own purchase or a family member's purchase.
     private struct PurchaseKey: Hashable {
-        let isFamilyShared: Bool
+        let ownershipType: Transaction.OwnershipType
         let productID: String
 
         init(_ transaction: any EntitlementTransaction) {
-            isFamilyShared = transaction.isFamilyShared
+            ownershipType = transaction.ownershipType
             productID = transaction.productID
         }
     }
 }
 
 extension EntitlementAuthority {
-    private struct ProductState {
-        let transactionID: UInt64
+    /// The latest accepted evidence for one purchase source.
+    private struct ProductRecord {
+        let disposition: Disposition
+        let expirationDate: Date?
         let purchaseDate: Date
-        let grantedEntitlement: Entitlement?
+        let revision: Revision
+
+        var isGranting: Bool {
+            if case .granting = disposition {
+                return true
+            }
+            return false
+        }
+
+        var isWithdrawn: Bool {
+            if case .withdrawn = disposition {
+                return true
+            }
+            return false
+        }
+
+        init(_ transaction: any EntitlementTransaction, disposition: Disposition) {
+            self.disposition = disposition
+            expirationDate = transaction.productType == .nonRenewable ? transaction.expirationDate : nil
+            purchaseDate = transaction.purchaseDate
+            revision = Revision(signedDate: transaction.signedDate, transactionID: transaction.id)
+        }
+
+        private init(disposition: Disposition, expirationDate: Date?, purchaseDate: Date, revision: Revision) {
+            self.disposition = disposition
+            self.expirationDate = expirationDate
+            self.purchaseDate = purchaseDate
+            self.revision = revision
+        }
+
+        func activeEntitlement(at date: Date) -> Entitlement? {
+            guard case let .granting(entitlement) = disposition else {
+                return nil
+            }
+            if let expirationDate, expirationDate <= date {
+                return nil
+            }
+            return entitlement
+        }
+
+        /// Orders distinct purchases by purchase date and revisions of one transaction by signing date.
+        func order(relativeTo other: ProductRecord) -> EvidenceOrder {
+            let lhs: Date
+            let rhs: Date
+            if revision.transactionID == other.revision.transactionID {
+                (lhs, rhs) = (revision.signedDate, other.revision.signedDate)
+            } else {
+                (lhs, rhs) = (purchaseDate, other.purchaseDate)
+            }
+            if lhs < rhs {
+                return .older
+            }
+            return lhs > rhs ? .newer : .equal
+        }
+
+        func with(disposition: Disposition) -> ProductRecord {
+            ProductRecord(
+                disposition: disposition,
+                expirationDate: expirationDate,
+                purchaseDate: purchaseDate,
+                revision: revision
+            )
+        }
+    }
+}
+
+extension EntitlementAuthority {
+    private enum Disposition {
+        /// A completed reconciliation omitted the source. A later current member may restore it.
+        case absent
+        /// The source grants the entitlement.
+        case granting(Entitlement)
+        /// Signed evidence, such as a refund, supersession, or elapsed cutoff, ended the source's support.
+        case withdrawn
+    }
+}
+
+extension EntitlementAuthority {
+    private enum EvidenceOrder {
+        case equal
+        case newer
+        case older
     }
 }
 
 extension EntitlementAuthority {
     private enum ResolutionSource: Equatable {
-        case transactionEvent
         case currentEntitlements
+        case transactionEvent
+    }
+}
+
+extension EntitlementAuthority {
+    /// One signed revision of one transaction.
+    private struct Revision: Hashable {
+        let signedDate: Date
+        let transactionID: UInt64
     }
 }
 
@@ -632,6 +898,7 @@ extension EntitlementAuthority {
     private enum TransactionResolution: Equatable {
         case grant
         case preserve
+        case unsupported
         case withdraw
     }
 }
@@ -640,6 +907,9 @@ extension EntitlementAuthority {
 
 extension EntitlementAuthority {
     /// Creates a debug authority with no active entitlements.
+    ///
+    /// The authority starts with no purchases. Transactions it later processes update its state like any other
+    /// authority.
     ///
     /// - Parameter configuration: The app-specific configuration to keep on the authority.
     public static func locked(configuration: Configuration) -> EntitlementAuthority {
@@ -651,6 +921,9 @@ extension EntitlementAuthority {
     }
 
     /// Creates a debug authority with the supplied entitlements active.
+    ///
+    /// The supplied entitlements are attributed to no purchase. Transactions the authority later processes update its
+    /// state like any other authority.
     ///
     /// - Parameter entitlements: The entitlements to make active.
     /// - Parameter configuration: The app-specific configuration to keep on the authority.

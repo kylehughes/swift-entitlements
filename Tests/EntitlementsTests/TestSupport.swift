@@ -117,17 +117,29 @@ struct TestFailure: Error {
 struct TransactionFixture: EntitlementTransaction {
     var expirationDate: Date?
     var id: UInt64 = 1
-    var isFamilyShared = false
     var isUpgraded = false
     var onFinish: @MainActor @Sendable () -> Void = {}
+    var ownershipType: Transaction.OwnershipType = .purchased
     var productID = TestProductIdentifier.monthly.id
     var productType: Product.ProductType = .nonConsumable
     var purchaseDate = Date(timeIntervalSince1970: 100)
     var revocationDate: Date?
+    /// Overrides the signing date, which otherwise follows the latest of the purchase and revocation dates.
+    var signedDateOverride: Date?
+
+    var signedDate: Date {
+        signedDateOverride ?? max(purchaseDate, revocationDate ?? purchaseDate)
+    }
 
     func finish() async {
         await onFinish()
     }
+}
+
+extension Transaction.OwnershipType {
+    /// An ownership type the package must not count as a personal purchase, spelled by raw value so the test target
+    /// builds with SDKs that predate the `assigned` symbol.
+    static let assignedForTesting = Self(rawValue: "ASSIGNED")
 }
 
 @MainActor
@@ -166,6 +178,23 @@ func makeConfiguration(
 }
 
 @MainActor
+func makeAuthority(
+    holding entitlements: Set<TestEntitlement> = [],
+    recorder: EntitlementStateRecorder = EntitlementStateRecorder(),
+    shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
+    logDebug: @escaping @MainActor (String) -> Void = { _ in }
+) -> EntitlementAuthority<TestEntitlement> {
+    EntitlementAuthority(
+        configuration: makeConfiguration(
+            cachedEntitlements: .completed(.success(entitlements)),
+            recorder: recorder,
+            shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
+            logDebug: logDebug
+        )
+    )
+}
+
+@MainActor
 func makeEmptyConfiguration(
     cachedEntitlements: EntitlementAuthority<EmptyEntitlement>.EntitlementState = .completed(.success([])),
     shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { false },
@@ -187,7 +216,7 @@ func makeResolver<Value>(
     unlockedWith entitlements: Set<TestEntitlement> = []
 ) -> Entitled<Value, TestEntitlement>.Resolver {
     .init(
-        entitlementAuthority: .unlocked(with: entitlements, configuration: makeConfiguration()),
+        entitlementAuthority: makeAuthority(holding: entitlements),
         value: value
     )
 }

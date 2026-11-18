@@ -112,11 +112,12 @@ struct SwiftUIConvenienceTests {
 
     @Test("Views can install and manage entitlement authorities")
     func viewsCanInstallAndManageEntitlementAuthorities() {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let authority = makeAuthority()
 
         _ = EmptyView().entitlementAuthority(authority)
     }
 
+    #if DEBUG
     @Test("Views can install preview entitlement authorities")
     func viewsCanInstallPreviewEntitlementAuthorities() {
         let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
@@ -125,6 +126,7 @@ struct SwiftUIConvenienceTests {
         _ = EmptyView().previewEntitlementAuthority(lockedFor: TestEntitlement.self, configuration: makeConfiguration())
         _ = EmptyView().previewEntitlementAuthority(unlockedWith: [.pro], configuration: makeConfiguration())
     }
+    #endif
 
     @Test("Wrappers support inferred features and explicit entitlements")
     func wrappersSupportInferredFeaturesAndExplicitEntitlements() {
@@ -143,7 +145,7 @@ struct SwiftUIConvenienceTests {
 
     @Test("Purchasing a feature without a loaded product reports its preferred entitlement")
     func purchasingFeatureWithoutLoadedProductReportsPreferredEntitlement() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
         let result: EntitlementPurchaseResult = await purchase(TestFeature.export, with: authority)
@@ -163,7 +165,7 @@ struct SwiftUIConvenienceTests {
 
     @Test("Purchasing a product identifier without a loaded product reports the identifier")
     func purchasingProductIdentifierWithoutLoadedProductReportsIdentifier() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
         let result: EntitlementPurchaseResult = await purchase(TestProductIdentifier.yearly, with: authority)
@@ -173,7 +175,7 @@ struct SwiftUIConvenienceTests {
 
     @Test("Purchasing without a loaded product reports an unavailable product")
     func purchasingWithoutLoadedProductReportsUnavailableProduct() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
         let result: EntitlementPurchaseResult = await purchase(TestEntitlement.pro, with: authority)
@@ -183,7 +185,7 @@ struct SwiftUIConvenienceTests {
 
     @Test("Throwing feature purchases without a loaded product throw an unavailable product error")
     func throwingFeaturePurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
         do {
@@ -222,7 +224,7 @@ struct SwiftUIConvenienceTests {
 
     @Test("Throwing purchases without a loaded product throw an unavailable product error")
     func throwingPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
         do {

@@ -138,11 +138,12 @@ Runs tests with coverage instrumentation when checking the blast radius of publi
 ### Validation
 
 For Swift source changes, run `swift test` unless the change is documentation-only. For changes touching package
-configuration, public API, Observation behavior, or StoreKit-facing helpers, run `swift build` and `swift test`.
+configuration, public API, Observation behavior, or StoreKit-facing helpers, run `swift build`, `swift test`, and
+`swift test -c release`.
 
 Use `git diff --check` before committing documentation or source edits.
 
-CI runs `swift build` and `swift test` on macOS for pushes to `main` and every pull request through
+CI runs `swift build`, `swift test`, and `swift test -c release` on macOS for pushes to `main` and every pull request through
 `.github/workflows/ci.yml`.
 
 ## Programming
@@ -198,20 +199,37 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 - Consumable transactions never grant entitlements. `Transaction.currentEntitlements` never surfaces consumables, so
   the authority skips them without granting or finishing them, leaving the app's own consumable delivery code to
   finish them.
-- Track purchase support per product. Revocation withdraws only the affected product's support, preserving access
-  granted by other products. Defer removals until reconciliation when StoreKit loading is enabled.
+- Track purchase support per product identifier and ownership type. Revocation withdraws only the affected product's
+  support, preserving access granted by other products. Defer removals until reconciliation when StoreKit loading is
+  enabled. `hasPurchased(_:)` counts only `.purchased` ownership; never reference `.assigned` directly, since CI's
+  Xcode 26.4.1 SDK predates it.
+- Order distinct purchases by `purchaseDate` and revisions of one transaction by `signedDate`. Keep the latest accepted
+  evidence for each source, including explicit withdrawals and omission by a completed reconciliation, so an older or
+  equal copy of a transaction never undoes a refund or reappears after omission. Only a verified current member can
+  restore an omitted source.
+- Non-renewing subscriptions take their cutoff from the app's `nonRenewingSubscriptionExpirationDate` hook, applied
+  at the StoreKit boundary. Without a cutoff they grant nothing and stay unfinished; cutoffs are rechecked whenever
+  access publishes.
+- Finish a mapped transaction only once its outcome is settled: direct grants after publication, terminal withdrawals
+  once applied, and past-expiry auto-renewable updates once a committed reconciliation settles their source (not when
+  that pass is cancelled, superseded, or unverified for the source). A withdrawal deferred to a pass that is cancelled
+  publishes on cancellation.
 - A past ordinary expiration date on an auto-renewable subscription does not establish loss of access. Verified
   current-entitlements membership includes billing grace; an update carrying a past expiration date alone neither grants
   new access nor removes existing access. Upgraded (superseded) transactions never directly change access.
 - Preserve cached access without purchase provenance until a completed, allowed reconciliation. When StoreKit loading
   is disabled, even a verified revocation cannot attribute that cached access to a particular purchase.
 - Unverified transactions never grant access and never revoke it, so a transient verification failure does not lock
-  out a user who already has access.
+  out a user who already has access. They keep only previously verified support for the same source, with its
+  provenance, and cached access that was already unattributed.
 - Reconciliation against `Transaction.currentEntitlements` publishes one completed snapshot, pruning stale cached
-  entitlements and superseded subscription tiers while preserving previously held entitlements left unverified during
-  the pass. Cancelled and superseded passes must not mutate purchase support, access, or cache. Direct verified purchase
-  grants remain immediate, and the reconciliation a granting delivery starts keeps that grant, since
-  `Transaction.currentEntitlements` can lag behind the delivered transaction.
+  entitlements, omitted sources, and superseded subscription tiers while preserving previously held access left
+  unverified during the pass. Cancelled and superseded passes must not mutate purchase support, access, or cache, and a
+  pass that is already cancelled must not claim a generation. Direct verified purchase grants remain immediate, and the
+  pass that completes keeps every grant delivered while it was pending, since `Transaction.currentEntitlements` can lag
+  behind delivered transactions.
+- While started, the authority observes `Transaction.updates` and `Product.SubscriptionInfo.Status.updates`; status
+  changes, such as a billing grace period ending, trigger reconciliation.
 - Failed or in-progress entitlement state is not entitled.
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 
@@ -247,8 +265,17 @@ Use Swift Testing, not XCTest.
 Transaction resolution logic must stay testable through package-visible seams rather than real StoreKit transactions.
 `EntitlementTransaction` is a `package` protocol that `TransactionFixture` conforms to. Exercise transaction resolution
 and the shared refresh processor with mapped fixture events instead of driving tests through `Transaction.updates` or
-`Transaction.currentEntitlements`. Use explicit readiness and completion signals for overlapping passes, cancellation,
-finishing, and hosted SwiftUI lifecycle tests; fixed-count yields do not establish those boundaries.
+`Transaction.currentEntitlements`. `TransactionFixture.signedDate` follows the latest of its purchase and revocation
+dates unless `signedDateOverride` is set; set it when a test needs a later revision, such as a refund reversal. Build
+shared fixtures through `init(configuration:)` (see `makeAuthority`) and keep debug-factory tests behind `#if DEBUG`, so
+`swift test -c release` exercises the production surface. Use explicit readiness and completion signals for
+overlapping passes, cancellation, finishing, and hosted SwiftUI lifecycle tests; fixed-count yields do not establish
+those boundaries.
+
+Some StoreKit paths cannot be exercised in this SwiftPM target because `Product`, `Product.PurchaseResult`, and
+`PurchaseAction` cannot be constructed. The successful typed `PurchaseAction` path, which must process the result
+through the authority before returning, and real `Status.updates` timing need an app-hosted StoreKitTest: load products,
+leave background observation off, invoke the typed action, and assert access and the cache write on return.
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.

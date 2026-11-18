@@ -18,12 +18,15 @@ extension EntitlementAuthorityConfiguration {
     ///   resolution should run.
     /// - Parameter logDebug: The closure used to record debug-level diagnostic messages.
     /// - Parameter syncPurchasesWithAppStore: The closure used to ask the App Store to sync purchases.
+    /// - Parameter nonRenewingSubscriptionExpirationDate: The closure that returns when a verified non-renewing
+    ///   subscription transaction stops granting access, or `nil` if the app cannot deliver it.
     public static func cached(
         loadEntitlements: @escaping @MainActor () -> Set<Entitlement>?,
         storeEntitlements: @escaping @MainActor (Set<Entitlement>?) -> Void,
         shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
         logDebug: @escaping @MainActor (String) -> Void = { _ in },
-        syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = { try await AppStore.sync() }
+        syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = { try await AppStore.sync() },
+        nonRenewingSubscriptionExpirationDate: @escaping @Sendable (Transaction) -> Date? = { _ in nil }
     ) -> Self {
         Self(
             loadCachedEntitlements: {
@@ -51,7 +54,8 @@ extension EntitlementAuthorityConfiguration {
             },
             shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
             logDebug: logDebug,
-            syncPurchasesWithAppStore: syncPurchasesWithAppStore
+            syncPurchasesWithAppStore: syncPurchasesWithAppStore,
+            nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate
         )
     }
 }

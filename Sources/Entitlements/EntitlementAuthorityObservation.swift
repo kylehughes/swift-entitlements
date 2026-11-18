@@ -12,28 +12,25 @@ public final class EntitlementAuthorityObservation<Entitlement> where Entitlemen
     /// A closure that updates app state from an entitlement authority.
     public typealias Update = @MainActor (EntitlementAuthority<Entitlement>) -> Void
 
-    private let entitlementAuthority: EntitlementAuthority<Entitlement>
-    private let update: Update
-    private var isCancelled = false
+    private var observed: (entitlementAuthority: EntitlementAuthority<Entitlement>, update: Update)?
 
     init(entitlementAuthority: EntitlementAuthority<Entitlement>, update: @escaping Update) {
-        self.entitlementAuthority = entitlementAuthority
-        self.update = update
+        observed = (entitlementAuthority, update)
         observe()
     }
 
-    /// Stops delivering future updates.
+    /// Stops delivering future updates and releases the update closure.
     public func cancel() {
-        isCancelled = true
+        observed = nil
     }
 
     private func observe() {
-        guard !isCancelled else {
+        guard let observed else {
             return
         }
 
         withObservationTracking {
-            update(entitlementAuthority)
+            observed.update(observed.entitlementAuthority)
         } onChange: {
             [weak self] in
             Task {

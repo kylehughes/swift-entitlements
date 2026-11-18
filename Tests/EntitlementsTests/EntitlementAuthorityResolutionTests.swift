@@ -104,10 +104,7 @@ struct EntitlementAuthorityResolutionTests {
 
     @Test("Resolving a consumable transaction does not grant the entitlement and does not finish")
     func resolvingConsumableTransactionDoesNotGrantEntitlement() async {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [],
-            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false })
-        )
+        let authority = makeAuthority(shouldLoadCurrentEntitlementsFromStoreKit: { false })
         let counter = FinishCounter()
 
         let finishTasks = await authority.processTransactionEvent(
@@ -153,7 +150,10 @@ struct EntitlementAuthorityResolutionTests {
         "Resolving a revoked or expired transaction removes the entitlement and returns no entitlement",
         arguments: [
             TransactionFixture(revocationDate: .now),
-            TransactionFixture(expirationDate: .now.addingTimeInterval(-3600)),
+            TransactionFixture(
+                expirationDate: .now.addingTimeInterval(-3600),
+                signedDateOverride: Date(timeIntervalSince1970: 200)
+            ),
             TransactionFixture(expirationDate: .now.addingTimeInterval(-3600), revocationDate: .now),
         ]
     )
@@ -220,7 +220,7 @@ struct EntitlementAuthorityResolutionTests {
         ]
     )
     func resolvingTransactionFinishesItExactlyOnce(fixture: TransactionFixture) async {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(with: [.pro], configuration: makeConfiguration())
+        let authority = makeAuthority(holding: [.pro])
         let counter = FinishCounter()
 
         var transaction = fixture
@@ -265,10 +265,7 @@ struct EntitlementAuthorityResolutionTests {
 
     @Test("Settling prunes entitlements missing from the granted set")
     func settlingPrunesEntitlementsMissingFromGrantedSet() async {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.lifetime, .pro],
-            configuration: makeConfiguration()
-        )
+        let authority = makeAuthority(holding: [.lifetime, .pro])
 
         await authority.processCurrentEntitlements(transactionResults([
             .verified(TransactionFixture(), mappedTo: .pro),
@@ -279,10 +276,7 @@ struct EntitlementAuthorityResolutionTests {
 
     @Test("Settling with an empty pass clears entitlements")
     func settlingWithEmptyPassClearsEntitlements() async {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.pro],
-            configuration: makeConfiguration()
-        )
+        let authority = makeAuthority(holding: [.pro])
 
         await authority.processCurrentEntitlements(transactionResults([]))
 
@@ -291,14 +285,11 @@ struct EntitlementAuthorityResolutionTests {
 
     @Test("Settling preserves previously held entitlements whose transactions failed verification")
     func settlingPreservesPreviouslyHeldUnverifiedEntitlements() async {
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.lifetime, .pro],
-            configuration: makeConfiguration()
-        )
+        let authority = makeAuthority(holding: [.lifetime, .pro])
 
         await authority.processCurrentEntitlements(transactionResults([
             .verified(TransactionFixture(), mappedTo: .lifetime),
-            .unverified(mappedTo: .pro, error: TestFailure()),
+            .unverified(TransactionFixture(), mappedTo: .pro, error: TestFailure()),
         ]))
 
         #expect(authority.entitlements.completedEntitlements == [.lifetime, .pro])
@@ -306,10 +297,10 @@ struct EntitlementAuthorityResolutionTests {
 
     @Test("Settling does not resurrect unverified entitlements that were not previously held")
     func settlingDoesNotResurrectUnverifiedEntitlementsNotPreviouslyHeld() async {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
+        let authority = makeAuthority()
 
         await authority.processCurrentEntitlements(transactionResults([
-            .unverified(mappedTo: .pro, error: TestFailure()),
+            .unverified(TransactionFixture(), mappedTo: .pro, error: TestFailure()),
         ]))
 
         #expect(authority.entitlements.completedEntitlements == [])
