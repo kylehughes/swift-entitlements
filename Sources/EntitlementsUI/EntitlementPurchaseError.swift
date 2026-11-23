@@ -109,15 +109,15 @@ extension EntitlementPurchaseError.StoreKitFailure: LocalizedError {
 
 extension String {
     fileprivate static let productUnavailableRecoverySuggestion = String(
-        localized: "Try again after product loading finishes.",
+        localized: "Try again in a moment.",
         bundle: .module,
-        comment: "Recovery suggestion shown when an entitlement-backed product cannot be purchased."
+        comment: "Recovery suggestion shown when an in-app purchase is unavailable."
     )
 
     fileprivate static let productUnavailableTitle = String(
         localized: "Product Unavailable",
         bundle: .module,
-        comment: "Title of purchase error shown when an entitlement-backed product cannot be purchased."
+        comment: "Alert title shown when an in-app purchase is unavailable."
     )
 
     fileprivate static let somethingWentWrongTitle = String(
@@ -128,9 +128,9 @@ extension String {
 
     fileprivate static func productUnavailableReason(productName: String) -> String {
         String(
-            localized: "No product is loaded for \(productName).",
+            localized: "\(productName) is not available for purchase right now.",
             bundle: .module,
-            comment: "Failure reason shown when an entitlement-backed product cannot be purchased."
+            comment: "Failure reason shown when an in-app purchase is unavailable. The placeholder is the product or entitlement name (such as Pro), or a raw product identifier when buying by ID."
         )
     }
 }

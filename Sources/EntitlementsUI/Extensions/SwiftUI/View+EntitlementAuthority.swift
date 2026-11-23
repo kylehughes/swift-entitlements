@@ -9,8 +9,9 @@ extension View {
     /// Adds an entitlement authority to the environment and manages its observation lifecycle.
     ///
     /// The authority starts when this view appears and stops when it disappears. Replacing the authority while the
-    /// view is visible stops the previous authority before starting its replacement. Use one lifecycle owner for each
-    /// authority; use `.environment(_:)` instead when lifecycle is managed somewhere else.
+    /// view is visible stops the previous authority before starting its replacement without resetting the content
+    /// view's identity. Give each authority one lifecycle owner. Use `.environment(_:)` instead when lifecycle is
+    /// managed somewhere else.
     ///
     /// - Parameter entitlementAuthority: The entitlement authority to add to the SwiftUI environment.
     public func entitlementAuthority<Entitlement>(
@@ -97,7 +98,7 @@ extension View {
         environment(entitlementAuthority)
     }
 
-    /// Adds a locked preview entitlement authority to the environment.
+    /// Adds a locked preview entitlement authority to the environment without starting StoreKit observation.
     ///
     /// - Parameter entitlementType: The entitlement type for the locked preview authority.
     /// - Parameter configuration: The configuration to keep on the preview authority.
@@ -109,7 +110,7 @@ extension View {
         previewEntitlementAuthority(.locked(configuration: configuration))
     }
 
-    /// Adds an unlocked preview entitlement authority to the environment.
+    /// Adds an unlocked preview entitlement authority to the environment without starting StoreKit observation.
     ///
     /// - Parameter entitlements: The entitlements to make active in the preview authority.
     /// - Parameter configuration: The configuration to keep on the preview authority.

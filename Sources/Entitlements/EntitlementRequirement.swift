@@ -24,10 +24,12 @@ public struct EntitlementRequirement<Entitlement>: Codable, Hashable, Sendable w
 
     /// Creates a requirement by decoding its preferred entitlement and unlocking entitlements.
     ///
-    /// Decoded values always uphold the invariant that `entitlements` contains `preferredEntitlement`, even when the
-    /// encoded payload omits it.
+    /// If the decoded `entitlements` set omits `preferredEntitlement`, decoding inserts `preferredEntitlement` to
+    /// preserve the invariant.
     ///
     /// - Parameter decoder: The decoder to read data from.
+    /// - Throws: An error from the decoder or `Entitlement` if either required coding key is missing or cannot be
+    ///   decoded.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 

@@ -14,12 +14,14 @@ extension EntitlementAuthorityConfiguration {
     /// - Parameter loadEntitlements: The closure used to load cached entitlements from app storage.
     /// - Parameter storeEntitlements: The closure used to store cached entitlements in app storage. `nil` clears the
     ///   cache.
-    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure used to decide whether StoreKit entitlement
-    ///   resolution should run.
+    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure used to decide whether to load current
+    ///   entitlements from StoreKit during refreshes and after transaction updates.
     /// - Parameter logDebug: The closure used to record debug-level diagnostic messages.
     /// - Parameter syncPurchasesWithAppStore: The closure used to ask the App Store to sync purchases.
     /// - Parameter nonRenewingSubscriptionExpirationDate: The closure that returns when a verified non-renewing
-    ///   subscription transaction stops granting access, or `nil` if the app cannot deliver it.
+    ///   subscription transaction stops granting access, or `nil` to leave an otherwise active purchase undelivered and
+    ///   unfinished (revoked or upgraded transactions still settle and finish). The closure is synchronous and may run
+    ///   off the main actor.
     public static func cached(
         loadEntitlements: @escaping @MainActor () -> Set<Entitlement>?,
         storeEntitlements: @escaping @MainActor (Set<Entitlement>?) -> Void,

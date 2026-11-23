@@ -10,7 +10,10 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
     /// A verified transaction, including transactions outside the app's entitlement domain.
     case verified(any EntitlementTransaction, mappedTo: Entitlement?)
 
-    /// An unverified transaction, which identifies previously verified access to keep but never grants or revokes it.
+    /// An unverified transaction, which never grants or revokes access.
+    ///
+    /// During reconciliation, it preserves previously verified support for the same product and ownership source as
+    /// well as any already-held unattributed cached entitlement it maps to.
     case unverified(any EntitlementTransaction, mappedTo: Entitlement?, error: any Error)
 
     /// Maps a StoreKit verification result, applying the app's cutoff to non-renewing subscriptions.

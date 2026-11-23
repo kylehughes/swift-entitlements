@@ -54,7 +54,7 @@ struct EntitlementAuthorityPurchaseTests {
         #expect(!authority.hasPurchased(.yearly))
     }
 
-    @Test("An own purchase is reported alongside a newer family-shared purchase of the same product")
+    @Test("A personal purchase is reported alongside a newer family-shared purchase of the same product")
     func ownPurchaseIsReportedAlongsideFamilySharedPurchase() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
         let own = TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id)

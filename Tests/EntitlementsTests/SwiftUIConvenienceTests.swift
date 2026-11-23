@@ -11,7 +11,7 @@ import Testing
 @MainActor
 @Suite("SwiftUI Conveniences")
 struct SwiftUIConvenienceTests {
-    @Test("Product views can be initialized from entitlement resolvers")
+    @Test("Product views can be initialized from entitlements, features, and resolvers")
     func productViewsCanBeInitializedFromEntitlementResolvers() {
         let resolver = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
         let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
@@ -22,7 +22,7 @@ struct SwiftUIConvenienceTests {
         _ = ProductView(for: TestEntitlement.pro)
     }
 
-    @Test("Product views can use custom icons from entitlement and feature resolvers")
+    @Test("Product views can use custom icons from entitlements, features, and resolvers")
     func productViewsCanUseCustomIconsFromResolvers() {
         let entitlement = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
         let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])

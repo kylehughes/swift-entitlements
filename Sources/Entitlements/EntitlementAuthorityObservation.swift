@@ -6,7 +6,8 @@ import Observation
 
 /// A cancellable observation of authority state.
 ///
-/// Keep an instance alive for as long as its update should rerun.
+/// Retain an instance for as long as its update should rerun. Deallocating the observation stops future updates, and
+/// calling `cancel()` stops them immediately while releasing the update closure.
 @MainActor
 public final class EntitlementAuthorityObservation<Entitlement> where Entitlement: StoreEntitlement {
     /// A closure that updates app state from an entitlement authority.

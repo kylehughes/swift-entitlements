@@ -1,19 +1,19 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "No product is loaded for %@." : {
-      "comment" : "Failure reason shown when an entitlement-backed product is not loaded for purchase.",
+    "%@ is not available for purchase right now." : {
+      "comment" : "Failure reason shown when an in-app purchase is unavailable. The placeholder is the product or entitlement name (such as Pro), or a raw product identifier when buying by ID.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No product is loaded for %@."
+            "value" : "%@ is not available for purchase right now."
           }
         }
       }
     },
     "Product Unavailable" : {
-      "comment" : "Title of purchase error shown when an entitlement-backed product is not loaded for purchase.",
+      "comment" : "Alert title shown when an in-app purchase is unavailable.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34,13 +34,13 @@
         }
       }
     },
-    "Try again after product loading finishes." : {
-      "comment" : "Recovery suggestion shown when an entitlement-backed product is not loaded for purchase.",
+    "Try again in a moment." : {
+      "comment" : "Recovery suggestion shown when an in-app purchase is unavailable.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try again after product loading finishes."
+            "value" : "Try again in a moment."
           }
         }
       }

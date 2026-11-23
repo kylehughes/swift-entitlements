@@ -27,7 +27,7 @@ struct EntitlementAuthorityReconciliationTests {
         #expect(recorder.values.map(\.completedEntitlements) == [[.pro], []])
     }
 
-    @Test("Current revoked, upgraded, expired non-subscription and consumable transactions cannot grant")
+    @Test("Current revoked, upgraded, expired non-subscription, consumable, and unmapped transactions cannot grant")
     func ineligibleCurrentMembersDoNotGrant() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
         await authority.processCurrentEntitlements(transactionResults([

@@ -26,7 +26,7 @@ struct StoreEntitlementTests {
         ])
     }
 
-    @Test("Raw product identifiers decode transactions through protocol defaults")
+    @Test("Raw product identifiers expose their raw value as id through protocol defaults")
     func rawProductIdentifiersUseProtocolDefaults() {
         #expect(TestProductIdentifier.yearly.id == "com.example.entitlements.yearly")
     }

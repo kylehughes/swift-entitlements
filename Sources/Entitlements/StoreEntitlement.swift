@@ -17,15 +17,16 @@ public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable wher
     /// Use this when more than one product can grant the same entitlement and the UI needs a default purchase option.
     var preferredProductIdentifier: ProductIdentifier { get }
 
-    /// The localized user-facing entitlement title.
+    /// The localized user-facing title for this entitlement, used in UI such as purchase error messages.
     var title: String { get }
 
     /// Creates an entitlement from a StoreKit transaction.
     ///
-    /// Return `nil` when the transaction's product does not grant this entitlement type. Consumable products must not
-    /// map to entitlements; the authority skips consumable transactions without granting or finishing them. The
-    /// authority tracks one current purchase per product identifier and ownership type, so return `nil` for items sold
-    /// under a shared generic product identifier, such as Advanced Commerce items, and deliver those in app code.
+    /// Return `nil` when the transaction's product does not grant this entitlement type. The authority leaves unmapped
+    /// transactions unfinished so app code can handle them. Consumable products must not map to entitlements. The
+    /// authority skips consumable transactions without granting entitlements or finishing them. The authority tracks
+    /// one current purchase per product identifier and ownership type, so return `nil` for items sold under a shared
+    /// generic product identifier, such as Advanced Commerce items, and deliver those in app code.
     ///
     /// - Parameter transaction: The transaction to inspect.
     init?(transaction: Transaction)

@@ -6,7 +6,7 @@ import Entitlements
 import SwiftUI
 
 extension View {
-    /// Animates changes in entitlement state for an entitlement resolver.
+    /// Animates changes in entitlement state for an entitlement resolver using the default SwiftUI animation.
     ///
     /// - Parameter resolver: The entitlement resolver to animate entitlement state changes for.
     public func animation<Entitlement>(
@@ -15,7 +15,10 @@ extension View {
         animation(.default, value: resolver.entitlementAuthority.has(resolver.value))
     }
 
-    /// Animates changes in entitlement state for a feature resolver.
+    /// Animates changes in StoreKit-backed entitlement state for a feature resolver using the default SwiftUI
+    /// animation.
+    ///
+    /// This modifier tracks only StoreKit-backed entitlements, not a feature's alternative condition.
     ///
     /// - Parameter resolver: The feature resolver to animate entitlement state changes for.
     public func animation<Value, Entitlement>(

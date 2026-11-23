@@ -180,7 +180,7 @@ struct EntitlementAuthorityEvidenceTests {
         #expect(!authority.hasPurchased(.monthly))
     }
 
-    @Test("Attributing cached access to a purchase notifies observers without rewriting the cache")
+    @Test("Attributing cached access to a purchase records the purchase without rewriting the cache")
     func attributingCachedAccessDoesNotRewriteCache() async {
         let recorder = EntitlementStateRecorder()
         let authority = makeAuthority(holding: [.pro], recorder: recorder)

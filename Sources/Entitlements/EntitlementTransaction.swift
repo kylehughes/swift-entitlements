@@ -24,13 +24,13 @@ package protocol EntitlementTransaction: Sendable {
     /// How the person came to have access to the product, such as their own purchase or Family Sharing.
     var ownershipType: Transaction.OwnershipType { get }
 
-    /// The product whose access this transaction supplies.
+    /// The StoreKit product identifier for this transaction.
     var productID: String { get }
 
     /// The kind of product the transaction is for.
     ///
-    /// Consumable transactions never appear in `Transaction.currentEntitlements`, so the authority refuses to resolve
-    /// them into entitlements.
+    /// Consumable transactions never appear in `Transaction.currentEntitlements`, so the authority skips them without
+    /// granting entitlements or finishing them.
     var productType: Product.ProductType { get }
 
     /// The purchase or renewal date used to distinguish older evidence for the same product.

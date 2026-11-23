@@ -42,9 +42,7 @@ extension EntitlementFeature {
 extension EntitlementFeature where AlternativeCondition == Never {
     /// Provides alternative entitlement evaluation for features with no alternative access condition.
     ///
-    /// No caller can produce the required argument. Use `isAlternativelyEntitled()` when checking the default behavior.
-    ///
-    /// - Parameter alternativeCondition: The uninhabited condition value.
+    /// No caller can produce a `Never` value. Call `isAlternativelyEntitled()` instead.
     @inlinable
     public func isAlternativelyEntitled(basedOn _: Never) -> Bool {
     }

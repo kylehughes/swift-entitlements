@@ -22,7 +22,7 @@ core entitlement model, SwiftUI conveniences, localized UI strings, and Swift Te
 ### Product
 
 Entitlements provides a type-safe layer between StoreKit transactions and app feature access. Apps define product
-identifier, entitlement, and feature types; the package loads StoreKit products, resolves transactions, observes
+identifier, entitlement, and feature types. The package loads StoreKit products, resolves transactions, observes
 updates, caches launch state through app-owned closures, and exposes entitlement state to SwiftUI, UIKit, AppKit, and
 `@Observable` consumers.
 
@@ -30,20 +30,20 @@ updates, caches launch state through app-owned closures, and exposes entitlement
 
 - **StoreKit**: Product loading, purchases, transaction updates, and restore/sync behavior.
 - **SwiftUI**: `EntitlementsUI` property wrappers, modifiers, purchase helpers, and `ProductView` conveniences.
-- **Observation**: `EntitlementAuthority` is `@Observable`; UIKit can observe authority reads from `updateProperties()`.
+- **Observation**: `EntitlementAuthority` is `@Observable`. UIKit can observe authority reads from `updateProperties()`.
 - **AsyncResult**: Loading state for entitlements and products.
 
 ## Responsibilities
 
 Reduce cognitive load and keep the public surface app-shaped. The package exists so app code asks about capabilities and
-entitlements, not raw StoreKit product strings.
+entitlements rather than raw StoreKit product strings.
 
 Prefer type-system constraints over runtime checks. `StoreProductIdentifier`, `StoreEntitlement`,
-`EntitlementFeature`, and `EntitlementRequirement` should make invalid or drifting product/feature relationships
+`EntitlementFeature`, and `EntitlementRequirement` should make invalid or drifting product and feature relationships
 difficult to represent.
 
 Keep StoreKit policy app-owned. This package must not choose persistence, logging, subscription grouping strategy,
-receipt validation, server policy, or product configuration. Expose hooks and stable semantics; leave app decisions to
+receipt validation, server policy, or product configuration. Expose hooks and stable semantics, and leave app decisions to
 the app.
 
 ## Repository Structure
@@ -63,31 +63,30 @@ the app.
 
 ### Entitlements
 
-`Entitlements` is the core target. It may depend on StoreKit, Observation, and AsyncResult, but not SwiftUI.
-
-Key types:
+`Entitlements` is the core target. It may depend on StoreKit, Observation, and AsyncResult, but not SwiftUI. The target
+exposes these main types.
 
 - `StoreProductIdentifier`: Typed StoreKit product identifiers.
 - `StoreEntitlement`: Domain-specific access granted by StoreKit transactions.
 - `EntitlementRequirement`: A checked relationship between unlocking entitlements and the preferred purchase option.
 - `EntitlementFeature`: Feature-level access expressed in terms of entitlements, with optional non-StoreKit conditions.
 - `EntitlementAuthority`: A `@MainActor`, `@Observable` runtime authority for products, entitlements, lifecycle, and
-  transaction processing.
-  `hasPurchased(_:)` reports which products currently grant access, from the same per-product support that drives
-  entitlements.
-- `EntitlementAuthorityConfiguration.cached(...)`: A factory for apps that cache entitlements as an optional `Set`.
+  transaction processing. `hasPurchased(_:)` reports which of the person's own purchases (`.purchased` ownership)
+  currently grant access, derived from the same per-product support that drives entitlements.
+- `EntitlementAuthorityConfiguration`: App-owned closures for caching, logging, StoreKit loading policy, App Store sync,
+  and non-renewing subscription cutoffs. `EntitlementAuthorityConfiguration.cached(...)` is a factory for apps that
+  cache entitlements as an optional `Set`.
 - `EntitlementAuthorityObservation`: A cancellable manual Observation bridge for non-SwiftUI consumers.
 
 ### EntitlementsUI
 
-`EntitlementsUI` builds on the core target and may import SwiftUI and StoreKit UI APIs. Keep UI conveniences thin: they
-should translate typed package values into native StoreKit and SwiftUI APIs without adding app policy.
-
-Key surfaces:
+`EntitlementsUI` builds on the core target and may import SwiftUI and StoreKit UI APIs. Keep UI conveniences thin. They
+should translate typed package values into native StoreKit and SwiftUI APIs without adding app policy. The target
+exposes these main surfaces.
 
 - `@EntitledFeature`: Resolves features from the SwiftUI environment.
 - `@Entitled`: Resolves entitlements from the SwiftUI environment and provides the low-level generic resolver.
-- `View.entitlementAuthority(_:)`: Installs an authority and starts/stops it with the view's lifecycle.
+- `View.entitlementAuthority(_:)`: Installs an authority and starts and stops it with the view's lifecycle.
 - `View.previewEntitlementAuthority(...)`: `#if DEBUG` modifiers that install a preview, locked, or unlocked authority
   without starting StoreKit observation.
 - `View.animation(onPurchaseOf:)`: Animates entitlement state changes for an `@EntitledFeature` or `@Entitled` resolver.
@@ -98,12 +97,12 @@ Key surfaces:
 - `PurchaseAction` extensions: Typed purchase helpers that process successful purchases through the authority.
 - `EntitlementPurchaseError` / `EntitlementPurchaseResult`: Typed purchase failure and result types for the helpers
   above.
-- `purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
+- `View.purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
 
 ### Tests
 
 `Tests/EntitlementsTests/` contains one test target for both package products. `TestSupport.swift` owns shared test
-fixtures; keep product/entitlement/feature fixtures there unless they are specific to one test suite.
+fixtures. Keep product, entitlement, and feature fixtures there unless they are specific to one test suite.
 
 ## Development
 
@@ -162,7 +161,7 @@ Use Swift 6 style with strict concurrency in mind.
 
 ### API Design
 
-Optimize for call sites that read like app code:
+Optimize for call sites that read like app code.
 
 ```swift
 authority.has(.pro)
@@ -180,7 +179,7 @@ the unlocking set.
 
 `EntitlementAuthority` is `@Observable` and `@MainActor`.
 
-For UIKit on iOS 26 and later, prefer native properties updates: read authority state from
+For UIKit on iOS 26 and later, prefer native properties updates by reading authority state from
 `UIView.updateProperties()` or `UIViewController.updateProperties()`. UIKit tracks those `@Observable` reads and
 schedules another properties update when they change.
 
@@ -199,24 +198,27 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 - Consumable transactions never grant entitlements. `Transaction.currentEntitlements` never surfaces consumables, so
   the authority skips them without granting or finishing them, leaving the app's own consumable delivery code to
   finish them.
-- Track purchase support per product identifier and ownership type. Revocation withdraws only the affected product's
-  support, preserving access granted by other products. Defer removals until reconciliation when StoreKit loading is
-  enabled. `hasPurchased(_:)` counts only `.purchased` ownership; never reference `.assigned` directly, since CI's
-  Xcode 26.4.1 SDK predates it.
+- Track purchase support per product identifier and ownership type. Revocation withdraws only the affected purchase
+  source's support, preserving access from other products or ownership types. Defer removals until reconciliation when
+  StoreKit loading is enabled. `hasPurchased(_:)` counts only `.purchased` ownership. Never reference `.assigned`
+  directly, since CI's Xcode 26.4.1 SDK predates it.
 - Order distinct purchases by `purchaseDate` and revisions of one transaction by `signedDate`. Keep the latest accepted
   evidence for each source, including explicit withdrawals and omission by a completed reconciliation, so an older or
-  equal copy of a transaction never undoes a refund or reappears after omission. Only a verified current member can
-  restore an omitted source.
+  equal replay never undoes a refund or restores omitted evidence. Only a verified `Transaction.currentEntitlements`
+  member can restore that omitted evidence, while a genuinely newer verified purchase or signed revision can establish
+  fresh support for the source.
 - Non-renewing subscriptions take their cutoff from the app's `nonRenewingSubscriptionExpirationDate` hook, applied
-  at the StoreKit boundary. Without a cutoff they grant nothing and stay unfinished; cutoffs are rechecked whenever
-  access publishes.
-- Finish a mapped transaction only once its outcome is settled: direct grants after publication, terminal withdrawals
-  once applied, and past-expiry auto-renewable updates once a committed reconciliation settles their source (not when
-  that pass is cancelled, superseded, or unverified for the source). A withdrawal deferred to a pass that is cancelled
-  publishes on cancellation.
+  at the StoreKit boundary. Without a cutoff, an otherwise active purchase cannot be delivered, so it grants nothing
+  and stays unfinished, while already revoked or upgraded transactions still settle and finish. Cutoffs are rechecked
+  whenever access publishes.
+- Finish a mapped transaction only once its outcome is settled. Direct grants finish after publication, terminal
+  withdrawals finish once recorded, upgraded and stale revisions finish immediately, and past-expiry auto-renewable
+  updates finish only when a committed reconciliation settles their source (never when that pass is cancelled,
+  superseded, or leaves the source unverified). A withdrawal deferred to a cancelled reconciliation pass publishes on
+  cancellation.
 - A past ordinary expiration date on an auto-renewable subscription does not establish loss of access. Verified
-  current-entitlements membership includes billing grace; an update carrying a past expiration date alone neither grants
-  new access nor removes existing access. Upgraded (superseded) transactions never directly change access.
+  current-entitlements membership includes billing grace, so an update carrying a past expiration date alone neither
+  grants new access nor removes existing access. Upgraded (superseded) transactions never directly change access.
 - Preserve cached access without purchase provenance until a completed, allowed reconciliation. When StoreKit loading
   is disabled, even a verified revocation cannot attribute that cached access to a particular purchase.
 - Unverified transactions never grant access and never revoke it, so a transient verification failure does not lock
@@ -224,20 +226,24 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
   provenance, and cached access that was already unattributed.
 - Reconciliation against `Transaction.currentEntitlements` publishes one completed snapshot, pruning stale cached
   entitlements, omitted sources, and superseded subscription tiers while preserving previously held access left
-  unverified during the pass. Cancelled and superseded passes must not mutate purchase support, access, or cache, and a
-  pass that is already cancelled must not claim a generation. Direct verified purchase grants remain immediate, and the
-  pass that completes keeps every grant delivered while it was pending, since `Transaction.currentEntitlements` can lag
-  behind delivered transactions.
-- While started, the authority observes `Transaction.updates` and `Product.SubscriptionInfo.Status.updates`; status
+  unverified during the pass. Cancelled and superseded passes must not commit snapshot changes to purchase support,
+  access, or cache, and a pass that is already cancelled must not claim a generation. Direct verified purchase grants
+  remain immediate, and the pass that completes keeps every grant delivered while it was pending, since
+  `Transaction.currentEntitlements` can lag behind delivered transactions.
+- A failed `refreshProducts()` call keeps products already loaded this session. Product loads apply in generation order
+  so an older load completing late never replaces a newer applied result, while a cancelled or unfinished newer load
+  does not block an older one.
+- While started, the authority observes `Transaction.updates` and `Product.SubscriptionInfo.Status.updates`. Status
   changes, such as a billing grace period ending, trigger reconciliation.
 - Failed or in-progress entitlement state is not entitled.
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 
 ### SwiftUI
 
-Install exactly one matching `EntitlementAuthority` in the SwiftUI environment before reading `@Entitled`.
+Install exactly one matching `EntitlementAuthority` in the SwiftUI environment before reading `@Entitled` or
+`@EntitledFeature`.
 
-Use `.entitlementAuthority(authority)` when a view owns lifecycle; it starts the authority when the view appears and
+Use `.entitlementAuthority(authority)` when a view owns lifecycle. It starts the authority when the view appears and
 stops it when the view disappears. A visible authority replacement stops the old authority before starting the new one
 without replacing the content's identity. Give each authority exactly one lifecycle owner. Use `.environment(authority)`
 only when lifecycle is managed somewhere else. Use `.previewEntitlementAuthority(...)` in previews so StoreKit observation
@@ -266,23 +272,26 @@ Transaction resolution logic must stay testable through package-visible seams ra
 `EntitlementTransaction` is a `package` protocol that `TransactionFixture` conforms to. Exercise transaction resolution
 and the shared refresh processor with mapped fixture events instead of driving tests through `Transaction.updates` or
 `Transaction.currentEntitlements`. `TransactionFixture.signedDate` follows the latest of its purchase and revocation
-dates unless `signedDateOverride` is set; set it when a test needs a later revision, such as a refund reversal. Build
+dates unless `signedDateOverride` is set. Set it when a test needs a later revision, such as a refund reversal. Build
 shared fixtures through `init(configuration:)` (see `makeAuthority`) and keep debug-factory tests behind `#if DEBUG`, so
 `swift test -c release` exercises the production surface. Use explicit readiness and completion signals for
-overlapping passes, cancellation, finishing, and hosted SwiftUI lifecycle tests; fixed-count yields do not establish
+overlapping passes, cancellation, finishing, and hosted SwiftUI lifecycle tests. Fixed-count yields do not establish
 those boundaries.
 
-Some StoreKit paths cannot be exercised in this SwiftPM target because `Product`, `Product.PurchaseResult`, and
-`PurchaseAction` cannot be constructed. The successful typed `PurchaseAction` path, which must process the result
-through the authority before returning, and real `Status.updates` timing need an app-hosted StoreKitTest: load products,
-leave background observation off, invoke the typed action, and assert access and the cache write on return.
+Some StoreKit paths cannot be exercised in this SwiftPM target because `Product`, a verified
+`Product.PurchaseResult.success(_:)` payload, and a live injected `PurchaseAction` cannot be constructed here (tests can
+construct `.pending` and `.userCancelled` purchase results directly). Two paths need an app-hosted `StoreKitTest` suite.
+To verify the successful typed `PurchaseAction` path, which must process the result through the authority before
+returning, load products, leave background observation off, invoke the typed action, and assert access and the cache
+write on return. To verify real `Product.SubscriptionInfo.Status.updates` timing, keep the authority started so its
+observer is running and assert that subscription status transitions trigger reconciliation.
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.
 
 ## Documentation
 
-Keep README and public symbol documentation aligned. README explains workflows and package model; symbol comments explain
+Keep README and public symbol documentation aligned. README explains workflows and package model. Symbol comments explain
 API contracts, parameters, return values, actor requirements, and StoreKit boundaries.
 
 Do not leak implementation details into public documentation. Describe what callers can rely on, not private control
@@ -293,7 +302,7 @@ default.
 
 ## Contributing
 
-Match the repository's commit style:
+Match the repository's commit style.
 
 ```sh
 git log --oneline -10

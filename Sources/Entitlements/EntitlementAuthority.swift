@@ -28,7 +28,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         access.entitlements
     }
 
-    /// Whether the authority is observing StoreKit transaction updates.
+    /// Whether the authority is observing StoreKit transaction and subscription status updates.
     public private(set) var isStarted = false
 
     /// The currently loaded StoreKit products.
@@ -67,6 +67,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
     ///
+    /// Loads initial cached entitlements synchronously from `configuration` without starting StoreKit observation.
+    /// Call `start()` or attach the authority with `View.entitlementAuthority(_:)` to begin loading products and
+    /// observing StoreKit updates.
+    ///
     /// - Parameter configuration: The configuration to use for persistence, logging, and StoreKit behavior.
     public convenience init(configuration: Configuration) {
         self.init(
@@ -99,6 +103,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Returns whether the entitlement is inactive.
     ///
+    /// A failed or in-progress entitlement state counts as inactive.
+    ///
     /// - Parameter entitlement: The entitlement to evaluate.
     @inlinable
     public func doesNotHave(_ entitlement: Entitlement) -> Bool {
@@ -106,6 +112,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     }
 
     /// Returns whether none of the supplied entitlements are active.
+    ///
+    /// A failed or in-progress entitlement state counts as inactive.
     ///
     /// - Parameter entitlements: The entitlements to evaluate.
     @inlinable
@@ -134,10 +142,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Returns whether the person's own current purchase of the product grants access.
     ///
     /// Use this to tell apart products that grant the same entitlement, such as a subscription and a lifetime purchase.
-    /// A revoked, expired, or superseded purchase is not current. Only a purchase the person made counts: a purchase
-    /// shared through Family Sharing, or any other kind of ownership StoreKit reports, grants its entitlement but is not
-    /// reported. Access restored from the app's cache is attributed to no product until the authority reconciles with
-    /// StoreKit, and debug authorities start with no purchases.
+    /// A revoked, superseded, or lapsed purchase is not current. An auto-renewable subscription in billing grace
+    /// remains current while StoreKit includes it in `Transaction.currentEntitlements`. Only a purchase the person made
+    /// counts. A purchase shared through Family Sharing, or any other non-purchased ownership type StoreKit reports,
+    /// grants its entitlement without making this method return `true`. Access restored from the app's cache has no
+    /// product attribution until StoreKit confirms it, and debug authorities start with no purchases.
     ///
     /// - Parameter productIdentifier: The product to evaluate.
     public func hasPurchased(_ productIdentifier: Entitlement.ProductIdentifier) -> Bool {
@@ -189,8 +198,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Runs the update immediately and again when the authority state read by the update changes.
     ///
-    /// Retain the returned observation for as long as updates should run. Call `cancel()` when the observer should
-    /// stop receiving changes.
+    /// Retain the returned observation for as long as updates should run. Deallocating the observation stops future
+    /// updates, and calling `cancel()` stops them immediately while releasing the update closure.
     ///
     /// - Parameter update: The update to run from observable authority state.
     /// - Returns: A cancellable observation token.
@@ -202,10 +211,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Applies a StoreKit purchase result to the current entitlement state when the purchase completes successfully.
     ///
-    /// A successful purchase also reconciles against the App Store's current entitlements, so a tier change (such as
-    /// an upgrade or downgrade) prunes any entitlement the new purchase supersedes. Reconciliation respects the
-    /// configuration's `shouldLoadCurrentEntitlementsFromStoreKit` policy. Pending and cancelled purchases do not
-    /// change entitlement state.
+    /// A verified, eligible purchase updates entitlement state immediately and finishes the transaction. When the
+    /// configuration's `shouldLoadCurrentEntitlementsFromStoreKit` closure returns `true`, the authority also
+    /// reconciles against `Transaction.currentEntitlements` so a tier change (such as an upgrade or downgrade) prunes
+    /// any entitlement the new purchase supersedes. Pending and cancelled purchases do not change entitlement state,
+    /// and unverified transactions never grant or revoke access.
     ///
     /// - Parameter purchaseResult: The purchase result returned by StoreKit.
     public func process(_ purchaseResult: Product.PurchaseResult) async {
@@ -249,8 +259,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Reloads current StoreKit entitlements and publishes a completed pass atomically.
     ///
-    /// A cancelled or superseded pass leaves entitlement state and cached access unchanged. Subscriptions in billing
-    /// grace remain entitled when StoreKit includes them among current entitlements.
+    /// Does nothing when the configuration's `shouldLoadCurrentEntitlementsFromStoreKit` closure returns `false`. A
+    /// cancelled or superseded pass does not commit its snapshot to entitlement state or cached access. Subscriptions
+    /// in billing grace remain entitled when StoreKit includes them among current entitlements.
     public func refreshEntitlements() async {
         guard configuration.shouldLoadCurrentEntitlementsFromStoreKit() else {
             configuration.logDebug("Skipped loading entitlements from StoreKit.")
@@ -261,8 +272,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Reloads StoreKit products for this authority's product identifiers.
     ///
-    /// A failed refresh does not overwrite products already loaded during this session; previously loaded products
-    /// remain available so a transient network failure does not interrupt in-progress purchases.
+    /// A failed refresh leaves products already loaded during this session in place so a transient network failure
+    /// does not interrupt purchases. A cancelled request does not apply a failure.
     ///
     /// An older request that completes after a newer one has been applied never replaces the newer result.
     public func refreshProducts() async {
@@ -285,18 +296,19 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// Use this for explicit restore-purchases UI.
     ///
-    /// - Throws: A StoreKit sync error.
+    /// - Throws: An error thrown while syncing purchases with the App Store.
     public func restorePurchases() async throws {
         try await syncPurchases()
     }
 
-    /// Starts product loading and transaction observation.
+    /// Starts product loading, transaction observation, and subscription status observation.
     ///
-    /// Call from an app lifecycle task. The authority remains usable before `start()` completes, but its product and
-    /// entitlement state may still be in progress. Startup schedules transaction observation and refreshes products
-    /// and current entitlements. While started, the authority also reconciles current entitlements when StoreKit
-    /// reports a subscription status change, such as the end of a billing grace period. Calling `start()` while already started has no effect; use `refreshProducts()` or
-    /// `refreshEntitlements()` to reload state instead.
+    /// Call from an app lifecycle task. The authority remains usable before `start()` completes, though its product and
+    /// entitlement state may still be in progress. Startup begins observing `Transaction.updates` and
+    /// `Product.SubscriptionInfo.Status.updates`, then refreshes products and current entitlements. While started,
+    /// subscription status changes (such as the end of a billing grace period) trigger entitlement reconciliation.
+    /// Calling `start()` while already started has no effect. Use `refreshProducts()` or `refreshEntitlements()` to
+    /// reload state instead.
     public func start() async {
         guard !isStarted else {
             return
@@ -311,14 +323,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             }
             $0.addTask {
                 [self] in
-                // StoreKit does not surface transactions deleted during development through Xcode. In that case, a
-                // cached entitlement tied to a deleted transaction may remain until the cache is reset.
                 await refreshEntitlements()
             }
         }
     }
 
-    /// Stops observing StoreKit transaction updates.
+    /// Stops observing StoreKit transaction and subscription status updates.
     public func stop() {
         observationTask?.cancel()
         observationTask = nil
@@ -329,7 +339,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Asks the App Store to sync purchases, then reloads current StoreKit entitlements.
     ///
-    /// - Throws: A StoreKit sync error.
+    /// - Throws: An error thrown while syncing purchases with the App Store.
     public func syncPurchases() async throws {
         configuration.logDebug("Syncing purchases with the App Store...")
         try await configuration.syncPurchasesWithAppStore()
@@ -396,9 +406,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Resolves verified event evidence without loading StoreKit, for package-level transaction tests.
     ///
     /// Product support is independent of opaque cached access. Past-expiry auto-renewable evidence grants nothing
-    /// new and preserves held support because an ordinary expiration date cannot rule out billing grace; it is
-    /// finished only by a committed reconciliation, so without one it stays unfinished. Unknown, consumable, and undeliverable non-renewing transactions remain
-    /// unfinished; other mapped verified deliveries are finished.
+    /// new and preserves held support because an ordinary expiration date cannot rule out billing grace. That evidence
+    /// finishes only after a committed reconciliation, so without one it stays unfinished. Unknown, consumable, and
+    /// undeliverable non-renewing transactions also remain unfinished. Other mapped verified deliveries finish
+    /// immediately.
     ///
     /// - Parameter transaction: The verified transaction to handle.
     /// - Parameter entitlement: Its app-defined entitlement, or `nil` for an unknown product.
@@ -469,7 +480,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         return entitlements
     }
 
-    /// Discards a pass; if it ended by cancellation, publishes any withdrawal it was deferring, since nothing else will.
+    /// Discards a pass, and publishes any deferred withdrawal if the pass ended by cancellation.
     private func abandonCancelledPass() -> [Task<Void, Never>] {
         if Task.isCancelled, hasUnpublishedWithdrawal {
             publishAccess()
@@ -505,7 +516,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             publishAccess()
             return EventOutcome(granted: entitlement, finishing: .now)
         case .preserve:
-            // Only advance granting support; a withdrawn or omitted source must stay restorable by reconciliation.
+            // Only advance granting support. A withdrawn or omitted source must stay restorable by reconciliation.
             if let existing, existing.isGranting {
                 commitEvent(ProductRecord(transaction, disposition: existing.disposition), for: key)
             }
@@ -594,7 +605,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 await refreshEntitlements()
             }
         }
-        // Logging runs app code, which may stop the authority; the tasks must already be installed to be cancelled.
+        // Logging runs app code that may stop the authority, so the tasks must already be installed to be cancelled.
         configuration.logDebug("Observing transaction updates...")
     }
 
@@ -770,7 +781,7 @@ extension EntitlementAuthority {
         case afterConfirmation
         /// Leave the transaction for other code or a later delivery.
         case never
-        /// Finish now; the delivery's outcome is settled.
+        /// Finish immediately because the delivery's outcome is settled.
         case now
     }
 }
@@ -866,7 +877,8 @@ extension EntitlementAuthority {
         case absent
         /// The source grants the entitlement.
         case granting(Entitlement)
-        /// Signed evidence, such as a refund, supersession, or elapsed cutoff, ended the source's support.
+        /// Signed evidence, such as a refund, an upgraded current member, or an elapsed cutoff, ended the source's
+        /// support.
         case withdrawn
     }
 }

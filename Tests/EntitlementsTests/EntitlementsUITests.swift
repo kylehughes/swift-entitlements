@@ -72,9 +72,9 @@ struct EntitlementsUITests {
         let error = EntitlementPurchaseError.productUnavailable(productName: "Pro")
 
         #expect(error.errorDescription == "Product Unavailable")
-        #expect(error.failureReason == "No product is loaded for Pro.")
+        #expect(error.failureReason == "Pro is not available for purchase right now.")
         #expect(error.helpAnchor == nil)
-        #expect(error.recoverySuggestion == "Try again after product loading finishes.")
+        #expect(error.recoverySuggestion == "Try again in a moment.")
     }
 
     @Test("Unknown purchase errors provide the localized fallback title")

@@ -7,12 +7,14 @@ import StoreKit
 import SwiftUI
 
 extension PurchaseAction {
-    /// Purchases the preferred product for a feature resolver and returns the purchase result.
+    /// Purchases the preferred product for a feature resolver's preferred entitlement and returns the outcome as a
+    /// result.
     ///
-    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
-    /// app-owned cache.
+    /// Processes the purchase result through the resolver's authority before returning, updating local state and
+    /// writing the app-owned cache when the active entitlement set changes. User cancellation returns
+    /// `.success(.userCancelled)`.
     ///
-    /// - Parameter resolver: The feature resolver to purchase the preferred product for.
+    /// - Parameter resolver: The feature resolver whose preferred entitlement determines the product.
     @_disfavoredOverload
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
@@ -22,25 +24,27 @@ extension PurchaseAction {
         }
     }
 
-    /// Purchases the preferred product for a feature resolver and returns the purchase result.
+    /// Purchases the preferred product for a feature resolver's preferred entitlement and returns the purchase result.
     ///
-    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
-    /// app-owned cache.
+    /// Processes the purchase result through the resolver's authority before returning, updating local state and
+    /// writing the app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled`
+    /// instead of throwing.
     ///
-    /// - Parameter resolver: The feature resolver to purchase the preferred product for.
-    /// - Throws: An entitlement purchase error.
+    /// - Parameter resolver: The feature resolver whose preferred entitlement determines the product.
+    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Value: EntitlementFeature<Entitlement> {
         try await self(resolver.value, with: resolver.entitlementAuthority)
     }
 
-    /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
+    /// Purchases the preferred product for an entitlement resolver and returns the outcome as a result.
     ///
-    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
-    /// app-owned cache.
+    /// Processes the purchase result through the resolver's authority before returning, updating local state and
+    /// writing the app-owned cache when the active entitlement set changes. User cancellation returns
+    /// `.success(.userCancelled)`.
     ///
-    /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
+    /// - Parameter resolver: The entitlement resolver whose preferred product is purchased.
     @_disfavoredOverload
     public func callAsFunction<Entitlement>(
         _ resolver: Entitled<Entitlement, Entitlement>.Resolver
@@ -52,21 +56,26 @@ extension PurchaseAction {
 
     /// Purchases the preferred product for an entitlement resolver and returns the purchase result.
     ///
-    /// The resolver's entitlement authority processes successful purchases, updating local entitlement state and the
-    /// app-owned cache.
+    /// Processes the purchase result through the resolver's authority before returning, updating local state and
+    /// writing the app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled`
+    /// instead of throwing.
     ///
-    /// - Parameter resolver: The entitlement resolver to purchase the preferred product for.
-    /// - Throws: An entitlement purchase error.
+    /// - Parameter resolver: The entitlement resolver whose preferred product is purchased.
+    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
     public func callAsFunction<Entitlement>(
         _ resolver: Entitled<Entitlement, Entitlement>.Resolver
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         try await self(resolver.value, with: resolver.entitlementAuthority)
     }
 
-    /// Purchases the preferred product for a feature and returns the purchase result.
+    /// Purchases the preferred product for a feature's preferred entitlement and returns the outcome as a result.
     ///
-    /// - Parameter feature: The feature to purchase.
-    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    /// Processes the purchase result through `entitlementAuthority` before returning, updating local state and writing
+    /// the app-owned cache when the active entitlement set changes. User cancellation returns
+    /// `.success(.userCancelled)`.
+    ///
+    /// - Parameter feature: The feature whose preferred entitlement determines the product.
+    /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
     @_disfavoredOverload
     @inlinable
@@ -79,12 +88,16 @@ extension PurchaseAction {
         }
     }
 
-    /// Purchases the preferred product for a feature and returns the purchase result.
+    /// Purchases the preferred product for a feature's preferred entitlement and returns the purchase result.
     ///
-    /// - Parameter feature: The feature to purchase.
-    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    /// Processes the purchase result through `entitlementAuthority` before returning, updating local state and writing
+    /// the app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead
+    /// of throwing.
+    ///
+    /// - Parameter feature: The feature whose preferred entitlement determines the product.
+    /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
-    /// - Throws: An entitlement purchase error.
+    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ feature: some EntitlementFeature<Entitlement>,
@@ -93,10 +106,14 @@ extension PurchaseAction {
         try await self(feature.entitlementRequirement.preferredEntitlement, with: entitlementAuthority)
     }
 
-    /// Purchases the preferred product for an entitlement and returns the purchase result.
+    /// Purchases the preferred product for an entitlement and returns the outcome as a result.
     ///
-    /// - Parameter entitlement: The entitlement to purchase.
-    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    /// Processes the purchase result through `entitlementAuthority` before returning, updating local state and writing
+    /// the app-owned cache when the active entitlement set changes. User cancellation returns
+    /// `.success(.userCancelled)`.
+    ///
+    /// - Parameter entitlement: The entitlement whose preferred product is purchased.
+    /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
     @_disfavoredOverload
     @inlinable
@@ -111,10 +128,14 @@ extension PurchaseAction {
 
     /// Purchases the preferred product for an entitlement and returns the purchase result.
     ///
-    /// - Parameter entitlement: The entitlement to purchase.
-    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    /// Processes the purchase result through `entitlementAuthority` before returning, updating local state and writing
+    /// the app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead
+    /// of throwing.
+    ///
+    /// - Parameter entitlement: The entitlement whose preferred product is purchased.
+    /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
-    /// - Throws: An entitlement purchase error.
+    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ entitlement: Entitlement,
@@ -127,10 +148,14 @@ extension PurchaseAction {
         )
     }
 
-    /// Purchases a product identifier and returns the purchase result.
+    /// Purchases a specific product identifier and returns the outcome as a result.
+    ///
+    /// Processes the purchase result through `entitlementAuthority` before returning, updating local state and writing
+    /// the app-owned cache when the active entitlement set changes. User cancellation returns
+    /// `.success(.userCancelled)`.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
-    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
     @_disfavoredOverload
     @inlinable
@@ -143,12 +168,16 @@ extension PurchaseAction {
         }
     }
 
-    /// Purchases a product identifier and returns the purchase result.
+    /// Purchases a specific product identifier and returns the purchase result.
+    ///
+    /// Processes the purchase result through `entitlementAuthority` before returning, updating local state and writing
+    /// the app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead
+    /// of throwing.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
-    /// - Parameter entitlementAuthority: The ``EntitlementAuthority`` to use for product lookup and purchase result
+    /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
-    /// - Throws: An entitlement purchase error.
+    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,
