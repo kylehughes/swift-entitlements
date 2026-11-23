@@ -5,7 +5,7 @@
 import Foundation
 import StoreKit
 
-/// Describes a purchase failure in terms suitable for SwiftUI error presentation.
+/// Describes a purchase failure in terms suitable for SwiftUI and UIKit error presentation.
 public enum EntitlementPurchaseError {
     /// The requested entitlement-backed product is not loaded.
     ///
@@ -120,7 +120,7 @@ extension String {
         comment: "Alert title shown when an in-app purchase is unavailable."
     )
 
-    fileprivate static let somethingWentWrongTitle = String(
+    static let somethingWentWrongTitle = String(
         localized: "Something Went Wrong",
         bundle: .module,
         comment: "Title of generic purchase error alert or message."

@@ -8,7 +8,7 @@ repository. `AGENTS.md` is a symlink to this file, so update `CLAUDE.md` when ch
 ### Repository
 
 This is the Swift Package Manager repository for `Entitlements`, a small StoreKit entitlement library. It contains the
-core entitlement model, SwiftUI conveniences, localized UI strings, and Swift Testing coverage.
+core entitlement model, SwiftUI and UIKit conveniences, localized UI strings, and Swift Testing coverage.
 
 ### Project
 
@@ -30,7 +30,9 @@ updates, caches launch state through app-owned closures, and exposes entitlement
 
 - **StoreKit**: Product loading, purchases, transaction updates, and restore/sync behavior.
 - **SwiftUI**: `EntitlementsUI` property wrappers, modifiers, purchase helpers, and `ProductView` conveniences.
-- **Observation**: `EntitlementAuthority` is `@Observable`. UIKit can observe authority reads from `updateProperties()`.
+- **UIKit**: `EntitlementsUI` iOS/iPadOS (non-Catalyst) purchase, localized alert, and subscription management helpers.
+- **Observation**: `EntitlementAuthority` is `@Observable`. UIKit observes authority reads automatically in iOS 26 update
+  passes such as `updateProperties()` and `updateContentUnavailableConfiguration(using:)`.
 - **AsyncResult**: Loading state for entitlements and products.
 
 ## Responsibilities
@@ -54,7 +56,7 @@ the app.
 ├── CLAUDE.md / AGENTS.md
 ├── Sources/
 │   ├── Entitlements/       # Core StoreKit entitlement model and authority
-│   └── EntitlementsUI/     # SwiftUI, StoreKit view, purchase, and localization conveniences
+│   └── EntitlementsUI/     # SwiftUI, UIKit, StoreKit view, purchase, and localization conveniences
 └── Tests/
     ├── EntitlementsTests/  # Swift Testing coverage for core and UI surfaces
     └── StoreKitHost/       # iOS Simulator host app and StoreKitTest suite (StoreKitHost.xcodeproj)
@@ -81,9 +83,9 @@ exposes these main types.
 
 ### EntitlementsUI
 
-`EntitlementsUI` builds on the core target and may import SwiftUI and StoreKit UI APIs. Keep UI conveniences thin. They
-should translate typed package values into native StoreKit and SwiftUI APIs without adding app policy. The target
-exposes these main surfaces.
+`EntitlementsUI` builds on the core target and may import SwiftUI, StoreKit UI APIs, and UIKit (under
+`#if os(iOS) && !targetEnvironment(macCatalyst)`). Keep UI conveniences thin. They should translate typed package values
+into native StoreKit, SwiftUI, and UIKit APIs without adding app policy. The target exposes these main surfaces.
 
 - `@EntitledFeature`: Resolves features from the SwiftUI environment.
 - `@Entitled`: Resolves entitlements from the SwiftUI environment and provides the low-level generic resolver.
@@ -95,10 +97,17 @@ exposes these main surfaces.
   for a typed subscription group identifier. Unavailable on macOS, tvOS, and watchOS despite the package's macOS 26
   minimum.
 - `ProductView(for:)`: Typed StoreKit product view initializers for entitlements, features, and resolvers.
-- `PurchaseAction` extensions: Typed purchase helpers that process successful purchases through the authority.
-- `EntitlementPurchaseError` / `EntitlementPurchaseResult`: Typed purchase failure and result types for the helpers
-  above.
+- `PurchaseAction` extensions: Typed SwiftUI purchase helpers that process successful purchases through the authority
+  via the shared internal `EntitlementPurchase` executor.
+- `EntitlementAuthority.purchase(_:confirmIn:options:)`: Scene- and view-controller-aware typed UIKit purchase helpers
+  (iOS/iPadOS non-Catalyst) sharing `EntitlementPurchase` with `PurchaseAction`.
+- `EntitlementPurchaseError` / `EntitlementPurchaseResult`: Typed purchase failure and result types for the SwiftUI and
+  UIKit purchase helpers.
 - `View.purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
+- `UIAlertController.purchaseError(...)` / `UIViewController.presentPurchaseError(...)`: Localized UIKit alert builders
+  and presentation helpers (iOS/iPadOS non-Catalyst) backed by `Localizable.xcstrings`.
+- `AppStore.showManageSubscriptions(in:subscriptionGroupID:)`: Typed `UIWindowScene` subscription management helper
+  (iOS/iPadOS non-Catalyst).
 
 ### Tests
 
@@ -277,13 +286,14 @@ without replacing the content's identity. Give each authority exactly one lifecy
 only when lifecycle is managed somewhere else. Use `.previewEntitlementAuthority(...)` in previews so StoreKit observation
 never starts outside a running app.
 
-Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep StoreKit purchase helpers in
-`Sources/EntitlementsUI/Extensions/StoreKit/`.
+Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep UIKit conveniences in
+`Sources/EntitlementsUI/Extensions/UIKit/` gated with `#if os(iOS) && !targetEnvironment(macCatalyst)`. Keep StoreKit
+helpers in `Sources/EntitlementsUI/Extensions/StoreKit/`.
 
 ### Localization
 
 User-facing strings in `EntitlementsUI` belong in `Sources/EntitlementsUI/Resources/Localizable.xcstrings`. Do not add
-hardcoded localized presentation strings in SwiftUI helpers.
+hardcoded localized presentation strings in SwiftUI or UIKit helpers.
 
 ## Testing
 
@@ -309,19 +319,25 @@ those boundaries.
 Keep the two test suites distinct:
 
 - **Package unit tests (`Tests/EntitlementsTests/`)**: Run via `swift test` on macOS (including real SwiftUI view
-  coverage) and via `xcodebuild test -scheme Entitlements-Package` on the iOS Simulator (including iOS-only APIs such as
-  `manageSubscriptionsSheet`). These use `TransactionFixture` because `SKTestSession` live purchases do not work in a
-  hostless SwiftPM test bundle, and `Product`, verified `Product.PurchaseResult.success(_:)` payloads, and a live
-  injected `PurchaseAction` cannot be constructed there (tests can still construct `.pending` and `.userCancelled`
-  purchase results directly).
+  coverage) and via `xcodebuild test -scheme Entitlements-Package` on the iOS Simulator (including iOS-only SwiftUI and
+  UIKit APIs such as `manageSubscriptionsSheet`, `EntitlementAuthority.purchase(_:confirmIn:options:)`, and
+  `UIAlertController.purchaseError`). These use `TransactionFixture` because `SKTestSession` live purchases do not work
+  in a hostless SwiftPM test bundle, and `Product`, verified `Product.PurchaseResult.success(_:)` payloads, a live
+  `UIScene`, and a live injected `PurchaseAction` cannot be constructed there (tests can still construct `.pending` and
+  `.userCancelled` purchase results directly).
 - **Hosted StoreKit tests (`Tests/StoreKitHost/StoreKitHost.xcodeproj`, scheme `StoreKitHost`)**: An iOS Simulator host
   app backed by a local `.storekit` configuration, requiring no Apple ID or signing team. Always pass
   `-parallel-testing-enabled NO` because `SKTestSession` instances configure a shared StoreKit test environment and
-  settings-mutating tests must run serially. This suite verifies real `Product.products` loading, non-consumable,
-  non-renewing, and auto-renewable purchases, verified and unverified outcomes, the environment `PurchaseAction` path
-  returning only after granting access and writing the cache, and simulated subscription expiration with observation
-  running, though it cannot attribute an individual delivery exclusively to `Product.SubscriptionInfo.Status.updates`
-  (that path is tested independently with unit fixtures).
+  settings-mutating tests must run serially. `StoreKitIntegrationTests.swift` and `UIKitStoreKitIntegrationTests.swift`
+  (nested under `StoreKitIntegrationTests` so all hosted suites run strictly serially) share the single `SKTestSession`
+  holder and exercise `PaywallPresenterExample.swift` directly. This suite verifies real `Product.products` loading,
+  non-consumable, non-renewing, and auto-renewable purchases, verified and unverified outcomes, SwiftUI `PurchaseAction`
+  and UIKit `EntitlementAuthority.purchase(_:confirmIn:options:)` returning only after granting access and writing the
+  cache (even with observation stopped), iOS 26 automatic UIKit observation (`updateProperties()`,
+  `updateContentUnavailableConfiguration(using:)`, `UIButton.configurationUpdateHandler`), localized alert presentation,
+  hosted paywall presentation/observation lifecycle, and simulated subscription expiration with observation running,
+  though it cannot attribute an individual delivery exclusively to `Product.SubscriptionInfo.Status.updates` (that path
+  is tested independently with unit fixtures).
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.
