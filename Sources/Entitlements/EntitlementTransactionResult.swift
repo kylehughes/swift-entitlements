@@ -24,20 +24,40 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
         _ result: VerificationResult<Transaction>,
         nonRenewingSubscriptionExpirationDate: @Sendable (Transaction) -> Date?
     ) {
+        self.init(
+            result,
+            nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate,
+            mapEntitlement: Entitlement.init(transaction:)
+        )
+    }
+
+    /// Maps a verification result over an entitlement transaction, applying the cutoff to non-renewing subscriptions.
+    ///
+    /// - Parameter result: The verification result to map.
+    /// - Parameter nonRenewingSubscriptionExpirationDate: The cutoff calculation for non-renewing subscriptions.
+    /// - Parameter mapEntitlement: Maps the transaction into an app-defined entitlement.
+    package init<Base: EntitlementTransaction>(
+        _ result: VerificationResult<Base>,
+        nonRenewingSubscriptionExpirationDate: (Base) -> Date?,
+        mapEntitlement: (Base) -> Entitlement?
+    ) {
         switch result {
         case let .verified(transaction):
             self = .verified(
-                Self.normalized(transaction, nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate),
-                mappedTo: Entitlement(transaction: transaction)
+                Self.normalized(
+                    transaction,
+                    nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate
+                ),
+                mappedTo: mapEntitlement(transaction)
             )
         case let .unverified(transaction, error):
-            self = .unverified(transaction, mappedTo: Entitlement(transaction: transaction), error: error)
+            self = .unverified(transaction, mappedTo: mapEntitlement(transaction), error: error)
         }
     }
 
-    private static func normalized(
-        _ transaction: Transaction,
-        nonRenewingSubscriptionExpirationDate: @Sendable (Transaction) -> Date?
+    private static func normalized<Base: EntitlementTransaction>(
+        _ transaction: Base,
+        nonRenewingSubscriptionExpirationDate: (Base) -> Date?
     ) -> any EntitlementTransaction {
         guard transaction.productType == .nonRenewable else {
             return transaction
@@ -50,8 +70,8 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
 }
 
 /// A non-renewing subscription transaction whose expiration date is the app-supplied cutoff.
-private struct NonRenewingSubscriptionTransaction: EntitlementTransaction {
-    let base: Transaction
+private struct NonRenewingSubscriptionTransaction<Base: EntitlementTransaction>: EntitlementTransaction {
+    let base: Base
     let expirationDate: Date?
 
     var id: UInt64 { base.id }

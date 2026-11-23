@@ -2,9 +2,11 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-#if os(macOS)
+#if os(macOS) || os(iOS)
 
+#if os(macOS)
 import AppKit
+#endif
 import Entitlements
 @testable import EntitlementsUI
 import Observation
@@ -118,6 +120,105 @@ struct EntitlementAuthorityLifecycleTests {
 
         await fixture.close()
     }
+
+    @Test("Disappearing before a scheduled startup runs cancels it without starting")
+    func disappearingBeforeScheduledStartupCancelsWithoutStarting() async throws {
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
+        )
+        let startupSettled = TestSignal()
+        var appeared = false
+        var disappeared = false
+        var didStart = false
+
+        do {
+            let token = StartupReleaseToken {
+                startupSettled.signal()
+            }
+            let renderer = ImageRenderer(
+                content: AnyView(
+                    Color.red
+                        .frame(width: 1, height: 1)
+                        .entitlementAuthority(authority) { _ in
+                            withExtendedLifetime(token) {
+                                didStart = true
+                            }
+                        }
+                        .onAppear { appeared = true }
+                        .onDisappear { disappeared = true }
+                )
+            )
+            _ = try #require(renderer.cgImage)
+            #expect(appeared)
+
+            renderer.content = AnyView(Color.blue.frame(width: 1, height: 1))
+            _ = try #require(renderer.cgImage)
+            #expect(disappeared)
+        }
+
+        #expect(await startupSettled.wait())
+        #expect(!didStart)
+    }
+}
+
+@MainActor
+private final class StartupReleaseToken {
+    private let onRelease: @MainActor () -> Void
+
+    init(onRelease: @escaping @MainActor () -> Void) {
+        self.onRelease = onRelease
+    }
+
+    isolated deinit {
+        onRelease()
+    }
+}
+
+@MainActor
+private final class HostedViewWindow {
+    #if os(macOS)
+    private let window: NSWindow
+    #elseif os(iOS)
+    private var renderer: ImageRenderer<AnyView>?
+    #endif
+
+    init<Content: View>(rootView: Content) {
+        #if os(macOS)
+        _ = NSApplication.shared
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: rootView)
+        window.orderFront(nil)
+        #elseif os(iOS)
+        let renderer = ImageRenderer(content: AnyView(rootView))
+        self.renderer = renderer
+        _ = renderer.cgImage
+        #endif
+    }
+
+    func renderIfNeeded() {
+        #if os(iOS)
+        _ = renderer?.cgImage
+        #endif
+    }
+
+    func close() {
+        #if os(macOS)
+        window.orderOut(nil)
+        window.contentView = nil
+        window.close()
+        #elseif os(iOS)
+        renderer?.content = AnyView(EmptyView())
+        _ = renderer?.cgImage
+        renderer = nil
+        #endif
+    }
 }
 
 private enum LifecycleEvent: Sendable {
@@ -137,25 +238,23 @@ private final class LifecycleFixture {
     let startups: LifecycleStartups
 
     private var observations: [EntitlementAuthorityObservation<EmptyEntitlement>] = []
-    private let window: NSWindow
+    private let host: HostedViewWindow
 
     init(holdsStartupCompletions: Bool = false) {
-        _ = NSApplication.shared
         let events = LifecycleMailbox()
-        let first = EntitlementAuthority<EmptyEntitlement>(configuration: makeEmptyConfiguration())
-        let second = EntitlementAuthority<EmptyEntitlement>(configuration: makeEmptyConfiguration())
+        let first = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
+        )
+        let second = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
+        )
         self.events = events
         self.first = first
         self.second = second
         model = LifecycleModel(authority: first)
         startups = LifecycleStartups(authorities: [first, second], events: events)
-        window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
-            styleMask: .borderless,
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
 
         for authority in [first, second] {
             let identifier = ObjectIdentifier(authority)
@@ -173,8 +272,7 @@ private final class LifecycleFixture {
         } else {
             start = nil
         }
-        window.contentView = NSHostingView(rootView: LifecycleHarness(model: model, events: events, start: start))
-        window.orderFront(nil)
+        host = HostedViewWindow(rootView: LifecycleHarness(model: model, events: events, start: start))
     }
 
     func close() async {
@@ -189,9 +287,7 @@ private final class LifecycleFixture {
         } catch {
             Issue.record("The hosted view did not disappear during cleanup: \(error)")
         }
-        window.orderOut(nil)
-        window.contentView = nil
-        window.close()
+        host.close()
         await startups.finish()
         first.stop()
         second.stop()
@@ -203,6 +299,7 @@ private final class LifecycleFixture {
     }
 
     func hidden(revision: Int = 1, after baseline: Int) async throws {
+        host.renderIfNeeded()
         _ = try await events.wait(after: baseline) {
             if case let .hidden(revision: actualRevision) = $0 {
                 return actualRevision == revision
@@ -216,6 +313,7 @@ private final class LifecycleFixture {
         revision: Int,
         after baseline: Int = 0
     ) async throws -> UUID {
+        host.renderIfNeeded()
         let identifier = ObjectIdentifier(authority)
         let event = try await events.wait(after: baseline) {
             guard case let .rendered(authority: actualAuthority, revision: actualRevision, identity: _) = $0 else {
@@ -240,6 +338,7 @@ private final class LifecycleFixture {
     }
 
     func stopped(_ authority: EntitlementAuthority<EmptyEntitlement>, after baseline: Int) async throws {
+        host.renderIfNeeded()
         let identifier = ObjectIdentifier(authority)
         _ = try await events.wait(after: baseline) {
             if case let .started(authority: actualAuthority, value: value) = $0 {

@@ -86,4 +86,55 @@ struct EntitlementAuthorityConfigurationTests {
         #expect(!configuration.shouldLoadCurrentEntitlementsFromStoreKit())
         #expect(loggedMessages == ["Loaded"])
     }
+
+    @Test("Configuration defaults enable StoreKit loading and silence debug logging")
+    func configurationDefaultsEnableStoreKitLoadingAndSilenceLogging() async {
+        let recorder = EntitlementStateRecorder()
+        let configuration = EntitlementAuthority<TestEntitlement>.Configuration(
+            loadCachedEntitlements: { .completed(.success([.pro])) },
+            storeCachedEntitlements: { recorder.append($0) }
+        )
+
+        #expect(configuration.shouldLoadCurrentEntitlementsFromStoreKit())
+        configuration.logDebug("Ignored by default logger")
+
+        let authority = EntitlementAuthority(configuration: configuration)
+        #expect(authority.has(.pro))
+
+        await authority.processTransactionEvent(
+            .verified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
+            refreshingWith: transactionResults([
+                .verified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
+            ])
+        )
+
+        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.hasPurchased(.lifetime))
+        #expect(recorder.values.map(\.completedEntitlements) == [[.pro, .lifetime], [.lifetime]])
+    }
+
+    @Test("Cached configuration defaults enable StoreKit loading and silence debug logging")
+    func cachedConfigurationDefaultsEnableStoreKitLoadingAndSilenceLogging() async {
+        var storedEntitlements: [Set<TestEntitlement>?] = []
+        let configuration = EntitlementAuthority<TestEntitlement>.Configuration.cached(
+            loadEntitlements: { [.pro] },
+            storeEntitlements: { storedEntitlements.append($0) }
+        )
+
+        #expect(configuration.shouldLoadCurrentEntitlementsFromStoreKit())
+        configuration.logDebug("Ignored by default cached logger")
+
+        let authority = EntitlementAuthority(configuration: configuration)
+        #expect(authority.has(.pro))
+
+        await authority.processTransactionEvent(
+            .verified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
+            refreshingWith: transactionResults([
+                .verified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
+            ])
+        )
+
+        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(storedEntitlements == [[.pro, .lifetime], [.lifetime]])
+    }
 }

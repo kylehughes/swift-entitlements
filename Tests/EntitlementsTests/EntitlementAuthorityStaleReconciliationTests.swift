@@ -77,4 +77,83 @@ struct EntitlementAuthorityStaleReconciliationTests {
         #expect(!authority.hasPurchased(.lifetime))
         #expect(!authority.has(.lifetime))
     }
+
+    @Test("A delivered repurchase survives a lagging snapshot containing an older revoked purchase of the same product")
+    func deliveredRepurchaseSurvivesLaggingOlderSnapshotRow() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let olderRevoked = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100),
+            revocationDate: Date(timeIntervalSince1970: 150)
+        )
+        let repurchase = TransactionFixture(
+            id: 2,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 200)
+        )
+
+        await authority.processTransactionEvent(
+            .verified(repurchase, mappedTo: .lifetime),
+            refreshingWith: transactionResults([.verified(olderRevoked, mappedTo: .lifetime)])
+        )
+
+        #expect(authority.has(.lifetime))
+        #expect(authority.hasPurchased(.lifetime))
+    }
+
+    @Test("A delivered refund reversal survives a lagging snapshot containing the older revoked revision")
+    func deliveredRefundReversalSurvivesLaggingRevokedRevision() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let revoked = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100),
+            revocationDate: Date(timeIntervalSince1970: 200)
+        )
+        var reversal = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100)
+        )
+        reversal.signedDateOverride = Date(timeIntervalSince1970: 300)
+
+        await authority.processTransactionEvent(
+            .verified(revoked, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        )
+        #expect(!authority.has(.lifetime))
+
+        await authority.processTransactionEvent(
+            .verified(reversal, mappedTo: .lifetime),
+            refreshingWith: transactionResults([.verified(revoked, mappedTo: .lifetime)])
+        )
+
+        #expect(authority.has(.lifetime))
+        #expect(authority.hasPurchased(.lifetime))
+    }
+
+    @Test("A snapshot containing a newer revocation replaces an older delivered purchase")
+    func newerSnapshotRevocationReplacesOlderDeliveredPurchase() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let olderPurchase = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100)
+        )
+        let newerRevoked = TransactionFixture(
+            id: 2,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 200),
+            revocationDate: Date(timeIntervalSince1970: 250)
+        )
+
+        await authority.processTransactionEvent(
+            .verified(olderPurchase, mappedTo: .lifetime),
+            refreshingWith: transactionResults([.verified(newerRevoked, mappedTo: .lifetime)])
+        )
+
+        #expect(!authority.has(.lifetime))
+        #expect(!authority.hasPurchased(.lifetime))
+    }
 }

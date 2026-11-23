@@ -183,6 +183,31 @@ struct EntitlementAuthorityFinishingTests {
         #expect(finishCount == 1)
     }
 
+    @Test("A past-expiry subscription update stays unfinished when reconciliation is disabled")
+    func pastExpiryUpdateStaysUnfinishedWhenReconciliationIsDisabled() async {
+        var finishCount = 0
+        let authority = EntitlementAuthority(configuration: makeConfiguration(
+            shouldLoadCurrentEntitlementsFromStoreKit: { false }
+        ))
+        authority.resolve(TransactionFixture(id: 1, productType: .autoRenewable), mappedTo: .pro)
+        let expiredUpdate = TransactionFixture(
+            expirationDate: .now.addingTimeInterval(-60),
+            id: 2,
+            onFinish: { finishCount += 1 },
+            productType: .autoRenewable,
+            purchaseDate: Date(timeIntervalSince1970: 200)
+        )
+
+        let finishTasks = await authority.processTransactionEvent(
+            .verified(expiredUpdate, mappedTo: .pro),
+            refreshingWith: transactionResults([])
+        )
+
+        #expect(finishTasks.isEmpty)
+        #expect(finishCount == 0)
+        #expect(authority.has(.pro))
+    }
+
     @Test("A refund whose reconciliation is cancelled still withdraws access")
     func refundWithCancelledReconciliationWithdrawsAccess() async {
         let checkpoint = TestSignal()

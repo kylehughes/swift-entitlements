@@ -3,8 +3,10 @@
 //
 
 import Entitlements
-import EntitlementsUI
+@testable import EntitlementsUI
+import Foundation
 import StoreKit
+import SwiftUI
 import Testing
 
 @MainActor
@@ -106,5 +108,325 @@ struct EntitlementsUITests {
         #expect(markerError == underlyingError)
         #expect(error.errorDescription == "Something Went Wrong")
         #expect(error.failureReason == nil)
+    }
+
+    @Test("Error alert presentation binding reflects error presence and clears on dismissal")
+    func errorAlertPresentationBindingReflectsPresenceAndClearsOnDismissal() {
+        var currentError: EntitlementPurchaseError?
+        let errorBinding = Binding(
+            get: { currentError },
+            set: { currentError = $0 }
+        )
+        let isPresented = errorBinding.isPresentingPurchaseError
+
+        #expect(!isPresented.wrappedValue)
+
+        isPresented.wrappedValue = true
+        #expect(currentError == nil)
+
+        currentError = .productUnavailable(productName: "Pro")
+        #expect(isPresented.wrappedValue)
+
+        isPresented.wrappedValue = true
+        if case let .productUnavailable(productName: productName) = currentError {
+            #expect(productName == "Pro")
+        } else {
+            Issue.record("Setting presentation to true must preserve the current purchase error.")
+        }
+
+        isPresented.wrappedValue = false
+        #expect(currentError == nil)
+        #expect(!isPresented.wrappedValue)
+    }
+
+    @Test("Result alert error binding exposes only failures and clears on dismissal")
+    func resultAlertErrorBindingExposesOnlyFailuresAndClearsOnDismissal() throws {
+        var currentResult: EntitlementPurchaseResult?
+        let resultBinding = Binding(
+            get: { currentResult },
+            set: { currentResult = $0 }
+        )
+        let errorBinding = resultBinding.purchaseError
+        let isPresented = errorBinding.isPresentingPurchaseError
+
+        #expect(errorBinding.wrappedValue == nil)
+        #expect(!isPresented.wrappedValue)
+
+        currentResult = .success(.pending)
+        #expect(errorBinding.wrappedValue == nil)
+        #expect(!isPresented.wrappedValue)
+
+        currentResult = .success(.userCancelled)
+        #expect(errorBinding.wrappedValue == nil)
+        #expect(!isPresented.wrappedValue)
+
+        currentResult = .failure(.productUnavailable(productName: "Lifetime"))
+        let presentedError = try #require(errorBinding.wrappedValue)
+        if case let .productUnavailable(productName: productName) = presentedError {
+            #expect(productName == "Lifetime")
+        } else {
+            Issue.record("Expected the result binding to expose the failed purchase error.")
+        }
+        #expect(isPresented.wrappedValue)
+
+        errorBinding.wrappedValue = .unknown(CancellationError())
+        if case let .failure(.productUnavailable(productName: productName)) = currentResult {
+            #expect(productName == "Lifetime")
+        } else {
+            Issue.record("Writing a non-nil error must leave the original purchase result intact.")
+        }
+
+        isPresented.wrappedValue = true
+        #expect(currentResult != nil)
+
+        isPresented.wrappedValue = false
+        #expect(currentResult == nil)
+        #expect(errorBinding.wrappedValue == nil)
+        #expect(!isPresented.wrappedValue)
+    }
+
+    @Test(
+        "Purchase operation awaits authority processing before returning non-success outcomes",
+        arguments: NonSuccessPurchaseOutcome.allCases
+    )
+    func purchaseOperationAwaitsAuthorityProcessingBeforeReturning(
+        outcome: NonSuccessPurchaseOutcome
+    ) async throws {
+        let processEntered = TestSignal()
+        let releaseProcess = TestSignal()
+        var processedResult: Product.PurchaseResult?
+        var purchaseReturned = false
+
+        let purchaseTask = Task { @MainActor in
+            let result = try await PurchaseAction.performPurchase(
+                { outcome.purchaseResult },
+                processingWith: { result in
+                    processedResult = result
+                    processEntered.signal()
+                    _ = await releaseProcess.wait()
+                }
+            )
+            purchaseReturned = true
+            return result
+        }
+
+        defer {
+            releaseProcess.signal()
+            purchaseTask.cancel()
+        }
+
+        #expect(await processEntered.wait())
+        #expect(!purchaseReturned)
+        releaseProcess.signal()
+
+        let result = try await purchaseTask.value
+        #expect(outcome.matches(result))
+        #expect(outcome.matches(processedResult))
+    }
+
+    @Test("Pending and user-cancelled purchase results leave authority state unchanged")
+    func pendingAndCancelledPurchaseResultsLeaveAuthorityStateUnchanged() async throws {
+        let recorder = EntitlementStateRecorder()
+        let authority = makeAuthority(holding: [.pro], recorder: recorder)
+
+        let pendingResult = try await PurchaseAction.performPurchase(
+            { .pending },
+            processingWith: { await authority.process($0) }
+        )
+        let cancelledResult = try await PurchaseAction.performPurchase(
+            { .userCancelled },
+            processingWith: { await authority.process($0) }
+        )
+
+        guard case .pending = pendingResult else {
+            Issue.record("Expected a pending purchase result.")
+            return
+        }
+        guard case .userCancelled = cancelledResult else {
+            Issue.record("Expected a user-cancelled purchase result.")
+            return
+        }
+        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(recorder.values.isEmpty)
+    }
+
+    @Test("Purchase operation normalizes thrown StoreKit user cancellation without processing")
+    func purchaseOperationNormalizesThrownStoreKitUserCancellation() async throws {
+        var didProcess = false
+
+        let result = try await PurchaseAction.performPurchase(
+            { throw StoreKitError.userCancelled },
+            processingWith: { _ in didProcess = true }
+        )
+
+        guard case .userCancelled = result else {
+            Issue.record("Expected thrown StoreKitError.userCancelled to normalize to .userCancelled.")
+            return
+        }
+        #expect(!didProcess)
+    }
+
+    @Test(
+        "Purchase operation maps Product.PurchaseError failures without processing",
+        arguments: [
+            Product.PurchaseError.productUnavailable,
+            Product.PurchaseError.purchaseNotAllowed,
+            Product.PurchaseError.ineligibleForOffer,
+        ]
+    )
+    func purchaseOperationMapsProductPurchaseErrors(expectedError: Product.PurchaseError) async {
+        var didProcess = false
+
+        do {
+            _ = try await PurchaseAction.performPurchase(
+                { throw expectedError },
+                processingWith: { _ in didProcess = true }
+            )
+            Issue.record("Expected Product.PurchaseError to be mapped and thrown.")
+        } catch {
+            guard case let .storeKit(.purchase(actualError)) = error else {
+                Issue.record("Expected .storeKit(.purchase), got \(error).")
+                return
+            }
+            #expect(actualError == expectedError)
+            #expect(!didProcess)
+        }
+    }
+
+    @Test(
+        "Purchase operation maps StoreKitError failures without processing",
+        arguments: ExpectedStoreKitError.allCases
+    )
+    func purchaseOperationMapsStoreKitErrors(expectedError: ExpectedStoreKitError) async {
+        var didProcess = false
+
+        do {
+            _ = try await PurchaseAction.performPurchase(
+                { throw expectedError.storeKitError },
+                processingWith: { _ in didProcess = true }
+            )
+            Issue.record("Expected StoreKitError to be mapped and thrown.")
+        } catch {
+            guard case let .storeKit(.store(actualError)) = error else {
+                Issue.record("Expected .storeKit(.store), got \(error).")
+                return
+            }
+            #expect(expectedError.matches(actualError))
+            #expect(!didProcess)
+        }
+    }
+
+    @Test("Purchase operation maps unrecognized errors to unknown while preserving identity")
+    func purchaseOperationMapsUnrecognizedErrorsToUnknown() async throws {
+        struct UnrecognizedPurchaseError: Error, Equatable {
+            let code: Int
+        }
+
+        let expectedError = UnrecognizedPurchaseError(code: 42)
+        var didProcess = false
+
+        do {
+            _ = try await PurchaseAction.performPurchase(
+                { throw expectedError },
+                processingWith: { _ in didProcess = true }
+            )
+            Issue.record("Expected unrecognized error to be wrapped in .unknown.")
+        } catch {
+            guard case let .unknown(wrappedError) = error else {
+                Issue.record("Expected .unknown error, got \(error).")
+                return
+            }
+            let actualError = try #require(wrappedError as? UnrecognizedPurchaseError)
+            #expect(actualError == expectedError)
+            #expect(!didProcess)
+        }
+    }
+
+    @Test("Result wrapper preserves successful results and wraps typed purchase failures")
+    func resultWrapperPreservesSuccessAndWrapsFailures() async {
+        let purchase = EnvironmentValues().purchase
+
+        let pendingResult = await purchase.entitlementPurchaseResult {
+            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await PurchaseAction.performPurchase({ .pending }, processingWith: { _ in })
+        }
+        guard case .success(.pending) = pendingResult else {
+            Issue.record("Expected .success(.pending) result.")
+            return
+        }
+
+        let cancelledResult = await purchase.entitlementPurchaseResult {
+            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await PurchaseAction.performPurchase(
+                { throw StoreKitError.userCancelled },
+                processingWith: { _ in }
+            )
+        }
+        guard case .success(.userCancelled) = cancelledResult else {
+            Issue.record("Expected normalized .success(.userCancelled) result.")
+            return
+        }
+
+        let failedResult = await purchase.entitlementPurchaseResult {
+            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await PurchaseAction.performPurchase(
+                { throw Product.PurchaseError.purchaseNotAllowed },
+                processingWith: { _ in }
+            )
+        }
+        guard case .failure(.storeKit(.purchase(.purchaseNotAllowed))) = failedResult else {
+            Issue.record("Expected .failure(.storeKit(.purchase(.purchaseNotAllowed))).")
+            return
+        }
+    }
+}
+
+enum NonSuccessPurchaseOutcome: CaseIterable, Sendable {
+    case pending
+    case userCancelled
+
+    var purchaseResult: Product.PurchaseResult {
+        switch self {
+        case .pending: .pending
+        case .userCancelled: .userCancelled
+        }
+    }
+
+    func matches(_ result: Product.PurchaseResult?) -> Bool {
+        switch (self, result) {
+        case (.pending, .some(.pending)), (.userCancelled, .some(.userCancelled)):
+            true
+        default:
+            false
+        }
+    }
+}
+
+enum ExpectedStoreKitError: CaseIterable, Sendable {
+    case unknown
+    case notEntitled
+    case notAvailableInStorefront
+    case networkError
+
+    var storeKitError: StoreKitError {
+        switch self {
+        case .unknown: .unknown
+        case .notEntitled: .notEntitled
+        case .notAvailableInStorefront: .notAvailableInStorefront
+        case .networkError: .networkError(URLError(.notConnectedToInternet))
+        }
+    }
+
+    func matches(_ actual: StoreKitError) -> Bool {
+        switch (self, actual) {
+        case (.unknown, .unknown),
+            (.notEntitled, .notEntitled),
+            (.notAvailableInStorefront, .notAvailableInStorefront):
+            true
+        case let (.networkError, .networkError(urlError)):
+            urlError.code == .notConnectedToInternet
+        default:
+            false
+        }
     }
 }

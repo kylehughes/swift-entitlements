@@ -20,6 +20,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     public typealias EntitlementState = Configuration.EntitlementState
 
     private let configuration: Configuration
+    private let store: StoreBoundary
 
     /// The currently known entitlement state.
     ///
@@ -76,16 +77,28 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         self.init(
             entitlements: configuration.loadCachedEntitlements(),
             products: .inProgress,
-            configuration: configuration
+            configuration: configuration,
+            store: .live(nonRenewingSubscriptionExpirationDate: configuration.nonRenewingSubscriptionExpirationDate)
+        )
+    }
+
+    package convenience init(configuration: Configuration, store: StoreBoundary) {
+        self.init(
+            entitlements: configuration.loadCachedEntitlements(),
+            products: .inProgress,
+            configuration: configuration,
+            store: store
         )
     }
 
     fileprivate init(
         entitlements: EntitlementState,
         products: AsyncResult<[Product], any Swift.Error>,
-        configuration: Configuration
+        configuration: Configuration,
+        store: StoreBoundary
     ) {
         self.configuration = configuration
+        self.store = store
         access = Access(entitlements: entitlements, purchasedProductIDs: [])
         self.products = products
         if case let .completed(.success(cached)) = entitlements {
@@ -222,7 +235,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         switch purchaseResult {
         case .pending: break
         case let .success(result):
-            await processTransactionEvent(mapped(result), refreshingWith: currentEntitlementResults())
+            await processTransactionEvent(mapped(result), refreshingWith: store.currentEntitlements())
         case .userCancelled: break
         @unknown default: break
         }
@@ -267,7 +280,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             configuration.logDebug("Skipped loading entitlements from StoreKit.")
             return
         }
-        await reconcile(currentEntitlementResults(), alreadyFinished: [], confirming: nil)
+        await reconcile(store.currentEntitlements(), alreadyFinished: [], confirming: nil)
     }
 
     /// Reloads StoreKit products for this authority's product identifiers.
@@ -281,7 +294,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         configuration.logDebug("Loading products...")
         let result: Result<[Product], any Swift.Error>
         do {
-            result = .success(try await Product.products(for: Entitlement.ProductIdentifier.allIDs))
+            result = .success(try await store.loadProducts(Entitlement.ProductIdentifier.allIDs))
         } catch {
             guard !Task.isCancelled else {
                 configuration.logDebug("Skipped applying a cancelled product load.")
@@ -496,8 +509,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         guard let entitlement, transaction.productType != .consumable else {
             return EventOutcome(granted: nil, finishing: .never)
         }
-        let resolution = resolution(of: transaction, source: .transactionEvent)
-        guard resolution != .unsupported else {
+        guard let resolution = resolution(of: transaction, source: .transactionEvent) else {
             logUnsupported(transaction)
             return EventOutcome(granted: nil, finishing: .never)
         }
@@ -524,8 +536,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 return EventOutcome(granted: nil, finishing: .now)
             }
             return EventOutcome(granted: nil, finishing: reconciling ? .afterConfirmation : .never)
-        case .unsupported:
-            return EventOutcome(granted: nil, finishing: .never)
         case .withdraw:
             commitEvent(ProductRecord(transaction, disposition: .withdrawn), for: key)
             pendingRetention[key] = nil
@@ -544,14 +554,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         records[key] = record
         // Changed evidence invalidates any pass that started before it.
         entitlementRefreshGeneration += 1
-    }
-
-    private func currentEntitlementResults() -> some AsyncSequence<EntitlementTransactionResult<Entitlement>, Never>
-        & Sendable {
-        let expirationDate = configuration.nonRenewingSubscriptionExpirationDate
-        return Transaction.currentEntitlements.map {
-            EntitlementTransactionResult<Entitlement>($0, nonRenewingSubscriptionExpirationDate: expirationDate)
-        }
     }
 
     private func finish(_ transaction: any EntitlementTransaction) -> Task<Void, Never> {
@@ -580,33 +582,41 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private func observeTransactionUpdates() {
         observationTask?.cancel()
         statusObservationTask?.cancel()
-        observationTask = Task(priority: .background) {
-            [weak self] in
-            for await transaction in Transaction.updates {
-                guard !Task.isCancelled else {
-                    return
-                }
-                guard let self else {
-                    return
-                }
-                await processTransactionEvent(mapped(transaction), refreshingWith: currentEntitlementResults())
-            }
-        }
-        statusObservationTask = Task(priority: .background) {
+        observationTask = startTransactionObservation(store.transactionUpdates())
+        statusObservationTask = startStatusObservation(store.statusUpdates())
+        // Logging runs app code that may stop the authority, so the tasks must already be installed to be cancelled.
+        configuration.logDebug("Observing transaction updates...")
+    }
+
+    private func startStatusObservation<Updates>(
+        _ updates: Updates
+    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
+        Updates.Element == Void, Updates.Failure == Never {
+        Task(priority: .background) {
             [weak self] in
             // Billing grace and billing retry transitions surface as status changes, not as new transactions.
-            for await _ in Product.SubscriptionInfo.Status.updates {
-                guard !Task.isCancelled else {
-                    return
-                }
-                guard let self else {
+            for await _ in updates {
+                guard !Task.isCancelled, let self else {
                     return
                 }
                 await refreshEntitlements()
             }
         }
-        // Logging runs app code that may stop the authority, so the tasks must already be installed to be cancelled.
-        configuration.logDebug("Observing transaction updates...")
+    }
+
+    private func startTransactionObservation<Updates>(
+        _ updates: Updates
+    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
+        Updates.Element == @Sendable () -> EntitlementTransactionResult<Entitlement>, Updates.Failure == Never {
+        Task(priority: .background) {
+            [weak self] in
+            for await mapTransaction in updates {
+                guard !Task.isCancelled, let self else {
+                    return
+                }
+                await processTransactionEvent(mapTransaction(), refreshingWith: store.currentEntitlements())
+            }
+        }
     }
 
     private func publishAccess() {
@@ -669,8 +679,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 guard let entitlement, transaction.productType != .consumable else {
                     continue
                 }
-                let resolution = resolution(of: transaction, source: .currentEntitlements)
-                guard resolution != .unsupported else {
+                guard let resolution = resolution(of: transaction, source: .currentEntitlements) else {
                     logUnsupported(transaction)
                     continue
                 }
@@ -728,7 +737,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private func resolution(
         of transaction: any EntitlementTransaction,
         source: ResolutionSource
-    ) -> TransactionResolution {
+    ) -> TransactionResolution? {
         guard !transaction.isUpgraded else {
             return .preserve
         }
@@ -736,7 +745,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             return .withdraw
         }
         guard let expiration = transaction.expirationDate else {
-            return transaction.productType == .nonRenewable ? .unsupported : .grant
+            return transaction.productType == .nonRenewable ? nil : .grant
         }
         guard expiration <= .now else {
             return .grant
@@ -907,10 +916,56 @@ extension EntitlementAuthority {
 }
 
 extension EntitlementAuthority {
+    /// StoreKit I/O operations used by the authority.
+    package struct StoreBoundary: Sendable {
+        package typealias EntitlementStream = any AsyncSequence<EntitlementTransactionResult<Entitlement>, Never>
+            & Sendable
+        package typealias StatusStream = any AsyncSequence<Void, Never> & Sendable
+        package typealias TransactionUpdateStream = any AsyncSequence<
+            @Sendable () -> EntitlementTransactionResult<Entitlement>, Never
+        > & Sendable
+
+        let currentEntitlements: @Sendable () -> EntitlementStream
+        let loadProducts: @Sendable (Set<String>) async throws -> [Product]
+        let statusUpdates: @Sendable () -> StatusStream
+        let transactionUpdates: @Sendable () -> TransactionUpdateStream
+
+        package init(
+            currentEntitlements: @escaping @Sendable () -> EntitlementStream,
+            loadProducts: @escaping @Sendable (Set<String>) async throws -> [Product],
+            statusUpdates: @escaping @Sendable () -> StatusStream,
+            transactionUpdates: @escaping @Sendable () -> TransactionUpdateStream
+        ) {
+            self.currentEntitlements = currentEntitlements
+            self.loadProducts = loadProducts
+            self.statusUpdates = statusUpdates
+            self.transactionUpdates = transactionUpdates
+        }
+
+        static func live(
+            nonRenewingSubscriptionExpirationDate: @escaping @Sendable (Transaction) -> Date?
+        ) -> Self {
+            let map: @Sendable (VerificationResult<Transaction>) -> EntitlementTransactionResult<Entitlement> = {
+                EntitlementTransactionResult(
+                    $0,
+                    nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate
+                )
+            }
+            return Self(
+                currentEntitlements: { Transaction.currentEntitlements.map(map) },
+                loadProducts: { try await Product.products(for: $0) },
+                statusUpdates: { Product.SubscriptionInfo.Status.updates.map { _ in () } },
+                // Defer mapping until after the observer task verifies cancellation and ownership.
+                transactionUpdates: { Transaction.updates.map { result in { map(result) } } }
+            )
+        }
+    }
+}
+
+extension EntitlementAuthority {
     private enum TransactionResolution: Equatable {
         case grant
         case preserve
-        case unsupported
         case withdraw
     }
 }
@@ -928,7 +983,8 @@ extension EntitlementAuthority {
         EntitlementAuthority(
             entitlements: .completed(.success([])),
             products: .completed(.success([])),
-            configuration: configuration
+            configuration: configuration,
+            store: .live(nonRenewingSubscriptionExpirationDate: configuration.nonRenewingSubscriptionExpirationDate)
         )
     }
 
@@ -946,7 +1002,8 @@ extension EntitlementAuthority {
         EntitlementAuthority(
             entitlements: .completed(.success(entitlements)),
             products: .completed(.success([])),
-            configuration: configuration
+            configuration: configuration,
+            store: .live(nonRenewingSubscriptionExpirationDate: configuration.nonRenewingSubscriptionExpirationDate)
         )
     }
 }

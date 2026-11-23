@@ -56,7 +56,8 @@ the app.
 │   ├── Entitlements/       # Core StoreKit entitlement model and authority
 │   └── EntitlementsUI/     # SwiftUI, StoreKit view, purchase, and localization conveniences
 └── Tests/
-    └── EntitlementsTests/  # Swift Testing coverage for core and UI surfaces
+    ├── EntitlementsTests/  # Swift Testing coverage for core and UI surfaces
+    └── StoreKitHost/       # iOS Simulator host app and StoreKitTest suite (StoreKitHost.xcodeproj)
 ```
 
 ## Package Architecture
@@ -101,8 +102,13 @@ exposes these main surfaces.
 
 ### Tests
 
-`Tests/EntitlementsTests/` contains one test target for both package products. `TestSupport.swift` owns shared test
-fixtures. Keep product, entitlement, and feature fixtures there unless they are specific to one test suite.
+`Tests/EntitlementsTests/` contains the SwiftPM test target for both package products, covering core and UI surfaces
+with transaction fixtures on macOS and the iOS Simulator. `TestSupport.swift` owns shared test fixtures; keep product,
+entitlement, and feature fixtures there unless they are specific to one test suite.
+
+`Tests/StoreKitHost/` contains an iOS Simulator host app project (`StoreKitHost.xcodeproj`, shared scheme
+`StoreKitHost`) with a local `.storekit` configuration for `StoreKitTest` integration tests that require a hosted app
+runtime.
 
 ## Development
 
@@ -132,18 +138,38 @@ Runs the Swift Testing suite.
 swift test --enable-code-coverage
 ```
 
-Runs tests with coverage instrumentation when checking the blast radius of public API changes.
+Runs the macOS package tests with coverage instrumentation when checking the blast radius of public API changes.
+
+```sh
+xcodebuild test \
+  -scheme Entitlements-Package \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
+```
+
+Runs the package unit tests on the iOS Simulator, including iOS-only APIs such as `manageSubscriptionsSheet`.
+
+```sh
+xcodebuild test \
+  -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
+  -scheme StoreKitHost \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+  -parallel-testing-enabled NO
+```
+
+Runs the application-hosted `StoreKitTest` suite on the iOS Simulator with parallel testing disabled.
 
 ### Validation
 
 For Swift source changes, run `swift test` unless the change is documentation-only. For changes touching package
 configuration, public API, Observation behavior, or StoreKit-facing helpers, run `swift build`, `swift test`, and
-`swift test -c release`.
+`swift test -c release`. Also run the iOS Simulator package suite when touching iOS-only APIs or SwiftUI conveniences,
+and run the `StoreKitHost` suite when touching StoreKit product loading, purchase handling, or transaction processing.
 
 Use `git diff --check` before committing documentation or source edits.
 
-CI runs `swift build`, `swift test`, and `swift test -c release` on macOS for pushes to `main` and every pull request through
-`.github/workflows/ci.yml`.
+CI runs on `macos-26` with Xcode 26.4.1 for pushes to `main` and every pull request through `.github/workflows/ci.yml`,
+executing `swift build`, `swift test --enable-code-coverage`, `swift test -c release`, the `Entitlements-Package` scheme
+on iOS Simulator, and the `StoreKitHost` scheme on iOS Simulator with `-parallel-testing-enabled NO`.
 
 ## Programming
 
@@ -278,13 +304,22 @@ shared fixtures through `init(configuration:)` (see `makeAuthority`) and keep de
 overlapping passes, cancellation, finishing, and hosted SwiftUI lifecycle tests. Fixed-count yields do not establish
 those boundaries.
 
-Some StoreKit paths cannot be exercised in this SwiftPM target because `Product`, a verified
-`Product.PurchaseResult.success(_:)` payload, and a live injected `PurchaseAction` cannot be constructed here (tests can
-construct `.pending` and `.userCancelled` purchase results directly). Two paths need an app-hosted `StoreKitTest` suite.
-To verify the successful typed `PurchaseAction` path, which must process the result through the authority before
-returning, load products, leave background observation off, invoke the typed action, and assert access and the cache
-write on return. To verify real `Product.SubscriptionInfo.Status.updates` timing, keep the authority started so its
-observer is running and assert that subscription status transitions trigger reconciliation.
+Keep the two test suites distinct:
+
+- **Package unit tests (`Tests/EntitlementsTests/`)**: Run via `swift test` on macOS (including real SwiftUI view
+  coverage) and via `xcodebuild test -scheme Entitlements-Package` on the iOS Simulator (including iOS-only APIs such as
+  `manageSubscriptionsSheet`). These use `TransactionFixture` because `SKTestSession` live purchases do not work in a
+  hostless SwiftPM test bundle, and `Product`, verified `Product.PurchaseResult.success(_:)` payloads, and a live
+  injected `PurchaseAction` cannot be constructed there (tests can still construct `.pending` and `.userCancelled`
+  purchase results directly).
+- **Hosted StoreKit tests (`Tests/StoreKitHost/StoreKitHost.xcodeproj`, scheme `StoreKitHost`)**: An iOS Simulator host
+  app backed by a local `.storekit` configuration, requiring no Apple ID or signing team. Always pass
+  `-parallel-testing-enabled NO` because `SKTestSession` instances configure a shared StoreKit test environment and
+  settings-mutating tests must run serially. This suite verifies real `Product.products` loading, non-consumable,
+  non-renewing, and auto-renewable purchases, verified and unverified outcomes, the environment `PurchaseAction` path
+  returning only after granting access and writing the cache, and simulated subscription expiration with observation
+  running, though it cannot attribute an individual delivery exclusively to `Product.SubscriptionInfo.Status.updates`
+  (that path is tested independently with unit fixtures).
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.

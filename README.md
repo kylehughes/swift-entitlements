@@ -163,8 +163,8 @@ products your targets use. `Entitlements` depends on
 
 `View.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)` is unavailable on macOS, tvOS,
 and watchOS, so among declared platforms it is available only on iOS. Automated checks in
-[CI](.github/workflows/ci.yml) run on macOS 26 with Xcode 26.4.1 and do not execute tests on an
-iOS runtime.
+[CI](.github/workflows/ci.yml) run on macOS 26 with Xcode 26.4.1, executing the macOS package tests
+and the iOS Simulator package and hosted `StoreKitTest` suites.
 
 ## Modeling products, entitlements, and features
 
@@ -590,12 +590,31 @@ result, and a cancelled or unfinished newer load does not block an older load fr
 
 ## Development
 
-Run validation from the package root.
+Run the package unit tests (fixture-backed core and SwiftUI coverage) on macOS from the package
+root:
 
 ```sh
 swift build
 swift test
 swift test -c release
+```
+
+To run the package unit tests on an iOS Simulator (including iOS-only APIs such as
+`manageSubscriptionsSheet`), or to run the application-hosted `StoreKitTest` suite in
+`Tests/StoreKitHost/StoreKitHost.xcodeproj` (which exercises local StoreKit products and
+environment `PurchaseAction` purchases against a `.storekit` configuration without an Apple ID or
+signing team):
+
+```sh
+xcodebuild test \
+  -scheme Entitlements-Package \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
+
+xcodebuild test \
+  -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
+  -scheme StoreKitHost \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+  -parallel-testing-enabled NO
 ```
 
 `Package.resolved` is generated locally by SwiftPM and is ignored by Git.

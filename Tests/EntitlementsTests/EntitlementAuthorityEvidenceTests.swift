@@ -253,6 +253,37 @@ struct EntitlementAuthorityEvidenceTests {
         #expect(messages.contains { $0.contains("without an app-supplied expiration date") })
     }
 
+    @Test("An undeliverable non-renewing subscription stays unfinished even when newer support exists for the product")
+    func undeliverableNonRenewingSubscriptionStaysUnfinishedAlongsideNewerSupport() async {
+        var finishCount = 0
+        let authority = EntitlementAuthority(configuration: makeConfiguration(
+            shouldLoadCurrentEntitlementsFromStoreKit: { false }
+        ))
+        let activePass = TransactionFixture(
+            expirationDate: .now.addingTimeInterval(3600),
+            id: 2,
+            productType: .nonRenewable,
+            purchaseDate: Date(timeIntervalSince1970: 200)
+        )
+        let missingCutoffPass = TransactionFixture(
+            id: 1,
+            onFinish: { finishCount += 1 },
+            productType: .nonRenewable,
+            purchaseDate: Date(timeIntervalSince1970: 100)
+        )
+        authority.resolve(activePass, mappedTo: .pro)
+
+        let finishTasks = await authority.processTransactionEvent(
+            .verified(missingCutoffPass, mappedTo: .pro),
+            refreshingWith: transactionResults([])
+        )
+
+        #expect(finishTasks.isEmpty)
+        #expect(finishCount == 0)
+        #expect(authority.has(.pro))
+        #expect(authority.hasPurchased(.monthly))
+    }
+
     @Test("A non-renewing subscription grants access until its app-supplied cutoff")
     func nonRenewingSubscriptionGrantsUntilCutoff() {
         let authority = EntitlementAuthority(configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }))

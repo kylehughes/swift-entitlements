@@ -133,6 +133,62 @@ struct SwiftUIConvenienceTests {
         _ = WrapperConvenienceView()
     }
 
+    @Test("Entitled and EntitledFeature resolve environment authority state across replacements")
+    func wrappersResolveEnvironmentAuthorityStateAcrossReplacements() throws {
+        let locked = makeAuthority(holding: [])
+        let pro = makeAuthority(holding: [.pro])
+        let lifetime = makeAuthority(holding: [.lifetime])
+        var snapshots: [WrapperResolutionSnapshot] = []
+
+        func makeContent(for authority: EntitlementAuthority<TestEntitlement>) -> some View {
+            WrapperResolutionProbe { snapshots.append($0) }
+                .environment(authority)
+        }
+
+        let renderer = ImageRenderer(content: makeContent(for: locked))
+        _ = try #require(renderer.cgImage)
+        let lockedSnapshot = try #require(snapshots.last)
+        #expect(lockedSnapshot.proValue == .pro)
+        #expect(!lockedSnapshot.proIsEntitled)
+        #expect(lockedSnapshot.proIsNotEntitled)
+        #expect(lockedSnapshot.syncValue == .sync)
+        #expect(!lockedSnapshot.syncStoreEntitled)
+        #expect(lockedSnapshot.syncStoreNotEntitled)
+        #expect(lockedSnapshot.syncAlternativeEntitled)
+        #expect(lockedSnapshot.exportValue == .export)
+        #expect(!lockedSnapshot.exportStoreEntitled)
+        #expect(lockedSnapshot.exportAlternativeEntitled)
+        #expect(lockedSnapshot.archiveValue == .archive)
+        #expect(!lockedSnapshot.archiveIsEntitled)
+        #expect(lockedSnapshot.archiveIsNotEntitled)
+
+        renderer.content = makeContent(for: pro)
+        _ = try #require(renderer.cgImage)
+        let proSnapshot = try #require(snapshots.last)
+        #expect(proSnapshot.proIsEntitled)
+        #expect(!proSnapshot.proIsNotEntitled)
+        #expect(proSnapshot.syncStoreEntitled)
+        #expect(!proSnapshot.syncStoreNotEntitled)
+        #expect(proSnapshot.syncAlternativeEntitled)
+        #expect(proSnapshot.exportStoreEntitled)
+        #expect(proSnapshot.exportAlternativeEntitled)
+        #expect(!proSnapshot.archiveIsEntitled)
+        #expect(proSnapshot.archiveIsNotEntitled)
+
+        renderer.content = makeContent(for: lifetime)
+        _ = try #require(renderer.cgImage)
+        let lifetimeSnapshot = try #require(snapshots.last)
+        #expect(!lifetimeSnapshot.proIsEntitled)
+        #expect(lifetimeSnapshot.proIsNotEntitled)
+        #expect(!lifetimeSnapshot.syncStoreEntitled)
+        #expect(lifetimeSnapshot.syncStoreNotEntitled)
+        #expect(lifetimeSnapshot.syncAlternativeEntitled)
+        #expect(lifetimeSnapshot.exportStoreEntitled)
+        #expect(lifetimeSnapshot.exportAlternativeEntitled)
+        #expect(lifetimeSnapshot.archiveIsEntitled)
+        #expect(!lifetimeSnapshot.archiveIsNotEntitled)
+    }
+
     @Test("Purchasing a feature resolver without a loaded product reports its preferred entitlement")
     func purchasingFeatureResolverWithoutLoadedProductReportsPreferredEntitlement() async {
         let purchase = EnvironmentValues().purchase
@@ -222,6 +278,19 @@ struct SwiftUIConvenienceTests {
         }
     }
 
+    @Test("Throwing entitlement purchases without a loaded product throw an unavailable product error")
+    func throwingEntitlementPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
+        let authority = makeAuthority()
+        let purchase = EnvironmentValues().purchase
+
+        do {
+            _ = try await purchase(TestEntitlement.pro, with: authority)
+            Issue.record("Purchasing an entitlement without a loaded product should throw.")
+        } catch {
+            expectProductUnavailable(error, productName: "Pro")
+        }
+    }
+
     @Test("Throwing purchases without a loaded product throw an unavailable product error")
     func throwingPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
         let authority = makeAuthority()
@@ -234,6 +303,26 @@ struct SwiftUIConvenienceTests {
             expectProductUnavailable(error, productName: "com.example.entitlements.yearly")
         }
     }
+
+    #if !os(macOS) && !os(tvOS) && !os(watchOS)
+    @Test("Views can present subscription management sheets for typed subscription group identifiers")
+    func viewsCanPresentSubscriptionManagementSheetsForTypedSubscriptionGroupIdentifiers() {
+        enum SubscriptionGroupID: String {
+            case pro = "com.example.entitlements.pro"
+        }
+
+        var isPresented = false
+        let binding = Binding(
+            get: { isPresented },
+            set: { isPresented = $0 }
+        )
+
+        _ = EmptyView().manageSubscriptionsSheet(
+            isPresented: binding,
+            subscriptionGroupID: SubscriptionGroupID.pro
+        )
+    }
+    #endif
 
     private func expectProductUnavailable(_ result: EntitlementPurchaseResult, productName: String) {
         switch result {
@@ -265,5 +354,59 @@ private struct WrapperConvenienceView: View {
         EmptyView()
             .animation(onPurchaseOf: entitlement)
             .animation(onPurchaseOf: feature)
+    }
+}
+
+private struct WrapperResolutionSnapshot {
+    let proValue: TestEntitlement
+    let proIsEntitled: Bool
+    let proIsNotEntitled: Bool
+    let syncValue: TestFeature
+    let syncStoreEntitled: Bool
+    let syncStoreNotEntitled: Bool
+    let syncAlternativeEntitled: Bool
+    let exportValue: TestFeature
+    let exportStoreEntitled: Bool
+    let exportAlternativeEntitled: Bool
+    let archiveValue: StoreOnlyFeature
+    let archiveIsEntitled: Bool
+    let archiveIsNotEntitled: Bool
+}
+
+@MainActor
+private struct WrapperResolutionProbe: View {
+    let onRead: @MainActor (WrapperResolutionSnapshot) -> Void
+
+    @Entitled(entitlement: TestEntitlement.pro)
+    private var proEntitlement
+
+    @Entitled(feature: TestFeature.sync)
+    private var syncFeature
+
+    @EntitledFeature(TestFeature.export)
+    private var exportFeature
+
+    @EntitledFeature(feature: StoreOnlyFeature.archive)
+    private var archiveFeature
+
+    var body: some View {
+        let _ = onRead(
+            WrapperResolutionSnapshot(
+                proValue: proEntitlement.value,
+                proIsEntitled: proEntitlement.isEntitled(),
+                proIsNotEntitled: proEntitlement.isNotEntitled(),
+                syncValue: syncFeature.value,
+                syncStoreEntitled: syncFeature.isEntitled(given: false),
+                syncStoreNotEntitled: syncFeature.isNotEntitled(given: false),
+                syncAlternativeEntitled: syncFeature.isEntitled(given: true),
+                exportValue: exportFeature.value,
+                exportStoreEntitled: exportFeature.isEntitled(given: false),
+                exportAlternativeEntitled: exportFeature.isEntitled(given: true),
+                archiveValue: archiveFeature.value,
+                archiveIsEntitled: archiveFeature.isEntitled(),
+                archiveIsNotEntitled: archiveFeature.isNotEntitled()
+            )
+        )
+        Color.black.frame(width: 1, height: 1)
     }
 }

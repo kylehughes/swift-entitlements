@@ -1,0 +1,281 @@
+//
+//  Copyright © 2026 Kyle Hughes. All rights reserved.
+//
+
+import Entitlements
+import Observation
+import StoreKit
+import Synchronization
+import Testing
+
+@MainActor
+@Suite("Entitlement Authority Product Loading", .timeLimit(.minutes(1)))
+struct EntitlementAuthorityProductLoadingTests {
+    @Test("Refreshing products requests all configured identifiers and publishes the loaded result")
+    func refreshProductsRequestsAllConfiguredIdentifiers() async {
+        let requestedIDs = Mutex<Set<String>>([])
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { ids in
+                requestedIDs.withLock { $0 = ids }
+                return []
+            })
+        )
+
+        await authority.refreshProducts()
+
+        #expect(requestedIDs.withLock { $0 } == TestProductIdentifier.allIDs)
+        #expect(authority.products.isSuccess)
+    }
+
+    @Test("A failed initial product refresh records the thrown error")
+    func failedInitialProductRefreshRecordsFailure() async {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                throw TestFailure()
+            })
+        )
+
+        await authority.refreshProducts()
+
+        switch authority.products {
+        case let .completed(.failure(error)):
+            #expect(error is TestFailure)
+        default:
+            Issue.record("Expected product loading to fail with TestFailure.")
+        }
+        #expect(authority.product(for: TestProductIdentifier.monthly) == nil)
+    }
+
+    @Test("A failed product refresh preserves previously loaded products without writing product state")
+    func failedProductRefreshPreservesPreviouslyLoadedProducts() async {
+        let state = Mutex((shouldFail: false, calls: 0))
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                let shouldFail = state.withLock { current -> Bool in
+                    current.calls += 1
+                    return current.shouldFail
+                }
+                if shouldFail {
+                    throw TestFailure()
+                }
+                return []
+            })
+        )
+
+        await authority.refreshProducts()
+        #expect(authority.products.isSuccess)
+
+        let didWriteProducts = Mutex(false)
+        withObservationTracking {
+            _ = authority.products
+        } onChange: {
+            didWriteProducts.withLock { $0 = true }
+        }
+
+        state.withLock { $0.shouldFail = true }
+        await authority.refreshProducts()
+
+        #expect(state.withLock { $0.calls } == 2)
+        #expect(authority.products.isSuccess)
+        #expect(!didWriteProducts.withLock { $0 })
+    }
+
+    @Test("Cancelling an in-flight product refresh leaves product state unchanged")
+    func cancelledProductRefreshLeavesProductStateUnchanged() async throws {
+        let entered = TestSignal()
+        let gate = ProductLoadGate(entered: entered)
+        let callIndex = Mutex(0)
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                let index = callIndex.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                if index == 1 {
+                    return try await gate.wait()
+                }
+                return []
+            })
+        )
+
+        let didWriteProducts = Mutex(false)
+        withObservationTracking {
+            _ = authority.products
+        } onChange: {
+            didWriteProducts.withLock { $0 = true }
+        }
+
+        let refreshTask = Task { await authority.refreshProducts() }
+        defer {
+            refreshTask.cancel()
+            gate.resolve(with: .failure(CancellationError()))
+        }
+
+        try #require(await entered.wait())
+        refreshTask.cancel()
+        await refreshTask.value
+
+        #expect(authority.products.isInProgress)
+        #expect(!didWriteProducts.withLock { $0 })
+
+        await authority.refreshProducts()
+        #expect(authority.products.isSuccess)
+    }
+
+    @Test("An older product refresh finishing after a newer refresh does not replace or rewrite the newer state")
+    func olderProductRefreshDoesNotOverwriteNewerResult() async throws {
+        let firstEntered = TestSignal()
+        let secondEntered = TestSignal()
+        let firstGate = ProductLoadGate(entered: firstEntered)
+        let secondGate = ProductLoadGate(entered: secondEntered)
+        let callIndex = Mutex(0)
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                let index = callIndex.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                return try await (index == 1 ? firstGate : secondGate).wait()
+            })
+        )
+
+        let older = Task { await authority.refreshProducts() }
+        var newer: Task<Void, Never>?
+        defer {
+            older.cancel()
+            newer?.cancel()
+            firstGate.resolve(with: .failure(CancellationError()))
+            secondGate.resolve(with: .failure(CancellationError()))
+        }
+
+        try #require(await firstEntered.wait())
+
+        let secondTask = Task { await authority.refreshProducts() }
+        newer = secondTask
+        try #require(await secondEntered.wait())
+
+        secondGate.resolve(with: .failure(NewerProductFailure()))
+        await secondTask.value
+
+        let didWriteProducts = Mutex(false)
+        withObservationTracking {
+            _ = authority.products
+        } onChange: {
+            didWriteProducts.withLock { $0 = true }
+        }
+
+        firstGate.resolve(with: .success([]))
+        await older.value
+
+        switch authority.products {
+        case let .completed(.failure(error)):
+            #expect(error is NewerProductFailure)
+        default:
+            Issue.record("Expected the newer product failure to remain published.")
+        }
+        #expect(!didWriteProducts.withLock { $0 })
+    }
+
+    @Test("A cancelled newer product refresh does not block an older in-flight refresh from applying")
+    func cancelledNewerProductRefreshDoesNotBlockOlderRefresh() async throws {
+        let firstEntered = TestSignal()
+        let secondEntered = TestSignal()
+        let firstGate = ProductLoadGate(entered: firstEntered)
+        let secondGate = ProductLoadGate(entered: secondEntered)
+        let callIndex = Mutex(0)
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                let index = callIndex.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                return try await (index == 1 ? firstGate : secondGate).wait()
+            })
+        )
+
+        let older = Task { await authority.refreshProducts() }
+        var newer: Task<Void, Never>?
+        defer {
+            older.cancel()
+            newer?.cancel()
+            firstGate.resolve(with: .failure(CancellationError()))
+            secondGate.resolve(with: .failure(CancellationError()))
+        }
+
+        try #require(await firstEntered.wait())
+
+        let secondTask = Task { await authority.refreshProducts() }
+        newer = secondTask
+        try #require(await secondEntered.wait())
+
+        secondTask.cancel()
+        await secondTask.value
+        #expect(authority.products.isInProgress)
+
+        firstGate.resolve(with: .success([]))
+        await older.value
+
+        #expect(authority.products.isSuccess)
+    }
+}
+
+private struct NewerProductFailure: Error {
+}
+
+private final class ProductLoadGate: Sendable {
+    private struct State: Sendable {
+        var continuation: CheckedContinuation<[Product], any Error>?
+        var outcome: Result<[Product], any Error>?
+    }
+
+    private let entered: TestSignal
+    private let state = Mutex(State())
+
+    init(entered: TestSignal) {
+        self.entered = entered
+    }
+
+    func wait() async throws -> [Product] {
+        await entered.signal()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let immediate: Result<[Product], any Error>? = state.withLock { state in
+                    if let outcome = state.outcome {
+                        return outcome
+                    }
+                    if Task.isCancelled {
+                        let cancelled: Result<[Product], any Error> = .failure(CancellationError())
+                        state.outcome = cancelled
+                        return cancelled
+                    }
+                    state.continuation = continuation
+                    return nil
+                }
+                if let immediate {
+                    continuation.resume(with: immediate)
+                }
+            }
+        } onCancel: {
+            resolve(with: .failure(CancellationError()))
+        }
+    }
+
+    func resolve(with outcome: Result<[Product], any Error>) {
+        let continuation: CheckedContinuation<[Product], any Error>? = state.withLock { state in
+            guard state.outcome == nil else {
+                return nil
+            }
+            state.outcome = outcome
+            let pending = state.continuation
+            state.continuation = nil
+            return pending
+        }
+        continuation?.resume(with: outcome)
+    }
+}

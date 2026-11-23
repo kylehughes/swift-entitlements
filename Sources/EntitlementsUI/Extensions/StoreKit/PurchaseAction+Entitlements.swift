@@ -210,9 +210,19 @@ extension PurchaseAction {
         guard let product = entitlementAuthority.product(for: productIdentifier) else {
             throw .productUnavailable(productName: productName)
         }
+        return try await Self.performPurchase(
+            { try await self(product) },
+            processingWith: { await entitlementAuthority.process($0) }
+        )
+    }
+
+    static func performPurchase(
+        _ purchase: () async throws -> Product.PurchaseResult,
+        processingWith process: (Product.PurchaseResult) async -> Void
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
         do {
-            let result = try await self(product)
-            await entitlementAuthority.process(result)
+            let result = try await purchase()
+            await process(result)
             return result
         } catch StoreKitError.userCancelled {
             // Some platforms throw `StoreKitError.userCancelled` instead of returning

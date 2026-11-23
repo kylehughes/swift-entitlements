@@ -7,6 +7,7 @@ import Entitlements
 import EntitlementsUI
 import Foundation
 import StoreKit
+import Synchronization
 
 enum TestProductIdentifier: String, CaseIterable, StoreProductIdentifier {
     case lifetime = "com.example.entitlements.lifetime"
@@ -270,5 +271,125 @@ func transactionResults(_ results: [TestTransactionResult]) -> AsyncStream<TestT
             continuation.yield(result)
         }
         continuation.finish()
+    }
+}
+
+func makeStoreBoundary<Entitlement: StoreEntitlement>(
+    currentEntitlements: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.EntitlementStream = {
+        AsyncStream { $0.finish() }
+    },
+    loadProducts: @escaping @Sendable (Set<String>) async throws -> [Product] = { _ in [] },
+    statusUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.StatusStream = {
+        AsyncStream { $0.finish() }
+    },
+    transactionUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.TransactionUpdateStream = {
+        AsyncStream { $0.finish() }
+    }
+) -> EntitlementAuthority<Entitlement>.StoreBoundary {
+    .init(
+        currentEntitlements: currentEntitlements,
+        loadProducts: loadProducts,
+        statusUpdates: statusUpdates,
+        transactionUpdates: transactionUpdates
+    )
+}
+
+/// An async sequence that delivers yielded elements even after task cancellation and signals iterator attachment and exit.
+final class GatedAsyncSequence<Element: Sendable>: AsyncSequence, Sendable {
+    typealias Failure = Never
+
+    private struct State: Sendable {
+        var buffer: [Element] = []
+        var isFinished = false
+        var waitingContinuation: CheckedContinuation<Element?, Never>?
+    }
+
+    private enum NextAction {
+        case resume(Element?)
+        case suspend
+    }
+
+    private let onConsumerWaiting: @Sendable () -> Void
+    private let onIteratorDeinit: @Sendable () -> Void
+    private let state = Mutex(State())
+
+    init(
+        onConsumerWaiting: @escaping @Sendable () -> Void = {},
+        onIteratorDeinit: @escaping @Sendable () -> Void = {}
+    ) {
+        self.onConsumerWaiting = onConsumerWaiting
+        self.onIteratorDeinit = onIteratorDeinit
+    }
+
+    struct AsyncIterator: AsyncIteratorProtocol {
+        fileprivate let lifetime: IteratorLifetime
+        fileprivate let sequence: GatedAsyncSequence<Element>
+
+        func next() async -> Element? {
+            await sequence.nextElement()
+        }
+    }
+
+    func makeAsyncIterator() -> AsyncIterator {
+        AsyncIterator(lifetime: IteratorLifetime(onDeinit: onIteratorDeinit), sequence: self)
+    }
+
+    func yield(_ element: Element) {
+        let continuation: CheckedContinuation<Element?, Never>? = state.withLock { state in
+            guard !state.isFinished else {
+                return nil
+            }
+            if let waiting = state.waitingContinuation {
+                state.waitingContinuation = nil
+                return waiting
+            }
+            state.buffer.append(element)
+            return nil
+        }
+        continuation?.resume(returning: element)
+    }
+
+    func finish() {
+        let continuation: CheckedContinuation<Element?, Never>? = state.withLock { state in
+            state.isFinished = true
+            let waiting = state.waitingContinuation
+            state.waitingContinuation = nil
+            return waiting
+        }
+        continuation?.resume(returning: nil)
+    }
+
+    private func nextElement() async -> Element? {
+        await withCheckedContinuation { continuation in
+            let action: NextAction = state.withLock { state in
+                if !state.buffer.isEmpty {
+                    return .resume(state.buffer.removeFirst())
+                }
+                if state.isFinished {
+                    return .resume(nil)
+                }
+                precondition(state.waitingContinuation == nil, "GatedAsyncSequence supports one consumer at a time.")
+                state.waitingContinuation = continuation
+                return .suspend
+            }
+            switch action {
+            case let .resume(element):
+                continuation.resume(returning: element)
+            case .suspend:
+                onConsumerWaiting()
+            }
+        }
+    }
+}
+
+private final class IteratorLifetime: Sendable {
+    private let onDeinit: @Sendable () -> Void
+
+    init(onDeinit: @escaping @Sendable () -> Void) {
+        self.onDeinit = onDeinit
+    }
+
+    deinit {
+        onDeinit()
     }
 }

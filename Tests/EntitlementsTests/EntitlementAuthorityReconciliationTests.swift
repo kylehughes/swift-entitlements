@@ -392,9 +392,236 @@ struct EntitlementAuthorityReconciliationTests {
         #expect(authority.has(.pro))
         #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
     }
+
+    @Test("A superseded scan exits when another element arrives without processing or finishing it")
+    func supersededScanExitsOnLateElementWithoutProcessing() async throws {
+        let checkpoint = TestSignal()
+        let iteratorExited = TestSignal()
+        let recorder = EntitlementStateRecorder()
+        var loggedMessages: [String] = []
+        var firstFinishCount = 0
+        let authority = EntitlementAuthority(configuration: makeConfiguration(
+            cachedEntitlements: .inProgress,
+            recorder: recorder,
+            logDebug: { message in
+                loggedMessages.append(message)
+                if message.contains("transaction-checkpoint") {
+                    checkpoint.signal()
+                }
+            }
+        ))
+        let sequence = GatedAsyncSequence<TestTransactionResult>(
+            onIteratorDeinit: { Task { @MainActor in iteratorExited.signal() } }
+        )
+        let superseded = Task { await authority.processCurrentEntitlements(sequence) }
+        defer {
+            superseded.cancel()
+            sequence.finish()
+        }
+
+        sequence.yield(.verified(TransactionFixture(id: 1, onFinish: { firstFinishCount += 1 }), mappedTo: .pro))
+        sequence.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
+        try #require(await checkpoint.wait())
+
+        await authority.processCurrentEntitlements(transactionResults([
+            .verified(TransactionFixture(id: 2, productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
+        ]))
+
+        // Yielding a late unverified element must terminate the loop before entering `switch result` and before EOF.
+        sequence.yield(.unverified(TransactionFixture(), mappedTo: nil, error: LateSupersededError()))
+
+        try #require(await iteratorExited.wait())
+        let finishTasks = await superseded.value
+        #expect(finishTasks.isEmpty)
+        #expect(firstFinishCount == 0)
+        #expect(!loggedMessages.contains { $0.contains("late-superseded-error") })
+        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(recorder.values.map(\.completedEntitlements) == [[.lifetime]])
+    }
+
+    @Test("A cancelled scan exits when another element arrives and publishes any deferred withdrawal")
+    func cancelledScanExitsOnLateElementAndPublishesDeferredWithdrawal() async throws {
+        let checkpoint = TestSignal()
+        let waitingForNext = TestSignal()
+        let iteratorExited = TestSignal()
+        var lateFinishCount = 0
+        let authority = EntitlementAuthority(configuration: makeConfiguration(
+            cachedEntitlements: .inProgress,
+            logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
+        ))
+        let lifetime = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
+        await authority.processCurrentEntitlements(transactionResults([.verified(lifetime, mappedTo: .lifetime)]))
+        var refund = lifetime
+        refund.revocationDate = .now
+
+        let sequence = GatedAsyncSequence<TestTransactionResult>(
+            onConsumerWaiting: { Task { @MainActor in waitingForNext.signal() } },
+            onIteratorDeinit: { Task { @MainActor in iteratorExited.signal() } }
+        )
+        sequence.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
+        let operation = Task {
+            await authority.processTransactionEvent(.verified(refund, mappedTo: .lifetime), refreshingWith: sequence)
+        }
+        defer {
+            operation.cancel()
+            sequence.finish()
+        }
+
+        try #require(await checkpoint.wait())
+        try #require(await waitingForNext.wait())
+        #expect(authority.has(.lifetime))
+
+        operation.cancel()
+        sequence.yield(.verified(TransactionFixture(id: 2, onFinish: { lateFinishCount += 1 }), mappedTo: .pro))
+
+        try #require(await iteratorExited.wait())
+        let finishTasks = await operation.value
+        for finishTask in finishTasks {
+            await finishTask.value
+        }
+
+        #expect(!authority.has(.lifetime))
+        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.has(.pro))
+        #expect(lateFinishCount == 0)
+    }
+
+    @Test("A lagging snapshot does not restore a refunded transaction with an older or equal signing date", arguments: [false, true])
+    func laggingSnapshotDoesNotRestoreRefundedTransaction(sameSignedDate: Bool) async {
+        var laggingFinishCount = 0
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let purchaseDate = Date(timeIntervalSince1970: 100)
+        let revocationDate = Date(timeIntervalSince1970: 200)
+        let original = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: purchaseDate
+        )
+        var refund = original
+        refund.revocationDate = revocationDate
+        await authority.processCurrentEntitlements(transactionResults([.verified(original, mappedTo: .lifetime)]))
+        await authority.processTransactionEvent(
+            .verified(refund, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        )
+        #expect(!authority.has(.lifetime))
+
+        var laggingOriginal = original
+        if sameSignedDate {
+            laggingOriginal.signedDateOverride = revocationDate
+        }
+        laggingOriginal.onFinish = { laggingFinishCount += 1 }
+        let finishTasks = await authority.processCurrentEntitlements(transactionResults([
+            .verified(laggingOriginal, mappedTo: .lifetime),
+        ]))
+        for finishTask in finishTasks {
+            await finishTask.value
+        }
+
+        #expect(!authority.has(.lifetime))
+        #expect(!authority.hasPurchased(.lifetime))
+        #expect(laggingFinishCount == 1)
+    }
+
+    @Test("A lagging snapshot does not restore an older purchase after a newer purchase of the same product was refunded")
+    func laggingSnapshotDoesNotRestoreOlderPurchaseAfterNewerRefund() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let older = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100)
+        )
+        var newer = TransactionFixture(
+            id: 2,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 200)
+        )
+        await authority.processCurrentEntitlements(transactionResults([.verified(newer, mappedTo: .lifetime)]))
+        newer.revocationDate = Date(timeIntervalSince1970: 300)
+        await authority.processTransactionEvent(
+            .verified(newer, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        )
+
+        await authority.processCurrentEntitlements(transactionResults([.verified(older, mappedTo: .lifetime)]))
+
+        #expect(!authority.has(.lifetime))
+        #expect(!authority.hasPurchased(.lifetime))
+    }
+
+    @Test("A snapshot with a later-signed reversal or newer repurchase restores a refunded product")
+    func newerSnapshotEvidenceRestoresRefundedProduct() async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        var purchase = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100)
+        )
+        await authority.processCurrentEntitlements(transactionResults([.verified(purchase, mappedTo: .lifetime)]))
+        purchase.revocationDate = Date(timeIntervalSince1970: 200)
+        await authority.processTransactionEvent(
+            .verified(purchase, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        )
+        #expect(!authority.has(.lifetime))
+
+        var reversal = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100)
+        )
+        reversal.signedDateOverride = Date(timeIntervalSince1970: 300)
+        await authority.processCurrentEntitlements(transactionResults([.verified(reversal, mappedTo: .lifetime)]))
+        #expect(authority.has(.lifetime))
+        #expect(authority.hasPurchased(.lifetime))
+
+        purchase.revocationDate = Date(timeIntervalSince1970: 400)
+        await authority.processTransactionEvent(
+            .verified(purchase, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        )
+        #expect(!authority.has(.lifetime))
+
+        let repurchase = TransactionFixture(
+            id: 2,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 500)
+        )
+        await authority.processCurrentEntitlements(transactionResults([.verified(repurchase, mappedTo: .lifetime)]))
+        #expect(authority.has(.lifetime))
+        #expect(authority.hasPurchased(.lifetime))
+    }
+
+    @Test("A single snapshot selects the later-signed revision of one transaction regardless of order", arguments: [false, true])
+    func singleSnapshotSelectsLaterSignedRevision(reverseOrder: Bool) async {
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let older = TestTransactionResult.verified(
+            TransactionFixture(id: 1, purchaseDate: Date(timeIntervalSince1970: 100)),
+            mappedTo: .pro
+        )
+        let newerRevoked = TestTransactionResult.verified(
+            TransactionFixture(
+                id: 1,
+                purchaseDate: Date(timeIntervalSince1970: 100),
+                revocationDate: Date(timeIntervalSince1970: 200)
+            ),
+            mappedTo: .pro
+        )
+
+        await authority.processCurrentEntitlements(
+            transactionResults(reverseOrder ? [newerRevoked, older] : [older, newerRevoked])
+        )
+
+        #expect(!authority.has(.pro))
+        #expect(!authority.hasPurchased(.monthly))
+    }
 }
 
 @MainActor
 private final class ReconciliationPolicy {
     var isEnabled = false
+}
+
+private struct LateSupersededError: Error, CustomStringConvertible {
+    var description: String { "late-superseded-error" }
 }
