@@ -724,8 +724,8 @@ extension StoreKitIntegrationTests.UIKit {
                 }
 
                 // Keep paywallPresenter alive so only observation cancellation can release the authority.
-                withExtendedLifetime(paywallPresenter) {}
                 try #require(await waitForState(true) { weakInteractiveAuthority == nil })
+                withExtendedLifetime(paywallPresenter) {}
 
                 // Programmatic dismissal via DismissTrackingHostingController.viewDidDisappear.
                 weak var weakProgrammaticAuthority: EntitlementAuthority<HostEntitlement>?
@@ -770,8 +770,8 @@ extension StoreKitIntegrationTests.UIKit {
                     #expect(presenter.presentedViewController == nil)
                 }
 
-                withExtendedLifetime(paywallPresenter) {}
                 try #require(await waitForState(true) { weakProgrammaticAuthority == nil })
+                withExtendedLifetime(paywallPresenter) {}
             }
         }
     }

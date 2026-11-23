@@ -249,10 +249,10 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
   and stays unfinished, while already revoked or upgraded transactions still settle and finish. Cutoffs are rechecked
   whenever access publishes.
 - Finish a mapped transaction only once its outcome is settled. Direct grants finish after publication, terminal
-  withdrawals finish once recorded, upgraded and stale revisions finish immediately, and past-expiry auto-renewable
-  updates finish only when a committed reconciliation settles their source (never when that pass is cancelled,
-  superseded, or leaves the source unverified). A withdrawal deferred to a cancelled reconciliation pass publishes on
-  cancellation.
+  withdrawals finish once recorded, upgraded and settled stale revisions finish immediately, and past-expiry
+  auto-renewable updates (including equal-revision redeliveries while awaiting confirmation) finish only when a
+  committed reconciliation settles their source (never when that pass is cancelled, superseded, or leaves the source
+  unverified). A withdrawal deferred to a cancelled reconciliation pass publishes on cancellation.
 - A past ordinary expiration date on an auto-renewable subscription does not establish loss of access. Verified
   current-entitlements membership includes billing grace, so an update carrying a past expiration date alone neither
   grants new access nor removes existing access. Upgraded (superseded) transactions never directly change access.
