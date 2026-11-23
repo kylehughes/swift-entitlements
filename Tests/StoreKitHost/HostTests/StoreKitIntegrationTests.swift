@@ -49,7 +49,7 @@ struct StoreKitIntegrationTests {
         }
     }
 
-    @Test("Typed PurchaseAction publishes access and writes cache before returning with observation off")
+    @Test("Typed PurchaseAction publishes access, attributes the purchase, and writes cache before returning, then finishes, with observation off")
     @MainActor
     func typedPurchaseActionPublishesAndCachesBeforeReturn() async throws {
         try await withStoreKitSession { _ in
@@ -535,9 +535,9 @@ struct StoreKitIntegrationTests {
             try session.expireSubscription(productIdentifier: productID)
 
             // StoreKitTest's expireSubscription updates currentEntitlements without reliably pushing a passive
-            // Product.SubscriptionInfo.Status.updates event across simulator SDKs; live status-update observation is
+            // Product.SubscriptionInfo.Status.updates event across simulator SDKs. Live status-update observation is
             // proven independently in EntitlementAuthorityObservationTests. Awaiting expiryWaiter after
-            // refreshEntitlements also settles cleanly if an observation-driven pass supersedes the explicit refresh.
+            // refreshEntitlements also settles when an observation-driven pass supersedes the explicit refresh.
             try #require(await waitForStoreEntitlement(productID, present: false))
             await authority.refreshEntitlements()
             try #require(await expiryWaiter.wait())

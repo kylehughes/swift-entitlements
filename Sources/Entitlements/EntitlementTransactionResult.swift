@@ -12,14 +12,18 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
 
     /// An unverified transaction, which never grants or revokes access.
     ///
-    /// During reconciliation, it preserves previously verified support for the same product and ownership source as
-    /// well as any already-held unattributed cached entitlement it maps to.
+    /// During reconciliation, it preserves active previously verified support for the same product and ownership
+    /// source as well as any already-held unattributed cached entitlement it maps to.
     case unverified(any EntitlementTransaction, mappedTo: Entitlement?, error: any Error)
 
-    /// Maps a StoreKit verification result, applying the app's cutoff to non-renewing subscriptions.
+    /// Maps a StoreKit verification result, applying the app's cutoff to verified, mapped non-renewing subscriptions.
+    ///
+    /// Unverified transactions, unmapped transactions, and other product types do not invoke
+    /// `nonRenewingSubscriptionExpirationDate`.
     ///
     /// - Parameter result: The StoreKit verification result to map.
-    /// - Parameter nonRenewingSubscriptionExpirationDate: The app's cutoff calculation for non-renewing subscriptions.
+    /// - Parameter nonRenewingSubscriptionExpirationDate: The app's cutoff calculation for verified, mapped
+    ///   non-renewing subscriptions.
     init(
         _ result: VerificationResult<Transaction>,
         nonRenewingSubscriptionExpirationDate: @Sendable (Transaction) -> Date?
@@ -31,10 +35,15 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
         )
     }
 
-    /// Maps a verification result over an entitlement transaction, applying the cutoff to non-renewing subscriptions.
+    /// Maps a verification result over an entitlement transaction, applying the cutoff to verified, mapped
+    /// non-renewing subscriptions.
+    ///
+    /// Unverified transactions, unmapped transactions, and other product types do not invoke
+    /// `nonRenewingSubscriptionExpirationDate`.
     ///
     /// - Parameter result: The verification result to map.
-    /// - Parameter nonRenewingSubscriptionExpirationDate: The cutoff calculation for non-renewing subscriptions.
+    /// - Parameter nonRenewingSubscriptionExpirationDate: The cutoff calculation for verified, mapped non-renewing
+    ///   subscriptions.
     /// - Parameter mapEntitlement: Maps the transaction into an app-defined entitlement.
     package init<Base: EntitlementTransaction>(
         _ result: VerificationResult<Base>,

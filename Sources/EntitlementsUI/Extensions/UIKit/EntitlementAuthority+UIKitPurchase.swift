@@ -9,17 +9,24 @@ import StoreKit
 import UIKit
 
 extension EntitlementAuthority {
-    /// Purchases the preferred product for a feature's preferred entitlement in a view controller and returns the
-    /// purchase result.
+    /// Purchases the preferred product for a feature's preferred entitlement in a view controller and returns
+    /// StoreKit's purchase result.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead of
-    /// throwing.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up the preferred product for
+    /// `feature.entitlementRequirement.preferredEntitlement` in this authority. When StoreKit returns a result, awaits
+    /// `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
+    /// app-owned cache when the active entitlement set changes, even while observation is stopped. User cancellation
+    /// (including a thrown `StoreKitError.userCancelled`) returns `.userCancelled` instead of throwing. Missing
+    /// products (using the preferred entitlement's `title`) and purchase failures throw without updating authority
+    /// state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter viewController: The view controller in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
-    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
+    ///   `StoreKitError.userCancelled`.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in this authority or the purchase fails.
     public func purchase(
         _ feature: some EntitlementFeature<Entitlement>,
         confirmIn viewController: UIViewController,
@@ -32,15 +39,22 @@ extension EntitlementAuthority {
         )
     }
 
-    /// Purchases the preferred product for a feature's preferred entitlement in a view controller and returns the outcome
-    /// as a result.
+    /// Purchases the preferred product for a feature's preferred entitlement in a view controller and returns the
+    /// outcome as an `EntitlementPurchaseResult`.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.success(.userCancelled)`.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up the preferred product for
+    /// `feature.entitlementRequirement.preferredEntitlement` in this authority. When StoreKit returns a result, awaits
+    /// `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
+    /// app-owned cache when the active entitlement set changes, even while observation is stopped. User cancellation
+    /// (including a thrown `StoreKitError.userCancelled`) returns `.success(.userCancelled)`. Missing products (using
+    /// the preferred entitlement's `title`) and purchase failures return `.failure` without updating authority state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter viewController: The view controller in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
+    ///   `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func purchase(
         _ feature: some EntitlementFeature<Entitlement>,
@@ -52,16 +66,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases the preferred product for an entitlement in a view controller and returns the purchase result.
+    /// Purchases the preferred product for an entitlement in a view controller and returns StoreKit's purchase result.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead of
-    /// throwing.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `entitlement.preferredProductIdentifier`
+    /// in this authority. When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible
+    /// purchase updates access immediately and writes the app-owned cache when the active entitlement set changes,
+    /// even while observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.userCancelled` instead of throwing. Missing products (using `entitlement.title`) and purchase failures throw
+    /// without updating authority state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter viewController: The view controller in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
-    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
+    ///   `StoreKitError.userCancelled`.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in this authority or the purchase fails.
     public func purchase(
         _ entitlement: Entitlement,
         confirmIn viewController: UIViewController,
@@ -76,14 +96,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases the preferred product for an entitlement in a view controller and returns the outcome as a result.
+    /// Purchases the preferred product for an entitlement in a view controller and returns the outcome as an
+    /// `EntitlementPurchaseResult`.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.success(.userCancelled)`.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `entitlement.preferredProductIdentifier`
+    /// in this authority. When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible
+    /// purchase updates access immediately and writes the app-owned cache when the active entitlement set changes,
+    /// even while observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.success(.userCancelled)`. Missing products (using `entitlement.title`) and purchase failures return
+    /// `.failure` without updating authority state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter viewController: The view controller in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
+    ///   `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func purchase(
         _ entitlement: Entitlement,
@@ -95,16 +123,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases a specific product identifier in a view controller and returns the purchase result.
+    /// Purchases a specific product identifier in a view controller and returns StoreKit's purchase result.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead of
-    /// throwing.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `productIdentifier` in this authority.
+    /// When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible purchase updates
+    /// access immediately and writes the app-owned cache when the active entitlement set changes, even while
+    /// observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.userCancelled` instead of throwing. Missing products (using `productIdentifier.id` as `productName`) and
+    /// purchase failures throw without updating authority state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter viewController: The view controller in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
-    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
+    ///   `StoreKitError.userCancelled`.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in this authority or the purchase fails.
     public func purchase(
         _ productIdentifier: Entitlement.ProductIdentifier,
         confirmIn viewController: UIViewController,
@@ -119,14 +153,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases a specific product identifier in a view controller and returns the outcome as a result.
+    /// Purchases a specific product identifier in a view controller and returns the outcome as an
+    /// `EntitlementPurchaseResult`.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.success(.userCancelled)`.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `productIdentifier` in this authority.
+    /// When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible purchase updates
+    /// access immediately and writes the app-owned cache when the active entitlement set changes, even while
+    /// observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.success(.userCancelled)`. Missing products (using `productIdentifier.id` as `productName`) and purchase
+    /// failures return `.failure` without updating authority state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter viewController: The view controller in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
+    ///   `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func purchase(
         _ productIdentifier: Entitlement.ProductIdentifier,
@@ -138,16 +180,24 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases the preferred product for a feature's preferred entitlement in a scene and returns the purchase result.
+    /// Purchases the preferred product for a feature's preferred entitlement in a UIKit scene and returns StoreKit's
+    /// purchase result.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead of
-    /// throwing.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up the preferred product for
+    /// `feature.entitlementRequirement.preferredEntitlement` in this authority. When StoreKit returns a result, awaits
+    /// `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
+    /// app-owned cache when the active entitlement set changes, even while observation is stopped. User cancellation
+    /// (including a thrown `StoreKitError.userCancelled`) returns `.userCancelled` instead of throwing. Missing
+    /// products (using the preferred entitlement's `title`) and purchase failures throw without updating authority
+    /// state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
-    /// - Parameter scene: The scene in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
-    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
+    /// - Parameter scene: The UIKit scene in which StoreKit presents the purchase confirmation UI.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
+    ///   `StoreKitError.userCancelled`.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in this authority or the purchase fails.
     public func purchase(
         _ feature: some EntitlementFeature<Entitlement>,
         confirmIn scene: some UIScene,
@@ -160,15 +210,22 @@ extension EntitlementAuthority {
         )
     }
 
-    /// Purchases the preferred product for a feature's preferred entitlement in a scene and returns the outcome as a
-    /// result.
+    /// Purchases the preferred product for a feature's preferred entitlement in a UIKit scene and returns the outcome
+    /// as an `EntitlementPurchaseResult`.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.success(.userCancelled)`.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up the preferred product for
+    /// `feature.entitlementRequirement.preferredEntitlement` in this authority. When StoreKit returns a result, awaits
+    /// `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
+    /// app-owned cache when the active entitlement set changes, even while observation is stopped. User cancellation
+    /// (including a thrown `StoreKitError.userCancelled`) returns `.success(.userCancelled)`. Missing products (using
+    /// the preferred entitlement's `title`) and purchase failures return `.failure` without updating authority state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
-    /// - Parameter scene: The scene in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
+    /// - Parameter scene: The UIKit scene in which StoreKit presents the purchase confirmation UI.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
+    ///   `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func purchase(
         _ feature: some EntitlementFeature<Entitlement>,
@@ -180,16 +237,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases the preferred product for an entitlement in a scene and returns the purchase result.
+    /// Purchases the preferred product for an entitlement in a UIKit scene and returns StoreKit's purchase result.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead of
-    /// throwing.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `entitlement.preferredProductIdentifier`
+    /// in this authority. When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible
+    /// purchase updates access immediately and writes the app-owned cache when the active entitlement set changes,
+    /// even while observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.userCancelled` instead of throwing. Missing products (using `entitlement.title`) and purchase failures throw
+    /// without updating authority state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
-    /// - Parameter scene: The scene in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
-    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
+    /// - Parameter scene: The UIKit scene in which StoreKit presents the purchase confirmation UI.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
+    ///   `StoreKitError.userCancelled`.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in this authority or the purchase fails.
     public func purchase(
         _ entitlement: Entitlement,
         confirmIn scene: some UIScene,
@@ -204,14 +267,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases the preferred product for an entitlement in a scene and returns the outcome as a result.
+    /// Purchases the preferred product for an entitlement in a UIKit scene and returns the outcome as an
+    /// `EntitlementPurchaseResult`.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.success(.userCancelled)`.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `entitlement.preferredProductIdentifier`
+    /// in this authority. When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible
+    /// purchase updates access immediately and writes the app-owned cache when the active entitlement set changes,
+    /// even while observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.success(.userCancelled)`. Missing products (using `entitlement.title`) and purchase failures return
+    /// `.failure` without updating authority state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
-    /// - Parameter scene: The scene in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
+    /// - Parameter scene: The UIKit scene in which StoreKit presents the purchase confirmation UI.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
+    ///   `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func purchase(
         _ entitlement: Entitlement,
@@ -223,16 +294,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases a specific product identifier in a scene and returns the purchase result.
+    /// Purchases a specific product identifier in a UIKit scene and returns StoreKit's purchase result.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.userCancelled` instead of
-    /// throwing.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `productIdentifier` in this authority.
+    /// When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible purchase updates
+    /// access immediately and writes the app-owned cache when the active entitlement set changes, even while
+    /// observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.userCancelled` instead of throwing. Missing products (using `productIdentifier.id` as `productName`) and
+    /// purchase failures throw without updating authority state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
-    /// - Parameter scene: The scene in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
-    /// - Throws: An `EntitlementPurchaseError` when the product is unavailable or StoreKit reports a failure.
+    /// - Parameter scene: The UIKit scene in which StoreKit presents the purchase confirmation UI.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
+    ///   `StoreKitError.userCancelled`.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in this authority or the purchase fails.
     public func purchase(
         _ productIdentifier: Entitlement.ProductIdentifier,
         confirmIn scene: some UIScene,
@@ -247,14 +324,22 @@ extension EntitlementAuthority {
         }
     }
 
-    /// Purchases a specific product identifier in a scene and returns the outcome as a result.
+    /// Purchases a specific product identifier in a UIKit scene and returns the outcome as an
+    /// `EntitlementPurchaseResult`.
     ///
-    /// Processes the purchase result through this authority before returning, updating local state and writing the
-    /// app-owned cache when the active entitlement set changes. User cancellation returns `.success(.userCancelled)`.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Looks up `productIdentifier` in this authority.
+    /// When StoreKit returns a result, awaits `process(_:)` before returning. A verified, eligible purchase updates
+    /// access immediately and writes the app-owned cache when the active entitlement set changes, even while
+    /// observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
+    /// `.success(.userCancelled)`. Missing products (using `productIdentifier.id` as `productName`) and purchase
+    /// failures return `.failure` without updating authority state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
-    /// - Parameter scene: The scene in which StoreKit presents the purchase confirmation UI.
-    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit.
+    /// - Parameter scene: The UIKit scene in which StoreKit presents the purchase confirmation UI.
+    /// - Parameter options: Optional StoreKit purchase options forwarded unchanged to StoreKit. Defaults to an empty
+    ///   set.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
+    ///   `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func purchase(
         _ productIdentifier: Entitlement.ProductIdentifier,

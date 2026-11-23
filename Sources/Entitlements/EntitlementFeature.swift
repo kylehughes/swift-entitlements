@@ -5,15 +5,15 @@
 /// Describes an app feature whose availability is controlled by one or more StoreKit entitlements.
 ///
 /// Use a feature type when UI or business logic should ask about access to a capability rather than about the specific
-/// product that grants it. A feature can be unlocked by multiple entitlements and can optionally define a separate
-/// app-specific condition for non-StoreKit access.
+/// product that grants it. A feature can be unlocked by any of several entitlements and can optionally define a
+/// separate app-specific condition for non-StoreKit access.
 public protocol EntitlementFeature<Entitlement>: Sendable {
     /// The app-defined entitlement type used by this feature.
     associatedtype Entitlement: StoreEntitlement
 
     /// The condition to evaluate for feature entitlement when the required StoreKit entitlements are absent.
     ///
-    /// Use `Never` when a feature has no alternative access path.
+    /// Defaults to `Never` when a feature has no alternative access path.
     associatedtype AlternativeCondition = Never
 
     /// The StoreKit-backed requirement that unlocks this feature.
@@ -27,6 +27,8 @@ public protocol EntitlementFeature<Entitlement>: Sendable {
 
 extension EntitlementFeature {
     /// The entitlements that unlock this feature.
+    ///
+    /// Any active entitlement in this set grants StoreKit-backed access.
     @inlinable
     public var entitlements: Set<Entitlement> {
         entitlementRequirement.entitlements

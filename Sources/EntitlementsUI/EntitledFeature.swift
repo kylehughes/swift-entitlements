@@ -8,8 +8,8 @@ import SwiftUI
 /// Resolves an entitlement-backed feature from the SwiftUI environment.
 ///
 /// Use this wrapper when the feature type carries the app entitlement type through its `EntitlementFeature`
-/// conformance. Add an `EntitlementAuthority` for the matching entitlement type to the environment before reading this
-/// property wrapper.
+/// conformance. Install a matching `EntitlementAuthority` in the environment with `View.entitlementAuthority(_:)`,
+/// `.environment(_:)`, or `View.previewEntitlementAuthority(_:)` before reading this property wrapper.
 @propertyWrapper
 public struct EntitledFeature<Feature>: DynamicProperty where Feature: EntitlementFeature {
     @Entitled<Feature, Feature.Entitlement>
@@ -29,7 +29,10 @@ public struct EntitledFeature<Feature>: DynamicProperty where Feature: Entitleme
         _feature = Entitled(feature: feature)
     }
 
-    /// A resolver that evaluates the feature against the environment's entitlement authority.
+    /// A resolver that evaluates the feature against the environment's current `EntitlementAuthority`.
+    ///
+    /// Each read captures the authority currently in the environment. Storing the returned resolver or capturing it in
+    /// an async task keeps using that instance if the environment authority changes later.
     public var wrappedValue: Entitled<Feature, Feature.Entitlement>.Resolver {
         feature
     }

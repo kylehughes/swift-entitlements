@@ -7,8 +7,9 @@ import SwiftUI
 
 /// Resolves entitlement state from the SwiftUI environment for a feature or entitlement value.
 ///
-/// Add an `EntitlementAuthority` for the matching entitlement type to the environment before reading this property
-/// wrapper.
+/// Install a matching `EntitlementAuthority` in the environment with `View.entitlementAuthority(_:)`,
+/// `.environment(_:)`, or `View.previewEntitlementAuthority(_:)` before reading this property wrapper. Use
+/// `@EntitledFeature` when the feature type defines the entitlement type through `EntitlementFeature`.
 @propertyWrapper
 public struct Entitled<Value, Entitlement>: DynamicProperty where Entitlement: StoreEntitlement {
     @usableFromInline
@@ -27,7 +28,7 @@ public struct Entitled<Value, Entitlement>: DynamicProperty where Entitlement: S
         self.value = value
     }
 
-    /// A resolver that evaluates the wrapped value against the environment's entitlement authority.
+    /// A resolver that evaluates the wrapped value against the environment's current `EntitlementAuthority`.
     public var wrappedValue: Resolver {
         Resolver(entitlementAuthority: entitlementAuthority, value: value)
     }
@@ -58,6 +59,10 @@ extension Entitled where Value == Entitlement {
 
 extension Entitled {
     /// Evaluates a feature or entitlement against an entitlement authority.
+    ///
+    /// A resolver retains the `EntitlementAuthority` it was created with. A resolver read from `@Entitled` or
+    /// `@EntitledFeature` captures the authority currently in the environment, so storing it or capturing it in an
+    /// async task keeps using that instance if the environment authority changes later.
     public struct Resolver {
         /// The feature or entitlement being resolved.
         public let value: Value
@@ -83,6 +88,9 @@ extension Entitled.Resolver: Sendable where Value: Sendable {
 extension Entitled.Resolver where Value: EntitlementFeature<Entitlement> {
     /// Returns whether the feature is available through StoreKit entitlements or the alternative condition.
     ///
+    /// A failed or in-progress StoreKit entitlement state does not grant StoreKit access, so evaluation falls back to
+    /// `alternativeCondition`.
+    ///
     /// - Parameter alternativeCondition: The app-defined condition to evaluate when StoreKit entitlements are absent.
     @MainActor
     @inlinable
@@ -91,6 +99,9 @@ extension Entitled.Resolver where Value: EntitlementFeature<Entitlement> {
     }
 
     /// Returns whether the feature is unavailable through both StoreKit entitlements and the alternative condition.
+    ///
+    /// A failed or in-progress StoreKit entitlement state counts as absent, so availability depends on
+    /// `alternativeCondition`.
     ///
     /// - Parameter alternativeCondition: The app-defined condition to evaluate when StoreKit entitlements are absent.
     @MainActor
@@ -102,6 +113,8 @@ extension Entitled.Resolver where Value: EntitlementFeature<Entitlement> {
 
 extension Entitled.Resolver where Value: EntitlementFeature<Entitlement>, Value.AlternativeCondition == Never {
     /// Returns whether the feature is available through StoreKit entitlements.
+    ///
+    /// A failed or in-progress entitlement state is treated as not entitled.
     @MainActor
     @inlinable
     public func isEntitled() -> Bool {
@@ -109,6 +122,8 @@ extension Entitled.Resolver where Value: EntitlementFeature<Entitlement>, Value.
     }
 
     /// Returns whether the feature is unavailable through StoreKit entitlements.
+    ///
+    /// A failed or in-progress entitlement state counts as unavailable.
     @MainActor
     @inlinable
     public func isNotEntitled() -> Bool {
@@ -118,6 +133,8 @@ extension Entitled.Resolver where Value: EntitlementFeature<Entitlement>, Value.
 
 extension Entitled.Resolver where Value == Entitlement {
     /// Returns whether the entitlement is active.
+    ///
+    /// A failed or in-progress entitlement state is treated as not entitled.
     @MainActor
     @inlinable
     public func isEntitled() -> Bool {
@@ -125,6 +142,8 @@ extension Entitled.Resolver where Value == Entitlement {
     }
 
     /// Returns whether the entitlement is inactive.
+    ///
+    /// A failed or in-progress entitlement state counts as inactive.
     @MainActor
     @inlinable
     public func isNotEntitled() -> Bool {

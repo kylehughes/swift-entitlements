@@ -7,7 +7,7 @@ import StoreKit
 /// Identifies a StoreKit product that can grant an entitlement.
 ///
 /// Conform your app's product identifier type to this protocol to keep raw StoreKit product identifiers at the StoreKit
-/// boundary.
+/// boundary. Each value's `id` must match its StoreKit product identifier string.
 public protocol StoreProductIdentifier: Hashable, Identifiable, Sendable where ID == String {
     /// All product identifier strings that should be loaded from StoreKit.
     static var allIDs: Set<String> { get }
@@ -30,6 +30,8 @@ extension StoreProductIdentifier where Self: CaseIterable, AllCases: Collection,
 
 extension StoreProductIdentifier where Self: RawRepresentable, RawValue == String {
     /// Creates an identifier from a StoreKit transaction.
+    ///
+    /// Returns `nil` when `transaction.productID` does not match a raw value of this type.
     ///
     /// - Parameter transaction: The transaction to inspect.
     @inlinable

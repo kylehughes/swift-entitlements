@@ -10,8 +10,11 @@ extension View {
     ///
     /// The authority starts when this view appears and stops when it disappears. Replacing the authority while the
     /// view is visible stops the previous authority before starting its replacement without resetting the content
-    /// view's identity. Give each authority one lifecycle owner. Use `.environment(_:)` instead when lifecycle is
-    /// managed somewhere else.
+    /// view's identity. Replacing the authority while the view is hidden waits to start it until the view appears.
+    ///
+    /// Give each authority one lifecycle owner. Use `.environment(_:)` when another owner calls `start()` and `stop()`,
+    /// and use `previewEntitlementAuthority(_:)` (or its `lockedFor` and `unlockedWith` overloads) in `#if DEBUG`
+    /// previews so StoreKit observation never starts outside a running app.
     ///
     /// - Parameter entitlementAuthority: The entitlement authority to add to the SwiftUI environment.
     public func entitlementAuthority<Entitlement>(
@@ -87,6 +90,9 @@ private struct EntitlementAuthorityModifier<Entitlement>: ViewModifier where Ent
 extension View {
     /// Adds a preview entitlement authority to the environment without starting StoreKit observation.
     ///
+    /// Available only in `DEBUG` builds. Installs the authority through `.environment(_:)` without calling `start()`
+    /// or `stop()`.
+    ///
     /// - Parameter entitlementAuthority: The entitlement authority to add to the SwiftUI environment.
     @inlinable
     public func previewEntitlementAuthority<Entitlement>(
@@ -96,6 +102,10 @@ extension View {
     }
 
     /// Adds a locked preview entitlement authority to the environment without starting StoreKit observation.
+    ///
+    /// Available only in `DEBUG` builds. Creates `EntitlementAuthority.locked(configuration:)` with no active
+    /// entitlements, an empty loaded product list, and no attributed purchases, then installs it without calling
+    /// `start()` or `stop()`.
     ///
     /// - Parameter entitlementType: The entitlement type for the locked preview authority.
     /// - Parameter configuration: The configuration to keep on the preview authority.
@@ -108,6 +118,10 @@ extension View {
     }
 
     /// Adds an unlocked preview entitlement authority to the environment without starting StoreKit observation.
+    ///
+    /// Available only in `DEBUG` builds. Creates `EntitlementAuthority.unlocked(with:configuration:)` with the
+    /// supplied entitlements active, an empty loaded product list, and no attributed purchases, then installs it
+    /// without calling `start()` or `stop()`.
     ///
     /// - Parameter entitlements: The entitlements to make active in the preview authority.
     /// - Parameter configuration: The configuration to keep on the preview authority.

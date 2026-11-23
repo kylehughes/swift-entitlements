@@ -111,7 +111,7 @@ struct UIKitConvenienceTests {
             case pro = "com.example.entitlements.pro"
         }
 
-        // UIScene cannot be instantiated in a hostless unit test bundle; live scene execution lives in StoreKitHost.
+        // UIScene cannot be instantiated in a hostless unit test bundle. Live scene execution lives in StoreKitHost.
         let verifySceneOverloads: @MainActor (
             EntitlementAuthority<TestEntitlement>,
             UIWindowScene,

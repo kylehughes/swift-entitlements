@@ -7,8 +7,10 @@ import SwiftUI
 extension View {
     /// Presents an alert for an entitlement purchase error.
     ///
-    /// Uses `error.errorDescription` (or a localized generic fallback title) for the alert title, joins any non-empty
-    /// `failureReason` and `recoverySuggestion` into the alert message, and resets the binding to `nil` on dismissal.
+    /// Presents when `error` is non-`nil`. Uses `error.errorDescription` (or a localized generic fallback title when
+    /// `errorDescription` is `nil`) for the alert title, joins any non-empty `failureReason` and `recoverySuggestion`
+    /// with a space into the alert message (omitting the message when both are absent or empty), and resets `error` to
+    /// `nil` when dismissed.
     ///
     /// - Parameter error: The binding to the current entitlement purchase error.
     public func purchaseErrorAlert(for error: Binding<EntitlementPurchaseError?>) -> some View {
@@ -26,7 +28,11 @@ extension View {
 
     /// Presents an alert for a failed entitlement purchase result.
     ///
-    /// Dismissing the alert resets the binding to `nil`.
+    /// Presents only when `result` is `.failure`. Successful outcomes (including `.pending` and `.userCancelled`) and
+    /// `nil` do not present an alert and leave the binding unchanged. Uses the failure's `errorDescription` (or a
+    /// localized generic fallback title when `errorDescription` is `nil`) for the alert title, joins any non-empty
+    /// `failureReason` and `recoverySuggestion` with a space into the alert message, and resets `result` to `nil` when
+    /// dismissed.
     ///
     /// - Parameter result: The binding to the most recent entitlement purchase result.
     public func purchaseErrorAlert(for result: Binding<EntitlementPurchaseResult?>) -> some View {

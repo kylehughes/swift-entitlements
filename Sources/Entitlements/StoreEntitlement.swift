@@ -28,6 +28,9 @@ public protocol StoreEntitlement: Codable, Hashable, Identifiable, Sendable wher
     /// one current purchase per product identifier and ownership type, so return `nil` for items sold under a shared
     /// generic product identifier, such as Advanced Commerce items, and deliver those in app code.
     ///
+    /// This initializer may run off the main actor and receives both verified and unverified transactions, so map only
+    /// from transaction metadata without granting access or performing side effects.
+    ///
     /// - Parameter transaction: The transaction to inspect.
     init?(transaction: Transaction)
 }

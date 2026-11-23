@@ -486,7 +486,7 @@ extension StoreKitIntegrationTests.UIKit {
         }
     }
 
-    @Test("Live purchase error alert presentation ignores successes and presents localized failure alerts cleanly")
+    @Test("Live purchase error alert presentation ignores successes and presents localized failure alerts")
     @MainActor
     func livePurchaseErrorAlertPresentationHandlesSuccessesAndFailures() async throws {
         let context = try await captureHostedUIKitContext()
@@ -544,7 +544,7 @@ extension StoreKitIntegrationTests.UIKit {
         #expect(HostSubscriptionGroup.pro.rawValue == "20000001")
 
         // Presenting the system Manage Subscriptions sheet opens interactive system UI that cannot be automated in
-        // StoreKitTest; verify the exact live UIWindowScene + RawRepresentable call shape here.
+        // StoreKitTest. Verify the exact live UIWindowScene + RawRepresentable call shape here.
         let openManageSubscriptions: @MainActor () async throws -> Void = {
             try await AppStore.showManageSubscriptions(
                 in: windowScene,

@@ -229,7 +229,7 @@ struct SwiftUIConvenienceTests {
         expectProductUnavailable(result, productName: "com.example.entitlements.yearly")
     }
 
-    @Test("Purchasing without a loaded product reports an unavailable product")
+    @Test("Purchasing an entitlement without a loaded product reports its entitlement")
     func purchasingWithoutLoadedProductReportsUnavailableProduct() async {
         let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
@@ -279,7 +279,7 @@ struct SwiftUIConvenienceTests {
         }
     }
 
-    @Test("Throwing purchases without a loaded product throw an unavailable product error")
+    @Test("Throwing product identifier purchases without a loaded product throw an unavailable product error")
     func throwingPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
         let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase

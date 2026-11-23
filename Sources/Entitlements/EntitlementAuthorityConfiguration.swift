@@ -25,18 +25,27 @@ public struct EntitlementAuthorityConfiguration<Entitlement>: Sendable where Ent
     /// All closures except `nonRenewingSubscriptionExpirationDate` are `@MainActor` because `EntitlementAuthority` is
     /// main-actor isolated.
     ///
-    /// - Parameter loadCachedEntitlements: The closure used to load cached entitlements for launch-time UI state.
-    /// - Parameter storeCachedEntitlements: The closure used to store entitlement changes for the next launch.
-    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure used to decide whether to load current
-    ///   entitlements from StoreKit during refreshes and after transaction updates.
-    /// - Parameter logDebug: The closure used to record debug-level diagnostic messages.
-    /// - Parameter syncPurchasesWithAppStore: The closure used to ask the App Store to sync purchases.
-    /// - Parameter nonRenewingSubscriptionExpirationDate: The closure that returns when a verified non-renewing
-    ///   subscription transaction stops granting access. StoreKit supplies no expiration date for non-renewing
-    ///   subscriptions, so the app owns this calculation. Returning `nil` leaves an otherwise active purchase
-    ///   undelivered, so it grants nothing and stays unfinished (revoked or upgraded transactions still settle and
-    ///   finish). The default returns `nil`, so apps that sell non-renewing subscriptions must supply this closure.
-    ///   The closure is synchronous and may run off the main actor.
+    /// - Parameter loadCachedEntitlements: The closure called synchronously during `EntitlementAuthority`
+    ///   initialization to load cached entitlements for launch-time UI state. Loaded values are not written back to
+    ///   storage on initialization.
+    /// - Parameter storeCachedEntitlements: The closure called when the authority publishes a change to its
+    ///   entitlement set. Purchase-attribution updates that leave the entitlement set unchanged do not call this
+    ///   closure.
+    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure that decides whether to load
+    ///   `Transaction.currentEntitlements` during refreshes and after purchases or transaction updates. Defaults to
+    ///   `{ true }`. Returning `false` skips StoreKit reconciliation while keeping cached access intact.
+    /// - Parameter logDebug: The closure that records debug-level diagnostic messages synchronously on the main actor.
+    ///   Defaults to ignoring messages.
+    /// - Parameter syncPurchasesWithAppStore: The closure that asks the App Store to sync purchases during
+    ///   `syncPurchases()` and `restorePurchases()`. Defaults to calling `AppStore.sync()`.
+    /// - Parameter nonRenewingSubscriptionExpirationDate: The closure that returns when a verified, mapped
+    ///   non-renewing subscription transaction stops granting access. Called only for verified non-renewing
+    ///   subscriptions that map to an `Entitlement`, never for unverified, unmapped, or other product types. StoreKit
+    ///   supplies no expiration date for non-renewing subscriptions, so the app owns this calculation. Access ends at
+    ///   or after the returned date and is rechecked whenever access publishes. Returning `nil` leaves an otherwise
+    ///   active purchase undelivered, so it grants nothing and stays unfinished (revoked or upgraded transactions
+    ///   still settle and are scheduled to finish). Defaults to `{ _ in nil }`, so apps that sell non-renewing
+    ///   subscriptions must supply this closure. The closure is synchronous and may run off the main actor.
     public init(
         loadCachedEntitlements: @escaping @MainActor () -> EntitlementState,
         storeCachedEntitlements: @escaping @MainActor (EntitlementState) -> Void,
