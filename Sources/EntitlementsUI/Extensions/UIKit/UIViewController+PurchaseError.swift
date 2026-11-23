@@ -40,11 +40,10 @@ extension UIViewController {
         animated: Bool = true,
         onDismiss: (@MainActor () -> Void)? = nil
     ) -> UIAlertController? {
-        guard let alertController = UIAlertController.purchaseError(for: result, onDismiss: onDismiss) else {
+        guard let error = result.error else {
             return nil
         }
-        present(alertController, animated: animated)
-        return alertController
+        return presentPurchaseError(error, animated: animated, onDismiss: onDismiss)
     }
 }
 

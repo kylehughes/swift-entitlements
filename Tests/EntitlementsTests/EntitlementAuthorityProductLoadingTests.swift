@@ -223,6 +223,68 @@ struct EntitlementAuthorityProductLoadingTests {
 
         #expect(authority.products.isSuccess)
     }
+
+    @Test("An already-cancelled product refresh skips StoreKit and does not supersede an in-flight load")
+    func alreadyCancelledRefreshProductsSkipsStoreAndPreservesInFlightLoad() async throws {
+        let firstEntered = TestSignal()
+        let firstGate = ProductLoadGate(entered: firstEntered)
+        let loadCalls = Mutex(0)
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                let call = loadCalls.withLock { count -> Int in
+                    count += 1
+                    return count
+                }
+                if call == 1 {
+                    return try await firstGate.wait()
+                }
+                return []
+            })
+        )
+
+        let inFlight = Task { await authority.refreshProducts() }
+        defer {
+            inFlight.cancel()
+            firstGate.resolve(with: .failure(CancellationError()))
+        }
+        try #require(await firstEntered.wait())
+
+        let cancelled = Task { await authority.refreshProducts() }
+        cancelled.cancel()
+        await cancelled.value
+
+        #expect(loadCalls.withLock { $0 } == 1)
+        #expect(authority.products.isInProgress)
+
+        firstGate.resolve(with: .success([]))
+        await inFlight.value
+        #expect(authority.products.isSuccess)
+    }
+
+    @Test("A product refresh cancelled after starting still applies products it successfully returns")
+    func refreshProductsCancelledAfterStartingStillAppliesReturnedProducts() async throws {
+        let entered = TestSignal()
+        let gate = ProductLoadGate(entered: entered, outcomeOnCancel: .success([]))
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                try await gate.wait()
+            })
+        )
+
+        let task = Task { await authority.refreshProducts() }
+        defer {
+            task.cancel()
+            gate.resolve(with: .failure(CancellationError()))
+        }
+        try #require(await entered.wait())
+
+        task.cancel()
+        await task.value
+
+        #expect(authority.products.isSuccess)
+    }
 }
 
 private struct NewerProductFailure: Error {
@@ -235,14 +297,19 @@ private final class ProductLoadGate: Sendable {
     }
 
     private let entered: TestSignal
+    private let outcomeOnCancel: Result<[Product], any Error>
     private let state = Mutex(State())
 
-    init(entered: TestSignal) {
+    init(
+        entered: TestSignal,
+        outcomeOnCancel: Result<[Product], any Error> = .failure(CancellationError())
+    ) {
         self.entered = entered
+        self.outcomeOnCancel = outcomeOnCancel
     }
 
     func wait() async throws -> [Product] {
-        await entered.signal()
+        entered.signal()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let immediate: Result<[Product], any Error>? = state.withLock { state in
@@ -250,9 +317,8 @@ private final class ProductLoadGate: Sendable {
                         return outcome
                     }
                     if Task.isCancelled {
-                        let cancelled: Result<[Product], any Error> = .failure(CancellationError())
-                        state.outcome = cancelled
-                        return cancelled
+                        state.outcome = outcomeOnCancel
+                        return outcomeOnCancel
                     }
                     state.continuation = continuation
                     return nil
@@ -262,7 +328,7 @@ private final class ProductLoadGate: Sendable {
                 }
             }
         } onCancel: {
-            resolve(with: .failure(CancellationError()))
+            resolve(with: outcomeOnCancel)
         }
     }
 

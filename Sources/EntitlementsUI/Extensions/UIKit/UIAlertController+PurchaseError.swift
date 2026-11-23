@@ -20,19 +20,9 @@ extension UIAlertController {
         _ error: EntitlementPurchaseError,
         onDismiss: (@MainActor () -> Void)? = nil
     ) -> UIAlertController {
-        let title = error.errorDescription ?? String.somethingWentWrongTitle
-        let messageComponents = [error.failureReason, error.recoverySuggestion]
-            .compactMap { component -> String? in
-                guard let component, !component.isEmpty else {
-                    return nil
-                }
-                return component
-            }
-        let message = messageComponents.isEmpty ? nil : messageComponents.joined(separator: " ")
-
         let alertController = UIAlertController(
-            title: title,
-            message: message,
+            title: error.alertTitle,
+            message: error.alertMessage,
             preferredStyle: .alert
         )
         alertController.addAction(

@@ -63,6 +63,17 @@ extension EntitlementPurchaseError: LocalizedError {
 }
 
 extension EntitlementPurchaseError {
+    var alertTitle: String {
+        errorDescription ?? String.somethingWentWrongTitle
+    }
+
+    var alertMessage: String? {
+        let messageComponents = [failureReason, recoverySuggestion]
+            .compactMap(\.self)
+            .filter { !$0.isEmpty }
+        return messageComponents.isEmpty ? nil : messageComponents.joined(separator: " ")
+    }
+
     /// Describes StoreKit errors that can occur while purchasing an entitlement-backed product.
     public enum StoreKitFailure {
         /// A StoreKit product purchase error.

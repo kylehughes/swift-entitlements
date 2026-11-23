@@ -7,14 +7,21 @@ import SwiftUI
 extension View {
     /// Presents an alert for an entitlement purchase error.
     ///
-    /// Dismissing the alert resets the binding to `nil`.
+    /// Uses `error.errorDescription` (or a localized generic fallback title) for the alert title, joins any non-empty
+    /// `failureReason` and `recoverySuggestion` into the alert message, and resets the binding to `nil` on dismissal.
     ///
     /// - Parameter error: The binding to the current entitlement purchase error.
     public func purchaseErrorAlert(for error: Binding<EntitlementPurchaseError?>) -> some View {
         alert(
+            Text(verbatim: error.wrappedValue?.alertTitle ?? String.somethingWentWrongTitle),
             isPresented: error.isPresentingPurchaseError,
-            error: error.wrappedValue
-        ) {}
+            presenting: error.wrappedValue
+        ) { _ in
+        } message: { error in
+            if let message = error.alertMessage {
+                Text(verbatim: message)
+            }
+        }
     }
 
     /// Presents an alert for a failed entitlement purchase result.

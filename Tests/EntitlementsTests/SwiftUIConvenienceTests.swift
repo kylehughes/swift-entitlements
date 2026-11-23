@@ -244,11 +244,8 @@ struct SwiftUIConvenienceTests {
         let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
-        do {
-            _ = try await purchase(TestFeature.export, with: authority)
-            Issue.record("Purchasing a feature without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Lifetime")
+        await expectThrowsProductUnavailable(productName: "Lifetime") {
+            try await purchase(TestFeature.export, with: authority)
         }
     }
 
@@ -257,11 +254,8 @@ struct SwiftUIConvenienceTests {
         let purchase = EnvironmentValues().purchase
         let resolver = makeResolver(for: TestFeature.export)
 
-        do {
-            _ = try await purchase(resolver)
-            Issue.record("Purchasing a feature resolver without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Lifetime")
+        await expectThrowsProductUnavailable(productName: "Lifetime") {
+            try await purchase(resolver)
         }
     }
 
@@ -270,11 +264,8 @@ struct SwiftUIConvenienceTests {
         let purchase = EnvironmentValues().purchase
         let resolver = makeResolver(for: TestEntitlement.pro)
 
-        do {
-            _ = try await purchase(resolver)
-            Issue.record("Purchasing an entitlement resolver without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Pro")
+        await expectThrowsProductUnavailable(productName: "Pro") {
+            try await purchase(resolver)
         }
     }
 
@@ -283,11 +274,8 @@ struct SwiftUIConvenienceTests {
         let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
-        do {
-            _ = try await purchase(TestEntitlement.pro, with: authority)
-            Issue.record("Purchasing an entitlement without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Pro")
+        await expectThrowsProductUnavailable(productName: "Pro") {
+            try await purchase(TestEntitlement.pro, with: authority)
         }
     }
 
@@ -296,11 +284,8 @@ struct SwiftUIConvenienceTests {
         let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
 
-        do {
-            _ = try await purchase(TestProductIdentifier.yearly, with: authority)
-            Issue.record("Purchasing without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "com.example.entitlements.yearly")
+        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
+            try await purchase(TestProductIdentifier.yearly, with: authority)
         }
     }
 
@@ -323,24 +308,6 @@ struct SwiftUIConvenienceTests {
         )
     }
     #endif
-
-    private func expectProductUnavailable(_ result: EntitlementPurchaseResult, productName: String) {
-        switch result {
-        case let .failure(error):
-            expectProductUnavailable(error, productName: productName)
-        case .success:
-            Issue.record("Purchasing without a loaded product should fail.")
-        }
-    }
-
-    private func expectProductUnavailable(_ error: EntitlementPurchaseError, productName: String) {
-        guard case let .productUnavailable(productName: actualProductName) = error else {
-            Issue.record("Expected a product-unavailable error.")
-            return
-        }
-
-        #expect(actualProductName == productName)
-    }
 }
 
 private struct WrapperConvenienceView: View {

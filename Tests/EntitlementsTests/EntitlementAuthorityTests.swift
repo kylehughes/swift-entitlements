@@ -6,7 +6,7 @@ import Entitlements
 import Testing
 
 @MainActor
-@Suite("Entitlement Authority")
+@Suite("Entitlement Authority", .timeLimit(.minutes(1)))
 struct EntitlementAuthorityTests {
     @Test("Failure entitlement state denies access")
     func failureStateDeniesAccess() {
@@ -82,7 +82,8 @@ struct EntitlementAuthorityTests {
     @Test("Cancelled state observations stop rerunning")
     func cancelledStateObservationsStopRerunning() async {
         let authority = EntitlementAuthority<EmptyEntitlement>(
-            configuration: makeEmptyConfiguration()
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
         )
         var productLookups = 0
         let observation = authority.observeState {
@@ -98,18 +99,22 @@ struct EntitlementAuthorityTests {
                 delivered.signal()
             }
         }
+        defer {
+            observation.cancel()
+            liveObservation.cancel()
+        }
         observation.cancel()
 
         await authority.refreshProducts()
         #expect(await delivered.wait())
         #expect(productLookups == 1)
-        liveObservation.cancel()
     }
 
     @Test("State observations run immediately and rerun when read product state changes")
     func stateObservationsRunImmediatelyAndRerunWhenReadProductStateChanges() async {
         let authority = EntitlementAuthority<EmptyEntitlement>(
-            configuration: makeEmptyConfiguration()
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
         )
         var productLookups = 0
         let changed = TestSignal()
@@ -120,6 +125,9 @@ struct EntitlementAuthorityTests {
                 changed.signal()
             }
         }
+        defer {
+            observation.cancel()
+        }
 
         #expect(productLookups == 1)
 
@@ -127,8 +135,6 @@ struct EntitlementAuthorityTests {
         #expect(await changed.wait())
 
         #expect(productLookups == 2)
-
-        observation.cancel()
     }
 
     @Test("Product lookup returns nil before products load")
@@ -180,8 +186,10 @@ struct EntitlementAuthorityTests {
     @Test("Starting and stopping controls transaction observation lifecycle")
     func startAndStopControlTransactionObservationLifecycle() async {
         let authority = EntitlementAuthority<EmptyEntitlement>(
-            configuration: makeEmptyConfiguration()
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
         )
+        defer { authority.stop() }
 
         #expect(!authority.isStarted)
 
@@ -215,8 +223,10 @@ struct EntitlementAuthorityTests {
                     return false
                 },
                 logDebug: { loggedMessages.append($0) }
-            )
+            ),
+            store: makeStoreBoundary()
         )
+        defer { authority?.stop() }
 
         await authority?.start()
 
@@ -239,8 +249,10 @@ struct EntitlementAuthorityTests {
                     return false
                 },
                 logDebug: { loggedMessages.append($0) }
-            )
+            ),
+            store: makeStoreBoundary()
         )
+        defer { authority.stop() }
 
         await authority.start()
 

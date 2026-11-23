@@ -58,7 +58,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private var productRefreshGeneration = 0
 
     @ObservationIgnored
-    private var hasUnpublishedWithdrawal = false
+    private var reconciliationPass: ReconciliationPass = .idle
 
     @ObservationIgnored
     private var records: [PurchaseKey: ProductRecord] = [:]
@@ -75,8 +75,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// - Parameter configuration: The configuration to use for persistence, logging, and StoreKit behavior.
     public convenience init(configuration: Configuration) {
         self.init(
-            entitlements: configuration.loadCachedEntitlements(),
-            products: .inProgress,
             configuration: configuration,
             store: .live(nonRenewingSubscriptionExpirationDate: configuration.nonRenewingSubscriptionExpirationDate)
         )
@@ -290,6 +288,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// An older request that completes after a newer one has been applied never replaces the newer result.
     public func refreshProducts() async {
+        guard !Task.isCancelled else {
+            configuration.logDebug("Skipped a cancelled product load.")
+            return
+        }
         let generation = beginProductLoad()
         configuration.logDebug("Loading products...")
         let result: Result<[Product], any Swift.Error>
@@ -323,12 +325,15 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Calling `start()` while already started has no effect. Use `refreshProducts()` or `refreshEntitlements()` to
     /// reload state instead.
     public func start() async {
-        guard !isStarted else {
+        guard !isStarted, !Task.isCancelled else {
             return
         }
 
         isStarted = true
         observeTransactionUpdates()
+        guard isStarted else {
+            return
+        }
 
         await withTaskGroup(of: Void.self) {
             $0.addTask {
@@ -493,9 +498,14 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         return entitlements
     }
 
-    /// Discards a pass, and publishes any deferred withdrawal if the pass ended by cancellation.
-    private func abandonCancelledPass() -> [Task<Void, Never>] {
-        if Task.isCancelled, hasUnpublishedWithdrawal {
+    /// Discards a pass, and publishes its deferred withdrawal if it still owned the live reconciliation when cancelled.
+    private func abandonPass(generation: Int) -> [Task<Void, Never>] {
+        guard case let .active(activeGeneration, publishesDeferredWithdrawalOnCancel) = reconciliationPass,
+            activeGeneration == generation else {
+            return []
+        }
+        reconciliationPass = .idle
+        if Task.isCancelled, publishesDeferredWithdrawalOnCancel {
             publishAccess()
         }
         return []
@@ -515,12 +525,25 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
         let key = PurchaseKey(transaction)
         let existing = records[key]
-        if let existing, ProductRecord(transaction, disposition: .absent).order(relativeTo: existing) != .newer {
-            return EventOutcome(granted: nil, finishing: .now)
+        if let existing {
+            switch existing.order(of: transaction) {
+            case .newer:
+                break
+            case .equal:
+                if existing.isAwaitingConfirmation,
+                    Revision(transaction) == existing.revision,
+                    resolution == .preserve,
+                    !transaction.isUpgraded {
+                    return EventOutcome(granted: nil, finishing: reconciling ? .afterConfirmation : .never)
+                }
+                return EventOutcome(granted: nil, finishing: .now)
+            case .older:
+                return EventOutcome(granted: nil, finishing: .now)
+            }
         }
         switch resolution {
         case .grant:
-            let record = ProductRecord(transaction, disposition: .granting(entitlement))
+            let record = ProductRecord(transaction, disposition: .granting(entitlement, .settled))
             commitEvent(record, for: key)
             if reconciling {
                 pendingRetention[key] = record.revision
@@ -529,8 +552,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             return EventOutcome(granted: entitlement, finishing: .now)
         case .preserve:
             // Only advance granting support. A withdrawn or omitted source must stay restorable by reconciliation.
-            if let existing, existing.isGranting {
-                commitEvent(ProductRecord(transaction, disposition: existing.disposition), for: key)
+            if case let .granting(existingEntitlement, _) = existing?.disposition {
+                let confirmation: Confirmation = transaction.isUpgraded ? .settled : .awaitingConfirmation
+                commitEvent(ProductRecord(transaction, disposition: .granting(existingEntitlement, confirmation)), for: key)
+                if !reconciling, reconciliationPass.hasDeferredWithdrawal {
+                    publishAccess()
+                }
             }
             if transaction.isUpgraded {
                 return EventOutcome(granted: nil, finishing: .now)
@@ -541,10 +568,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             pendingRetention[key] = nil
             if existing?.isGranting == true {
                 if reconciling {
-                    hasUnpublishedWithdrawal = true
+                    reconciliationPass = .awaitingClaim
                 } else {
                     publishAccess()
                 }
+            } else if !reconciling, reconciliationPass.hasDeferredWithdrawal {
+                publishAccess()
             }
             return EventOutcome(granted: nil, finishing: .now)
         }
@@ -554,6 +583,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         records[key] = record
         // Changed evidence invalidates any pass that started before it.
         entitlementRefreshGeneration += 1
+        reconciliationPass = reconciliationPass.hasDeferredWithdrawal ? .awaitingClaim : .idle
     }
 
     private func finish(_ transaction: any EntitlementTransaction) -> Task<Void, Never> {
@@ -620,8 +650,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     }
 
     private func publishAccess() {
-        hasUnpublishedWithdrawal = false
-        let now = Date.now
+        if case .awaitingClaim = reconciliationPass {
+            reconciliationPass = .idle
+        }
+        let now = store.now()
         var granted = opaqueEntitlements
         var purchased: Set<String> = []
         for (key, record) in records {
@@ -654,10 +686,17 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         // An already-cancelled pass must not claim a generation, or it would discard a live pass it cannot replace.
         guard !Task.isCancelled else {
             configuration.logDebug("Skipped a cancelled entitlement reconciliation.")
-            return abandonCancelledPass()
+            if case .awaitingClaim = reconciliationPass {
+                publishAccess()
+            }
+            return []
         }
         entitlementRefreshGeneration += 1
         let generation = entitlementRefreshGeneration
+        reconciliationPass = .active(
+            generation: generation,
+            publishesDeferredWithdrawalOnCancel: reconciliationPass.hasDeferredWithdrawal
+        )
         var snapshot: [PurchaseKey: ProductRecord] = [:]
         var unverifiedKeys: Set<PurchaseKey> = []
         var unverifiedEntitlements: Set<Entitlement> = []
@@ -666,7 +705,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         configuration.logDebug("Loading and resolving current entitlements...")
         for await result in transactions {
             guard generation == entitlementRefreshGeneration, !Task.isCancelled else {
-                return abandonCancelledPass()
+                return abandonPass(generation: generation)
             }
             switch result {
             case let .unverified(transaction, entitlement, error):
@@ -689,7 +728,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
                 let key = PurchaseKey(transaction)
                 let candidate = ProductRecord(
                     transaction,
-                    disposition: resolution == .grant ? .granting(entitlement) : .withdrawn
+                    disposition: resolution == .grant ? .granting(entitlement, .settled) : .withdrawn
                 )
                 if let prior = records[key], prior.isWithdrawn, candidate.order(relativeTo: prior) != .newer {
                     continue
@@ -701,10 +740,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             }
         }
         guard generation == entitlementRefreshGeneration, !Task.isCancelled else {
-            return abandonCancelledPass()
+            return abandonPass(generation: generation)
         }
 
-        let now = Date.now
+        let now = store.now()
         var updated = records
         for (key, prior) in records where snapshot[key] == nil && prior.isGranting {
             let isRetainedDelivery = pendingRetention[key] == prior.revision
@@ -714,16 +753,23 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             }
         }
         for (key, candidate) in snapshot {
-            // A delivered grant outranks an older row from a snapshot that lags behind it.
-            if let prior = records[key], prior.isGranting, pendingRetention[key] == prior.revision,
-                candidate.order(relativeTo: prior) == .older {
-                continue
+            if let prior = records[key], candidate.order(relativeTo: prior) == .older {
+                // A delivered grant outranks an older row from a lagging snapshot, and a newer settled grant is not
+                // downgraded by an older eligible current member or an older signed revision of the same transaction.
+                let isRetainedDelivery = prior.isGranting && pendingRetention[key] == prior.revision
+                let isNewerSettledGrant = prior.isSettledGranting
+                    && prior.activeEntitlement(at: now) != nil
+                    && (candidate.isGranting || candidate.revision.transactionID == prior.revision.transactionID)
+                if isRetainedDelivery || isNewerSettledGrant {
+                    continue
+                }
             }
             updated[key] = candidate
         }
         records = updated
         pendingRetention = [:]
         opaqueEntitlements.formIntersection(unverifiedEntitlements)
+        reconciliationPass = .idle
         publishAccess()
 
         // A committed pass settles an unresolved delivery unless it could not verify that delivery's source.
@@ -747,7 +793,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         guard let expiration = transaction.expirationDate else {
             return transaction.productType == .nonRenewable ? nil : .grant
         }
-        guard expiration <= .now else {
+        guard expiration <= store.now() else {
             return .grant
         }
         if transaction.productType == .autoRenewable {
@@ -816,8 +862,22 @@ extension EntitlementAuthority {
         let purchaseDate: Date
         let revision: Revision
 
+        var isAwaitingConfirmation: Bool {
+            if case .granting(_, .awaitingConfirmation) = disposition {
+                return true
+            }
+            return false
+        }
+
         var isGranting: Bool {
             if case .granting = disposition {
+                return true
+            }
+            return false
+        }
+
+        var isSettledGranting: Bool {
+            if case .granting(_, .settled) = disposition {
                 return true
             }
             return false
@@ -834,7 +894,7 @@ extension EntitlementAuthority {
             self.disposition = disposition
             expirationDate = transaction.productType == .nonRenewable ? transaction.expirationDate : nil
             purchaseDate = transaction.purchaseDate
-            revision = Revision(signedDate: transaction.signedDate, transactionID: transaction.id)
+            revision = Revision(transaction)
         }
 
         private init(disposition: Disposition, expirationDate: Date?, purchaseDate: Date, revision: Revision) {
@@ -845,7 +905,7 @@ extension EntitlementAuthority {
         }
 
         func activeEntitlement(at date: Date) -> Entitlement? {
-            guard case let .granting(entitlement) = disposition else {
+            guard case let .granting(entitlement, _) = disposition else {
                 return nil
             }
             if let expirationDate, expirationDate <= date {
@@ -854,8 +914,34 @@ extension EntitlementAuthority {
             return entitlement
         }
 
+        /// Orders `transaction` relative to `self`, returning `.newer` when `transaction` is more recent.
+        func order(of transaction: any EntitlementTransaction) -> EvidenceOrder {
+            Self.order(
+                revision: Revision(transaction),
+                purchaseDate: transaction.purchaseDate,
+                relativeTo: self
+            )
+        }
+
         /// Orders distinct purchases by purchase date and revisions of one transaction by signing date.
         func order(relativeTo other: ProductRecord) -> EvidenceOrder {
+            Self.order(revision: revision, purchaseDate: purchaseDate, relativeTo: other)
+        }
+
+        func with(disposition: Disposition) -> ProductRecord {
+            ProductRecord(
+                disposition: disposition,
+                expirationDate: expirationDate,
+                purchaseDate: purchaseDate,
+                revision: revision
+            )
+        }
+
+        private static func order(
+            revision: Revision,
+            purchaseDate: Date,
+            relativeTo other: ProductRecord
+        ) -> EvidenceOrder {
             let lhs: Date
             let rhs: Date
             if revision.transactionID == other.revision.transactionID {
@@ -868,15 +954,15 @@ extension EntitlementAuthority {
             }
             return lhs > rhs ? .newer : .equal
         }
+    }
+}
 
-        func with(disposition: Disposition) -> ProductRecord {
-            ProductRecord(
-                disposition: disposition,
-                expirationDate: expirationDate,
-                purchaseDate: purchaseDate,
-                revision: revision
-            )
-        }
+extension EntitlementAuthority {
+    private enum Confirmation: Equatable {
+        /// A past-expiry auto-renewable update advanced a granting head before a committed reconciliation settled it.
+        case awaitingConfirmation
+        /// A verified grant or committed reconciliation settled the granting head.
+        case settled
     }
 }
 
@@ -884,8 +970,8 @@ extension EntitlementAuthority {
     private enum Disposition {
         /// A completed reconciliation omitted the source. A later current member may restore it.
         case absent
-        /// The source grants the entitlement.
-        case granting(Entitlement)
+        /// The source grants the entitlement, paired with whether its head is settled or awaiting confirmation.
+        case granting(Entitlement, Confirmation)
         /// Signed evidence, such as a refund, an upgraded current member, or an elapsed cutoff, ended the source's
         /// support.
         case withdrawn
@@ -901,6 +987,26 @@ extension EntitlementAuthority {
 }
 
 extension EntitlementAuthority {
+    /// Tracks which live reconciliation pass owns publication of any deferred withdrawal.
+    private enum ReconciliationPass {
+        /// No live reconciliation pass owns the current generation and no deferred withdrawal awaits publication.
+        case idle
+        /// An event recorded or superseded a deferred withdrawal before a replacement reconciliation claimed ownership.
+        case awaitingClaim
+        /// The in-flight pass for `generation` owns the current generation and any deferred withdrawal.
+        case active(generation: Int, publishesDeferredWithdrawalOnCancel: Bool)
+
+        var hasDeferredWithdrawal: Bool {
+            switch self {
+            case .idle: false
+            case .awaitingClaim: true
+            case let .active(_, publishesDeferredWithdrawalOnCancel): publishesDeferredWithdrawalOnCancel
+            }
+        }
+    }
+}
+
+extension EntitlementAuthority {
     private enum ResolutionSource: Equatable {
         case currentEntitlements
         case transactionEvent
@@ -912,6 +1018,11 @@ extension EntitlementAuthority {
     private struct Revision: Hashable {
         let signedDate: Date
         let transactionID: UInt64
+
+        init(_ transaction: any EntitlementTransaction) {
+            signedDate = transaction.signedDate
+            transactionID = transaction.id
+        }
     }
 }
 
@@ -927,17 +1038,20 @@ extension EntitlementAuthority {
 
         let currentEntitlements: @Sendable () -> EntitlementStream
         let loadProducts: @Sendable (Set<String>) async throws -> [Product]
+        let now: @Sendable () -> Date
         let statusUpdates: @Sendable () -> StatusStream
         let transactionUpdates: @Sendable () -> TransactionUpdateStream
 
         package init(
             currentEntitlements: @escaping @Sendable () -> EntitlementStream,
             loadProducts: @escaping @Sendable (Set<String>) async throws -> [Product],
+            now: @escaping @Sendable () -> Date = { .now },
             statusUpdates: @escaping @Sendable () -> StatusStream,
             transactionUpdates: @escaping @Sendable () -> TransactionUpdateStream
         ) {
             self.currentEntitlements = currentEntitlements
             self.loadProducts = loadProducts
+            self.now = now
             self.statusUpdates = statusUpdates
             self.transactionUpdates = transactionUpdates
         }
@@ -980,12 +1094,7 @@ extension EntitlementAuthority {
     ///
     /// - Parameter configuration: The app-specific configuration to keep on the authority.
     public static func locked(configuration: Configuration) -> EntitlementAuthority {
-        EntitlementAuthority(
-            entitlements: .completed(.success([])),
-            products: .completed(.success([])),
-            configuration: configuration,
-            store: .live(nonRenewingSubscriptionExpirationDate: configuration.nonRenewingSubscriptionExpirationDate)
-        )
+        unlocked(with: [], configuration: configuration)
     }
 
     /// Creates a debug authority with the supplied entitlements active.

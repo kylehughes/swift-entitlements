@@ -13,21 +13,28 @@ import UIKit
 ///
 /// The caller (such as a scene coordinator or owning view controller) owns scene routing and presenter readiness:
 /// invoke `presentUpgradeSheet(for:from:authority:animated:onPresented:)` only from a presenter attached to a window
-/// that is not already presenting another modal. `PaywallPresenter` never walks the presentation stack or dismisses
-/// modals it did not present.
+/// that is not already presenting another modal (including a child view controller inside a `UINavigationController`
+/// or `UITabBarController`). `PaywallPresenter` tracks UIKit's actual presentation owner, dismisses only that
+/// still-presented exact sheet when no other modal is presented above it, and never walks the presentation stack or
+/// dismisses modals it did not present.
 @MainActor
 final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
     private final class ActivePresentation {
-        weak var sheet: UIViewController?
-        weak var presenter: UIViewController?
-        var cancelObservation: (@MainActor () -> Void)?
-        var isPresenting = true
-        var didHandleGrant = false
-        var shouldDismissWhenPresented = false
+        enum Phase {
+            case presenting
+            case presentingPendingDismissal
+            case presented
+        }
 
-        init(sheet: UIViewController, presenter: UIViewController) {
+        weak var sheet: UIViewController?
+        weak var presentationOwner: UIViewController?
+        weak var window: UIWindow?
+        var cancelObservation: (@MainActor () -> Void)?
+        var phase: Phase = .presenting
+
+        init(sheet: UIViewController, window: UIWindow) {
             self.sheet = sheet
-            self.presenter = presenter
+            self.window = window
         }
     }
 
@@ -36,8 +43,8 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
     /// Presents a hosted `ProductView` sheet for `feature` from `presenter` and observes `authority` to dismiss the
     /// sheet once `feature` becomes entitled.
     ///
-    /// Does nothing if `feature` is already entitled, `presenter` is not in a window, or `presenter` is already
-    /// presenting another view controller.
+    /// Does nothing if `feature` is already entitled, `presenter` is not in a window, or `presenter` (or an ancestor
+    /// presentation owner) is already presenting another view controller.
     func presentUpgradeSheet<Feature: EntitlementFeature>(
         for feature: Feature,
         from presenter: UIViewController,
@@ -50,14 +57,16 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         guard authority.isNotEntitled(to: feature) else {
             return
         }
-        guard presenter.viewIfLoaded?.window != nil,
+        guard let window = presenter.viewIfLoaded?.window,
               presenter.presentedViewController == nil
         else {
             return
         }
 
         // Release any prior observation before starting a second presentation.
-        releaseActivePresentation()
+        if let activePresentation {
+            releasePresentation(activePresentation)
+        }
 
         // Use `.environment(authority)`, never `.entitlementAuthority(authority)`, so the UIKit app keeps single
         // start/stop lifecycle ownership.
@@ -66,7 +75,6 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
                 .padding()
                 .environment(authority)
         )
-        sheet.sizingOptions = [.intrinsicContentSize]
         if let sheetPresentation = sheet.sheetPresentationController {
             sheetPresentation.detents = [.medium()]
             sheetPresentation.delegate = self
@@ -74,7 +82,7 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
             sheet.presentationController?.delegate = self
         }
 
-        let presentation = ActivePresentation(sheet: sheet, presenter: presenter)
+        let presentation = ActivePresentation(sheet: sheet, window: window)
         sheet.onDismissed = { [weak self, weak presentation] in
             guard let presentation else {
                 return
@@ -92,10 +100,17 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         }
 
         // If UIKit declined presentation, clear state immediately without retaining an observation.
-        guard presenter.presentedViewController === sheet else {
+        // Record UIKit's actual presentation owner because presenting from a child view controller (such as inside a
+        // `UINavigationController` or `UITabBarController`) forwards ownership to an ancestor.
+        guard presenter.presentedViewController === sheet,
+              let presentationOwner = sheet.presentingViewController,
+              presentationOwner.presentedViewController === sheet,
+              presentationOwner.viewIfLoaded?.window === window
+        else {
             releasePresentation(presentation)
             return
         }
+        presentation.presentationOwner = presentationOwner
 
         let observation = authority.observeState { [weak self, weak presentation] authority in
             guard authority.isEntitled(to: feature), let presentation else {
@@ -103,7 +118,7 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
             }
             self?.handleEntitlementGrant(for: presentation, animated: animated)
         }
-        if activePresentation === presentation, !presentation.didHandleGrant {
+        if activePresentation === presentation, presentation.phase != .presentingPendingDismissal {
             presentation.cancelObservation = {
                 observation.cancel()
             }
@@ -125,9 +140,13 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         guard activePresentation === presentation else {
             return
         }
-        presentation.isPresenting = false
-        if presentation.shouldDismissWhenPresented {
+        switch presentation.phase {
+        case .presenting:
+            presentation.phase = .presented
+        case .presentingPendingDismissal:
             dismissTrackedSheet(presentation, animated: animated)
+        case .presented:
+            break
         }
     }
 
@@ -135,12 +154,14 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         guard activePresentation === presentation else {
             return
         }
-        presentation.didHandleGrant = true
         presentation.cancelObservation?()
         presentation.cancelObservation = nil
-        if presentation.isPresenting {
-            presentation.shouldDismissWhenPresented = true
-        } else {
+        switch presentation.phase {
+        case .presenting:
+            presentation.phase = .presentingPendingDismissal
+        case .presentingPendingDismissal:
+            break
+        case .presented:
             dismissTrackedSheet(presentation, animated: animated)
         }
     }
@@ -151,14 +172,17 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         }
         releasePresentation(presentation)
         guard let sheet = presentation.sheet,
-              let presenter = presentation.presenter,
-              sheet.presentingViewController === presenter,
-              presenter.presentedViewController === sheet,
+              let presentationOwner = presentation.presentationOwner,
+              let window = presentation.window,
+              presentationOwner.viewIfLoaded?.window === window,
+              sheet.presentingViewController === presentationOwner,
+              presentationOwner.presentedViewController === sheet,
+              sheet.presentedViewController == nil,
               !sheet.isBeingDismissed
         else {
             return
         }
-        presenter.dismiss(animated: animated)
+        presentationOwner.dismiss(animated: animated)
     }
 
     private func releasePresentation(_ presentation: ActivePresentation) {
@@ -168,13 +192,6 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         presentation.cancelObservation?()
         presentation.cancelObservation = nil
         activePresentation = nil
-    }
-
-    private func releaseActivePresentation() {
-        guard let presentation = activePresentation else {
-            return
-        }
-        releasePresentation(presentation)
     }
 }
 

@@ -3,10 +3,10 @@
 //
 
 import Entitlements
-import EntitlementsUI
 import Foundation
 import Observation
 import StoreKit
+import Synchronization
 import Testing
 
 @MainActor
@@ -85,6 +85,41 @@ struct EntitlementAuthorityFinishingTests {
         continuation.finish()
 
         #expect(await operation.value.isEmpty)
+        #expect(finishCount == 0)
+        #expect(!authority.has(.pro))
+    }
+
+    @Test("A past-expiry subscription update stays unfinished when its reconciliation is superseded")
+    func pastExpiryUpdateStaysUnfinishedWhenReconciliationIsSuperseded() async throws {
+        let checkpoint = TestSignal()
+        var finishCount = 0
+        let authority = EntitlementAuthority(configuration: makeConfiguration(
+            cachedEntitlements: .inProgress,
+            logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
+        ))
+        let update = TransactionFixture(
+            expirationDate: .now.addingTimeInterval(-60),
+            id: 7,
+            onFinish: { finishCount += 1 },
+            productType: .autoRenewable
+        )
+        let (stream, continuation) = AsyncStream<TestTransactionResult>.makeStream()
+        let operation = Task {
+            await authority.processTransactionEvent(.verified(update, mappedTo: .pro), refreshingWith: stream)
+        }
+        defer {
+            operation.cancel()
+            continuation.finish()
+        }
+        continuation.yield(.verified(update, mappedTo: .pro))
+        continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
+        try #require(await checkpoint.wait())
+
+        await authority.processCurrentEntitlements(transactionResults([]))
+        continuation.finish()
+        let finishTasks = await operation.value
+
+        #expect(finishTasks.isEmpty)
         #expect(finishCount == 0)
         #expect(!authority.has(.pro))
     }
@@ -285,15 +320,23 @@ struct EntitlementAuthorityFinishingTests {
         #expect(authority.products.isSuccess)
     }
 
-    @Test("An observer of access never sees purchase state change without its access")
-    func observerNeverSeesMixedAccessSnapshot() async {
+    @Test("Observers of access and purchase state never see a mixed snapshot")
+    func observerNeverSeesMixedAccessSnapshot() async throws {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
-        var observed: (hasAccess: Bool, hasPurchased: Bool)?
+        var observedFromAccess: (hasAccess: Bool, hasPurchased: Bool)?
+        var observedFromPurchase: (hasAccess: Bool, hasPurchased: Bool)?
         withObservationTracking {
             _ = authority.has(.pro)
         } onChange: {
             MainActor.assumeIsolated {
-                observed = (authority.has(.pro), authority.hasPurchased(.yearly))
+                observedFromAccess = (authority.has(.pro), authority.hasPurchased(.yearly))
+            }
+        }
+        withObservationTracking {
+            _ = authority.hasPurchased(.yearly)
+        } onChange: {
+            MainActor.assumeIsolated {
+                observedFromPurchase = (authority.has(.pro), authority.hasPurchased(.yearly))
             }
         }
 
@@ -301,24 +344,58 @@ struct EntitlementAuthorityFinishingTests {
             .verified(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro),
         ]))
 
-        #expect(observed?.hasAccess == observed?.hasPurchased)
+        let accessSnapshot = try #require(observedFromAccess)
+        let purchaseSnapshot = try #require(observedFromPurchase)
+        #expect(accessSnapshot.hasAccess == accessSnapshot.hasPurchased)
+        #expect(purchaseSnapshot.hasAccess == purchaseSnapshot.hasPurchased)
         #expect(authority.has(.pro))
         #expect(authority.hasPurchased(.yearly))
     }
 
-    @Test("Stopping from the startup log leaves no transaction observation running")
-    func stoppingFromStartupLogLeavesNoObservation() async {
+    @Test("Stopping from the startup log leaves no transaction or status observation running")
+    func stoppingFromStartupLogLeavesNoObservation() async throws {
+        let transactionLoopExited = TestSignal()
+        let statusLoopExited = TestSignal()
+        let mappedCount = Mutex(0)
+        let transactionSequence = GatedAsyncSequence<@Sendable () -> TestTransactionResult>(
+            onIteratorDeinit: { transactionLoopExited.signal() }
+        )
+        let statusSequence = GatedAsyncSequence<Void>(
+            onIteratorDeinit: { statusLoopExited.signal() }
+        )
         let box = AuthorityBox()
-        let authority = EntitlementAuthority(configuration: makeConfiguration(
-            shouldLoadCurrentEntitlementsFromStoreKit: { false },
-            logDebug: { if $0 == "Observing transaction updates..." { box.authority?.stop() } }
-        ))
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(
+                shouldLoadCurrentEntitlementsFromStoreKit: { false },
+                logDebug: { if $0 == "Observing transaction updates..." { box.authority?.stop() } }
+            ),
+            store: makeStoreBoundary(
+                statusUpdates: { statusSequence },
+                transactionUpdates: { transactionSequence }
+            )
+        )
         box.authority = authority
+        defer {
+            authority.stop()
+            transactionSequence.finish()
+            statusSequence.finish()
+        }
 
         await authority.start()
 
         #expect(!authority.isStarted)
         #expect(!authority.isObservingTransactionUpdates)
+
+        transactionSequence.yield {
+            mappedCount.withLock { $0 += 1 }
+            return .verified(TransactionFixture(), mappedTo: .pro)
+        }
+        statusSequence.yield(())
+
+        try #require(await transactionLoopExited.wait())
+        try #require(await statusLoopExited.wait())
+        #expect(mappedCount.withLock { $0 } == 0)
+        #expect(!authority.has(.pro))
     }
 
     @Test("Cancelling a state observation releases its update's captures")
@@ -326,14 +403,17 @@ struct EntitlementAuthorityFinishingTests {
         let authority = makeAuthority()
         var owner: ObservationOwner? = ObservationOwner()
         weak let weakOwner = owner
-        owner?.observation = authority.observeState { [owner] _ in
-            _ = owner
+        let observation = authority.observeState { [owner] _ in
+            owner?.observedCount += 1
         }
 
-        owner?.observation?.cancel()
+        #expect(owner?.observedCount == 1)
         owner = nil
+        #expect(weakOwner != nil)
 
+        observation.cancel()
         #expect(weakOwner == nil)
+        withExtendedLifetime(observation) {}
     }
 
     @Test("Configurations accept a non-renewing subscription cutoff")
@@ -360,5 +440,5 @@ private final class AuthorityBox {
 
 @MainActor
 private final class ObservationOwner {
-    var observation: EntitlementAuthorityObservation<TestEntitlement>?
+    var observedCount = 0
 }

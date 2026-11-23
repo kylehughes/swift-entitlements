@@ -335,9 +335,9 @@ Keep the two test suites distinct:
   and UIKit `EntitlementAuthority.purchase(_:confirmIn:options:)` returning only after granting access and writing the
   cache (even with observation stopped), iOS 26 automatic UIKit observation (`updateProperties()`,
   `updateContentUnavailableConfiguration(using:)`, `UIButton.configurationUpdateHandler`), localized alert presentation,
-  hosted paywall presentation/observation lifecycle, and simulated subscription expiration with observation running,
-  though it cannot attribute an individual delivery exclusively to `Product.SubscriptionInfo.Status.updates` (that path
-  is tested independently with unit fixtures).
+  hosted paywall presentation/observation lifecycle, and explicit reconciliation after simulated subscription
+  expiration with observation running (the `Product.SubscriptionInfo.Status.updates` trigger path is verified
+  separately with deterministic unit fixtures).
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.

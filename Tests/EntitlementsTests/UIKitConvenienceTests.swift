@@ -33,25 +33,19 @@ struct UIKitConvenienceTests {
         )
         expectProductUnavailable(featureResultWithOptions, productName: "Lifetime")
 
-        do {
-            let _: Product.PurchaseResult = try await authority.purchase(
+        await expectThrowsProductUnavailable(productName: "Lifetime") {
+            try await authority.purchase(
                 TestFeature.export,
                 confirmIn: viewController
             )
-            Issue.record("Purchasing a feature without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Lifetime")
         }
 
-        do {
-            let _: Product.PurchaseResult = try await authority.purchase(
+        await expectThrowsProductUnavailable(productName: "Lifetime") {
+            try await authority.purchase(
                 TestFeature.export,
                 confirmIn: viewController,
                 options: options
             )
-            Issue.record("Purchasing a feature with options without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Lifetime")
         }
 
         let entitlementResult: EntitlementPurchaseResult = await authority.purchase(
@@ -67,25 +61,19 @@ struct UIKitConvenienceTests {
         )
         expectProductUnavailable(entitlementResultWithOptions, productName: "Pro")
 
-        do {
-            let _: Product.PurchaseResult = try await authority.purchase(
+        await expectThrowsProductUnavailable(productName: "Pro") {
+            try await authority.purchase(
                 TestEntitlement.pro,
                 confirmIn: viewController
             )
-            Issue.record("Purchasing an entitlement without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Pro")
         }
 
-        do {
-            let _: Product.PurchaseResult = try await authority.purchase(
+        await expectThrowsProductUnavailable(productName: "Pro") {
+            try await authority.purchase(
                 TestEntitlement.pro,
                 confirmIn: viewController,
                 options: options
             )
-            Issue.record("Purchasing an entitlement with options without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "Pro")
         }
 
         let productResult: EntitlementPurchaseResult = await authority.purchase(
@@ -101,25 +89,19 @@ struct UIKitConvenienceTests {
         )
         expectProductUnavailable(productResultWithOptions, productName: "com.example.entitlements.yearly")
 
-        do {
-            let _: Product.PurchaseResult = try await authority.purchase(
+        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
+            try await authority.purchase(
                 TestProductIdentifier.yearly,
                 confirmIn: viewController
             )
-            Issue.record("Purchasing a product identifier without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "com.example.entitlements.yearly")
         }
 
-        do {
-            let _: Product.PurchaseResult = try await authority.purchase(
+        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
+            try await authority.purchase(
                 TestProductIdentifier.yearly,
                 confirmIn: viewController,
                 options: options
             )
-            Issue.record("Purchasing a product identifier with options without a loaded product should throw.")
-        } catch {
-            expectProductUnavailable(error, productName: "com.example.entitlements.yearly")
         }
     }
 
@@ -263,24 +245,6 @@ struct UIKitConvenienceTests {
 
         #expect(viewController.presentPurchaseError(for: .success(.pending), animated: false) == nil)
         #expect(viewController.presentPurchaseError(for: .success(.userCancelled), animated: false) == nil)
-    }
-
-    private func expectProductUnavailable(_ result: EntitlementPurchaseResult, productName: String) {
-        switch result {
-        case let .failure(error):
-            expectProductUnavailable(error, productName: productName)
-        case .success:
-            Issue.record("Purchasing without a loaded product should fail.")
-        }
-    }
-
-    private func expectProductUnavailable(_ error: EntitlementPurchaseError, productName: String) {
-        guard case let .productUnavailable(productName: actualProductName) = error else {
-            Issue.record("Expected a product-unavailable error, got \(error).")
-            return
-        }
-
-        #expect(actualProductName == productName)
     }
 }
 

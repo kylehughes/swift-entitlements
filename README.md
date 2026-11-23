@@ -586,6 +586,8 @@ final class ExportViewController: UIViewController {
             presentPurchaseError(for: result)
 
             if authority.isEntitled(to: AppFeature.export) {
+                updatePropertiesIfNeeded()
+                view.layoutIfNeeded()
                 UIAccessibility.post(notification: .screenChanged, argument: exportButton)
             }
         }
@@ -608,8 +610,10 @@ final class ExportViewController: UIViewController {
 ```
 
 For intentional post-load lock/unlock animations, trigger `setNeedsUpdateProperties()` inside
-`UIView.animate(withDuration:options: [.flushUpdates])` when `!UIAccessibility.isReduceMotionEnabled`,
-rather than animating unconditionally inside `updateProperties()`.
+`UIView.animate(withDuration:delay:options:animations:completion:)` with `[.flushUpdates]` (for
+example, `UIView.animate(withDuration: 0.25, delay: 0, options: [.flushUpdates]) { ... }`) when
+`!UIAccessibility.isReduceMotionEnabled`, rather than animating unconditionally inside
+`updateProperties()`.
 
 #### Cells, subscription management, and hosted `ProductView`
 
@@ -640,9 +644,11 @@ if !ProcessInfo.processInfo.isiOSAppOnMac,
 ```
 
 StoreKit's merchandising views (`ProductView`, `StoreView`, `SubscriptionStoreView`) are
-SwiftUI-only on iOS 26. Host `ProductView(for:)` in UIKit via `UIHostingController` (set
-`sizingOptions = [.intrinsicContentSize]` for self-sizing cards or sheets) or
-`UIHostingConfiguration` inside cells. Pass `.environment(entitlementAuthority)`—never
+SwiftUI-only on iOS 26. Host `ProductView(for:)` in UIKit via `UIHostingController`—setting
+`sizingOptions = [.intrinsicContentSize]` for Auto Layout-embedded cards,
+`sizingOptions = [.preferredContentSize]` for self-sizing sheets and popovers, or leaving it at its
+default when using fixed sheet detents such as `.medium()`—or via `UIHostingConfiguration` inside
+cells. Pass `.environment(entitlementAuthority)`—never
 `.entitlementAuthority(entitlementAuthority)`—so the UIKit app keeps single lifecycle ownership.
 By default (or with `.onInAppPurchaseCompletion(perform: nil)`), StoreKit emits completed purchases
 through `Transaction.updates` for your started authority and shows its own failure alert. If you

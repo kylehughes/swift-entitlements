@@ -7,7 +7,7 @@ import StoreKit
 import Testing
 
 @MainActor
-@Suite("Entitlement Authority Resolution")
+@Suite("Entitlement Authority Resolution", .timeLimit(.minutes(1)))
 struct EntitlementAuthorityResolutionTests {
     @Test(
         "Resolving a valid mapped transaction grants the entitlement",
@@ -212,24 +212,34 @@ struct EntitlementAuthorityResolutionTests {
     }
 
     @Test(
-        "Resolving a transaction finishes it exactly once",
+        "Processing a settled transaction event schedules and runs finish exactly once",
         arguments: [
             TransactionFixture(),
             TransactionFixture(revocationDate: .now),
             TransactionFixture(expirationDate: .now.addingTimeInterval(-3600)),
+            TransactionFixture(isUpgraded: true),
         ]
     )
     func resolvingTransactionFinishesItExactlyOnce(fixture: TransactionFixture) async {
-        let authority = makeAuthority(holding: [.pro])
-        let counter = FinishCounter()
+        let authority = makeAuthority(
+            holding: [.pro],
+            shouldLoadCurrentEntitlementsFromStoreKit: { false }
+        )
+        var finishCount = 0
 
         var transaction = fixture
-        transaction.onFinish = { counter.increment() }
+        transaction.onFinish = { finishCount += 1 }
 
-        authority.resolve(transaction, mappedTo: TestEntitlement.pro)
+        let finishTasks = await authority.processTransactionEvent(
+            .verified(transaction, mappedTo: .pro),
+            refreshingWith: transactionResults([])
+        )
+        for finishTask in finishTasks {
+            await finishTask.value
+        }
 
-        #expect(await counter.finished.wait())
-        #expect(counter.count == 1)
+        #expect(finishTasks.count == 1)
+        #expect(finishCount == 1)
     }
 
     @Test("Resolving an unverified transaction leaves an in-progress state in progress")

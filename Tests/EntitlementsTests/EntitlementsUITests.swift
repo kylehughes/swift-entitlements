@@ -10,7 +10,7 @@ import SwiftUI
 import Testing
 
 @MainActor
-@Suite("Entitlements UI")
+@Suite("Entitlements UI", .timeLimit(.minutes(1)))
 struct EntitlementsUITests {
     @Test("Entitlement resolvers report the authority state")
     func entitlementResolversReportAuthorityState() {
@@ -108,6 +108,36 @@ struct EntitlementsUITests {
         #expect(markerError == underlyingError)
         #expect(error.errorDescription == "Something Went Wrong")
         #expect(error.failureReason == nil)
+    }
+
+    @Test("Shared alert content formats product-unavailable, StoreKit, and unknown purchase errors")
+    func sharedAlertContentFormatsPurchaseErrors() {
+        let unavailableError = EntitlementPurchaseError.productUnavailable(productName: "Pro")
+        #expect(unavailableError.alertTitle == "Product Unavailable")
+        #expect(
+            unavailableError.alertMessage == "Pro is not available for purchase right now. Try again in a moment."
+        )
+
+        let unknownError = EntitlementPurchaseError.unknown(CancellationError())
+        #expect(unknownError.alertTitle == "Something Went Wrong")
+        #expect(unknownError.alertMessage == nil)
+
+        let storeKitErrors: [EntitlementPurchaseError] = [
+            .storeKit(.purchase(.productUnavailable)),
+            .storeKit(.purchase(.purchaseNotAllowed)),
+            .storeKit(.store(.unknown)),
+            .storeKit(.store(.networkError(URLError(.notConnectedToInternet)))),
+        ]
+        for error in storeKitErrors {
+            let expectedTitle = error.errorDescription ?? "Something Went Wrong"
+            let expectedComponents = [error.failureReason, error.recoverySuggestion]
+                .compactMap(\.self)
+                .filter { !$0.isEmpty }
+            let expectedMessage = expectedComponents.isEmpty ? nil : expectedComponents.joined(separator: " ")
+
+            #expect(error.alertTitle == expectedTitle)
+            #expect(error.alertMessage == expectedMessage)
+        }
     }
 
     @Test("Error alert presentation binding reflects error presence and clears on dismissal")
@@ -378,40 +408,49 @@ struct EntitlementsUITests {
         }
     }
 
-    @Test("PurchaseAction result wrapper preserves successful results and wraps typed purchase failures")
-    func resultWrapperPreservesSuccessAndWrapsFailures() async {
+    @Test("Shared purchase helper throws productUnavailable without invoking StoreKit when the product is missing")
+    func sharedPurchaseHelperThrowsProductUnavailableWhenMissing() async {
+        let authority = makeAuthority()
+        var didInvokePurchase = false
+
+        do {
+            _ = try await EntitlementPurchase.purchase(
+                TestProductIdentifier.yearly,
+                with: authority,
+                productName: "Pro"
+            ) { _ in
+                didInvokePurchase = true
+                return .pending
+            }
+            Issue.record("Expected missing product to throw .productUnavailable.")
+        } catch {
+            guard case .productUnavailable(productName: "Pro") = error else {
+                Issue.record("Expected .productUnavailable(productName: \"Pro\"), got \(error).")
+                return
+            }
+            #expect(!didInvokePurchase)
+        }
+    }
+
+    @Test("PurchaseAction result adapter forwards successes and typed purchase failures")
+    func purchaseActionResultAdapterForwardsSuccessAndFailures() async {
         let purchase = EnvironmentValues().purchase
 
-        let pendingResult = await purchase.entitlementPurchaseResult {
+        let success = await purchase.entitlementPurchaseResult {
             () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await EntitlementPurchase.perform({ .pending }, processingWith: { _ in })
+            .pending
         }
-        guard case .success(.pending) = pendingResult else {
+        guard case .success(.pending) = success else {
             Issue.record("Expected .success(.pending) result.")
             return
         }
 
-        let cancelledResult = await purchase.entitlementPurchaseResult {
+        let failure = await purchase.entitlementPurchaseResult {
             () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await EntitlementPurchase.perform(
-                { throw StoreKitError.userCancelled },
-                processingWith: { _ in }
-            )
+            throw .productUnavailable(productName: "Pro")
         }
-        guard case .success(.userCancelled) = cancelledResult else {
-            Issue.record("Expected normalized .success(.userCancelled) result.")
-            return
-        }
-
-        let failedResult = await purchase.entitlementPurchaseResult {
-            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await EntitlementPurchase.perform(
-                { throw Product.PurchaseError.purchaseNotAllowed },
-                processingWith: { _ in }
-            )
-        }
-        guard case .failure(.storeKit(.purchase(.purchaseNotAllowed))) = failedResult else {
-            Issue.record("Expected .failure(.storeKit(.purchase(.purchaseNotAllowed))).")
+        guard case .failure(.productUnavailable(productName: "Pro")) = failure else {
+            Issue.record("Expected .failure(.productUnavailable(productName: \"Pro\")).")
             return
         }
     }

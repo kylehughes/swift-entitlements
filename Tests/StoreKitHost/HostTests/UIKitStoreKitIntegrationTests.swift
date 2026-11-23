@@ -16,17 +16,17 @@ extension StoreKitIntegrationTests {
 }
 
 extension StoreKitIntegrationTests.UIKit {
-    @Test("UIKit purchases publish access, attribute purchases, write cache, and finish before returning with observation off")
+    @Test("UIKit purchases publish access, attribute purchases, and write cache before returning, then finish, with observation off")
     @MainActor
     func uiKitPurchasesPublishAndCacheBeforeReturnWithObservationStopped() async throws {
         try await withStoreKitSession { session in
             let context = try await captureHostedUIKitContext()
 
             var controllerCachedSnapshots: [EntitlementAuthority<HostEntitlement>.EntitlementState] = []
-            let controllerAuthority = makeHostAuthority(
+            let controllerAuthority = await makeLoadedHostAuthority(
+                clearing: session,
                 storeCachedEntitlements: { controllerCachedSnapshots.append($0) }
             )
-            await controllerAuthority.refreshProducts()
             #expect(!controllerAuthority.isStarted)
             #expect(!controllerAuthority.has(.lifetime))
             #expect(controllerCachedSnapshots.isEmpty)
@@ -36,11 +36,10 @@ extension StoreKitIntegrationTests.UIKit {
                 confirmIn: context.rootViewController
             )
 
-            guard case let .success(.verified(controllerTransaction)) = controllerResult else {
-                Issue.record("Expected verified lifetime purchase, got \(controllerResult).")
-                return
-            }
-            #expect(controllerTransaction.environment == .xcode)
+            let controllerTransaction = try requireVerifiedTransaction(
+                controllerResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
             #expect(HostProductIdentifier(transaction: controllerTransaction) == .lifetime)
             #expect(HostEntitlement(transaction: controllerTransaction) == .lifetime)
             #expect(!controllerAuthority.isStarted)
@@ -50,13 +49,11 @@ extension StoreKitIntegrationTests.UIKit {
             #expect(controllerCachedSnapshots.last?.hostEntitlements == [.lifetime])
             try #require(await waitForFinishedTransaction(controllerTransaction.id))
 
-            session.clearTransactions()
-
             var sceneCachedSnapshots: [EntitlementAuthority<HostEntitlement>.EntitlementState] = []
-            let sceneAuthority = makeHostAuthority(
+            let sceneAuthority = await makeLoadedHostAuthority(
+                clearing: session,
                 storeCachedEntitlements: { sceneCachedSnapshots.append($0) }
             )
-            await sceneAuthority.refreshProducts()
             #expect(!sceneAuthority.isStarted)
             #expect(!sceneAuthority.has(.lifetime))
             #expect(sceneCachedSnapshots.isEmpty)
@@ -66,11 +63,10 @@ extension StoreKitIntegrationTests.UIKit {
                 confirmIn: context.windowScene
             )
 
-            guard case let .success(.success(.verified(sceneTransaction))) = sceneResult else {
-                Issue.record("Expected verified scene purchase result, got \(sceneResult).")
-                return
-            }
-            #expect(sceneTransaction.environment == .xcode)
+            let sceneTransaction = try requireVerifiedTransaction(
+                sceneResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
             #expect(!sceneAuthority.isStarted)
             #expect(sceneAuthority.has(.lifetime))
             #expect(sceneAuthority.hasPurchased(.lifetime))
@@ -156,130 +152,122 @@ extension StoreKitIntegrationTests.UIKit {
         try await withStoreKitSession { session in
             let context = try await captureHostedUIKitContext()
 
-            let sceneFeatureAuthority = makeHostAuthority()
-            await sceneFeatureAuthority.refreshProducts()
+            let sceneFeatureAuthority = await makeLoadedHostAuthority(clearing: session)
             let sceneFeatureResult = try await sceneFeatureAuthority.purchase(
                 HostFeature.export,
                 confirmIn: context.windowScene
             )
-            try #require(await verifiedAndFinished(sceneFeatureResult, productID: HostProductIdentifier.lifetime.id))
+            try await requireVerifiedAndFinished(sceneFeatureResult, productID: HostProductIdentifier.lifetime.id)
             #expect(sceneFeatureAuthority.isEntitled(to: HostFeature.export))
             #expect(sceneFeatureAuthority.hasPurchased(.lifetime))
 
-            session.clearTransactions()
-            let sceneFeatureNonThrowingAuthority = makeHostAuthority()
-            await sceneFeatureNonThrowingAuthority.refreshProducts()
+            let sceneFeatureNonThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
             let sceneFeatureNonThrowingResult: EntitlementPurchaseResult = await sceneFeatureNonThrowingAuthority.purchase(
                 HostFeature.export,
                 confirmIn: context.windowScene
             )
-            try #require(
-                await verifiedAndFinished(sceneFeatureNonThrowingResult, productID: HostProductIdentifier.lifetime.id)
+            try await requireVerifiedAndFinished(
+                sceneFeatureNonThrowingResult,
+                productID: HostProductIdentifier.lifetime.id
             )
             #expect(sceneFeatureNonThrowingAuthority.isEntitled(to: HostFeature.export))
+            #expect(sceneFeatureNonThrowingAuthority.hasPurchased(.lifetime))
 
-            session.clearTransactions()
-            let vcFeatureAuthority = makeHostAuthority()
-            await vcFeatureAuthority.refreshProducts()
+            let vcFeatureAuthority = await makeLoadedHostAuthority(clearing: session)
             let vcFeatureResult = try await vcFeatureAuthority.purchase(
                 HostFeature.export,
                 confirmIn: context.rootViewController
             )
-            try #require(await verifiedAndFinished(vcFeatureResult, productID: HostProductIdentifier.lifetime.id))
+            try await requireVerifiedAndFinished(vcFeatureResult, productID: HostProductIdentifier.lifetime.id)
             #expect(vcFeatureAuthority.isEntitled(to: HostFeature.export))
+            #expect(vcFeatureAuthority.hasPurchased(.lifetime))
 
-            session.clearTransactions()
-            let vcFeatureNonThrowingAuthority = makeHostAuthority()
-            await vcFeatureNonThrowingAuthority.refreshProducts()
+            let vcFeatureNonThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
             let vcFeatureNonThrowingResult: EntitlementPurchaseResult = await vcFeatureNonThrowingAuthority.purchase(
                 HostFeature.export,
                 confirmIn: context.rootViewController
             )
-            try #require(
-                await verifiedAndFinished(vcFeatureNonThrowingResult, productID: HostProductIdentifier.lifetime.id)
+            try await requireVerifiedAndFinished(
+                vcFeatureNonThrowingResult,
+                productID: HostProductIdentifier.lifetime.id
             )
             #expect(vcFeatureNonThrowingAuthority.isEntitled(to: HostFeature.export))
+            #expect(vcFeatureNonThrowingAuthority.hasPurchased(.lifetime))
 
-            session.clearTransactions()
-            let proEntitlementAuthority = makeHostAuthority()
-            await proEntitlementAuthority.refreshProducts()
+            let proEntitlementAuthority = await makeLoadedHostAuthority(clearing: session)
             let proEntitlementResult = try await proEntitlementAuthority.purchase(
                 HostEntitlement.pro,
                 confirmIn: context.windowScene
             )
-            try #require(await verifiedAndFinished(proEntitlementResult, productID: HostProductIdentifier.yearly.id))
+            try await requireVerifiedAndFinished(proEntitlementResult, productID: HostProductIdentifier.yearly.id)
             #expect(proEntitlementAuthority.has(.pro))
             #expect(proEntitlementAuthority.hasPurchased(.yearly))
 
-            session.clearTransactions()
-            let vcEntitlementNonThrowingAuthority = makeHostAuthority()
-            await vcEntitlementNonThrowingAuthority.refreshProducts()
+            let vcEntitlementNonThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
             let vcEntitlementNonThrowingResult: EntitlementPurchaseResult = await vcEntitlementNonThrowingAuthority.purchase(
                 HostEntitlement.pro,
                 confirmIn: context.rootViewController
             )
-            try #require(
-                await verifiedAndFinished(vcEntitlementNonThrowingResult, productID: HostProductIdentifier.yearly.id)
+            try await requireVerifiedAndFinished(
+                vcEntitlementNonThrowingResult,
+                productID: HostProductIdentifier.yearly.id
             )
             #expect(vcEntitlementNonThrowingAuthority.has(.pro))
+            #expect(vcEntitlementNonThrowingAuthority.hasPurchased(.yearly))
 
-            session.clearTransactions()
             let vcToken = UUID()
-            let vcProductAuthority = makeHostAuthority()
-            await vcProductAuthority.refreshProducts()
+            let vcProductAuthority = await makeLoadedHostAuthority(clearing: session)
             let vcProductResult = try await vcProductAuthority.purchase(
                 HostProductIdentifier.lifetime,
                 confirmIn: context.rootViewController,
                 options: [.appAccountToken(vcToken)]
             )
-            guard case let .success(.verified(vcTransaction)) = vcProductResult else {
-                Issue.record("Expected verified view controller product purchase, got \(vcProductResult).")
-                return
-            }
+            let vcTransaction = try await requireVerifiedAndFinished(
+                vcProductResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
             #expect(vcTransaction.appAccountToken == vcToken)
-            try #require(await waitForFinishedTransaction(vcTransaction.id))
             #expect(vcProductAuthority.has(.lifetime))
+            #expect(vcProductAuthority.hasPurchased(.lifetime))
 
-            session.clearTransactions()
             let sceneToken = UUID()
-            let sceneProductAuthority = makeHostAuthority()
-            await sceneProductAuthority.refreshProducts()
+            let sceneProductAuthority = await makeLoadedHostAuthority(clearing: session)
             let sceneProductResult: EntitlementPurchaseResult = await sceneProductAuthority.purchase(
                 HostProductIdentifier.lifetime,
                 confirmIn: context.windowScene,
                 options: [.appAccountToken(sceneToken)]
             )
-            guard case let .success(.success(.verified(sceneTransaction))) = sceneProductResult else {
-                Issue.record("Expected verified scene product purchase, got \(sceneProductResult).")
-                return
-            }
+            let sceneTransaction = try await requireVerifiedAndFinished(
+                sceneProductResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
             #expect(sceneTransaction.appAccountToken == sceneToken)
-            try #require(await waitForFinishedTransaction(sceneTransaction.id))
             #expect(sceneProductAuthority.has(.lifetime))
+            #expect(sceneProductAuthority.hasPurchased(.lifetime))
 
-            session.clearTransactions()
-            let vcProductResultAuthority = makeHostAuthority()
-            await vcProductResultAuthority.refreshProducts()
+            let vcProductResultAuthority = await makeLoadedHostAuthority(clearing: session)
             let vcProductNonThrowingResult: EntitlementPurchaseResult = await vcProductResultAuthority.purchase(
                 HostProductIdentifier.lifetime,
                 confirmIn: context.rootViewController
             )
-            try #require(
-                await verifiedAndFinished(vcProductNonThrowingResult, productID: HostProductIdentifier.lifetime.id)
+            try await requireVerifiedAndFinished(
+                vcProductNonThrowingResult,
+                productID: HostProductIdentifier.lifetime.id
             )
             #expect(vcProductResultAuthority.has(.lifetime))
+            #expect(vcProductResultAuthority.hasPurchased(.lifetime))
 
-            session.clearTransactions()
-            let sceneProductThrowingAuthority = makeHostAuthority()
-            await sceneProductThrowingAuthority.refreshProducts()
+            let sceneProductThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
             let sceneProductThrowingResult = try await sceneProductThrowingAuthority.purchase(
                 HostProductIdentifier.lifetime,
                 confirmIn: context.windowScene
             )
-            try #require(
-                await verifiedAndFinished(sceneProductThrowingResult, productID: HostProductIdentifier.lifetime.id)
+            try await requireVerifiedAndFinished(
+                sceneProductThrowingResult,
+                productID: HostProductIdentifier.lifetime.id
             )
             #expect(sceneProductThrowingAuthority.has(.lifetime))
+            #expect(sceneProductThrowingAuthority.hasPurchased(.lifetime))
         }
     }
 
@@ -465,28 +453,35 @@ extension StoreKitIntegrationTests.UIKit {
             try await withTemporaryWindow(rootViewController: probe, in: context) { _ in
                 try #require(await probe.initialPropertiesUpdated.wait())
                 try #require(await probe.initialContentUnavailableUpdated.wait())
-                try #require(await probe.initialButtonConfigured.wait())
+                try #require(await probe.initialObservedButtonConfigured.wait())
 
                 #expect(!probe.lastObservedEntitled)
                 #expect(probe.contentUnavailableConfiguration != nil)
                 #expect(probe.exportButton.isHidden)
-                #expect(!probe.lastButtonEntitled)
+                #expect(!probe.exportButton.isEnabled)
+                #expect(!probe.observedButton.isHidden)
+                #expect(probe.observedButton.isEnabled)
+                #expect(!probe.lastObservedButtonEntitled)
+                #expect(probe.observedButton.configuration?.title != "Export")
 
                 let purchaseResult = try await authority.purchase(
                     HostEntitlement.lifetime,
                     confirmIn: probe
                 )
-                try #require(await verifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id))
+                try await requireVerifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id)
 
                 try #require(await probe.unlockedPropertiesUpdated.wait())
                 try #require(await probe.unlockedContentUnavailableUpdated.wait())
-                try #require(await probe.unlockedButtonConfigured.wait())
+                try #require(await probe.unlockedObservedButtonConfigured.wait())
 
                 #expect(probe.lastObservedEntitled)
                 #expect(probe.contentUnavailableConfiguration == nil)
                 #expect(!probe.exportButton.isHidden)
                 #expect(probe.exportButton.isEnabled)
-                #expect(probe.lastButtonEntitled)
+                #expect(!probe.observedButton.isHidden)
+                #expect(probe.observedButton.isEnabled)
+                #expect(probe.lastObservedButtonEntitled)
+                #expect(probe.observedButton.configuration?.title == "Export")
             }
         }
     }
@@ -510,6 +505,7 @@ extension StoreKitIntegrationTests.UIKit {
                     animated: false
                 )
             )
+            try #require(await presenter.waitForPresentation(of: unavailableAlert))
             #expect(presenter.presentedViewController === unavailableAlert)
             #expect(unavailableAlert.title == "Product Unavailable")
             #expect(
@@ -517,19 +513,20 @@ extension StoreKitIntegrationTests.UIKit {
             )
             #expect(unavailableAlert.actions.map(\.title) == ["OK"])
 
-            await dismissAndWait(from: presenter)
+            try await dismissAndWait(from: presenter)
             #expect(presenter.presentedViewController == nil)
 
             let unknownAlert = presenter.presentPurchaseError(
                 .unknown(CancellationError()),
                 animated: false
             )
+            try #require(await presenter.waitForPresentation(of: unknownAlert))
             #expect(presenter.presentedViewController === unknownAlert)
             #expect(unknownAlert.title == "Something Went Wrong")
             #expect(unknownAlert.message == nil)
             #expect(unknownAlert.actions.map(\.title) == ["OK"])
 
-            await dismissAndWait(from: presenter)
+            try await dismissAndWait(from: presenter)
             #expect(presenter.presentedViewController == nil)
         }
     }
@@ -592,9 +589,9 @@ extension StoreKitIntegrationTests.UIKit {
             let paywallPresenter = PaywallPresenter()
 
             try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
+                defer { presenter.releaseAllHeldPresentationCompletions() }
+
                 let presentedSignal = HostSignal()
-                let dismissedSignal = HostSignal()
-                presenter.onDismissCompleted = { dismissedSignal.signal() }
 
                 paywallPresenter.presentUpgradeSheet(
                     for: HostFeature.export,
@@ -604,22 +601,22 @@ extension StoreKitIntegrationTests.UIKit {
                     onPresented: { presentedSignal.signal() }
                 )
 
-                try #require(await presenter.uiKitPresentationFinished.wait())
                 let sheet = try #require(presenter.presentedViewController)
+                try #require(await presenter.waitForPresentation(of: sheet))
 
                 let purchaseResult = try await authority.purchase(
                     HostEntitlement.lifetime,
                     confirmIn: context.windowScene
                 )
-                try #require(await verifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id))
+                try await requireVerifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id)
 
                 // While presentation acknowledgment is still held, the tracked sheet remains presented.
                 #expect(presenter.presentedViewController === sheet)
 
-                presenter.releaseHeldPresentationCompletion()
+                presenter.releaseHeldPresentationCompletion(for: sheet)
 
                 try #require(await presentedSignal.wait())
-                try #require(await dismissedSignal.wait())
+                try #require(await presenter.waitForDismissal(of: sheet))
                 #expect(presenter.presentedViewController == nil)
             }
         }
@@ -639,8 +636,6 @@ extension StoreKitIntegrationTests.UIKit {
 
             try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
                 let presentedSignal = HostSignal()
-                let dismissedSignal = HostSignal()
-                presenter.onDismissCompleted = { dismissedSignal.signal() }
 
                 paywallPresenter.presentUpgradeSheet(
                     for: HostFeature.export,
@@ -651,26 +646,26 @@ extension StoreKitIntegrationTests.UIKit {
                 )
 
                 try #require(await presentedSignal.wait())
-                #expect(presenter.presentedViewController != nil)
+                let sheet = try #require(presenter.presentedViewController)
 
                 let lifetimePurchase = try await authority.purchase(
                     HostEntitlement.lifetime,
                     confirmIn: context.windowScene
                 )
-                try #require(await verifiedAndFinished(lifetimePurchase, productID: HostProductIdentifier.lifetime.id))
+                try await requireVerifiedAndFinished(lifetimePurchase, productID: HostProductIdentifier.lifetime.id)
 
-                try #require(await dismissedSignal.wait())
+                try #require(await presenter.waitForDismissal(of: sheet))
                 #expect(presenter.presentedViewController == nil)
 
                 let unrelatedModal = UIViewController()
-                await presentAndWait(unrelatedModal, from: presenter)
+                try await presentAndWait(unrelatedModal, from: presenter)
                 #expect(presenter.presentedViewController === unrelatedModal)
 
                 let seasonPurchase = try await authority.purchase(
                     HostEntitlement.season,
                     confirmIn: context.windowScene
                 )
-                try #require(await verifiedAndFinished(seasonPurchase, productID: HostProductIdentifier.season.id))
+                try await requireVerifiedAndFinished(seasonPurchase, productID: HostProductIdentifier.season.id)
 
                 #expect(presenter.presentedViewController === unrelatedModal)
             }
@@ -686,68 +681,97 @@ extension StoreKitIntegrationTests.UIKit {
             let paywallPresenter = PaywallPresenter()
 
             try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
-                // Interactive dismissal via presentationControllerDidDismiss
-                let interactiveAuthority = makeHostAuthority()
-                await interactiveAuthority.refreshProducts()
-                let interactivePresented = HostSignal()
+                // Interactive dismissal via presentationControllerDidDismiss before viewDidDisappear runs.
+                weak var weakInteractiveAuthority: EntitlementAuthority<HostEntitlement>?
+                do {
+                    let interactiveAuthority = await makeLoadedHostAuthority(clearing: session)
+                    weakInteractiveAuthority = interactiveAuthority
+                    let interactivePresented = HostSignal()
 
-                paywallPresenter.presentUpgradeSheet(
-                    for: HostFeature.export,
-                    from: presenter,
-                    authority: interactiveAuthority,
-                    animated: false,
-                    onPresented: { interactivePresented.signal() }
-                )
+                    paywallPresenter.presentUpgradeSheet(
+                        for: HostFeature.export,
+                        from: presenter,
+                        authority: interactiveAuthority,
+                        animated: false,
+                        onPresented: { interactivePresented.signal() }
+                    )
 
-                try #require(await interactivePresented.wait())
-                let interactiveSheet = try #require(presenter.presentedViewController)
-                let presentationController = try #require(interactiveSheet.presentationController)
+                    try #require(await interactivePresented.wait())
+                    let interactiveSheet = try #require(presenter.presentedViewController)
+                    let presentationController = try #require(interactiveSheet.presentationController)
+                    #expect(presentationController.delegate === paywallPresenter)
 
-                await dismissAndWait(from: presenter)
-                paywallPresenter.presentationControllerDidDismiss(presentationController)
-                #expect(presenter.presentedViewController == nil)
+                    // Invoke the dismissal delegate while the sheet is still presented so viewDidDisappear cannot have
+                    // already torn down the active observation.
+                    paywallPresenter.presentationControllerDidDismiss(presentationController)
 
-                let modalAfterInteractive = UIViewController()
-                await presentAndWait(modalAfterInteractive, from: presenter)
+                    let interactiveGrantObserved = ObservationWaiter(authority: interactiveAuthority) {
+                        $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                    }
+                    let interactiveGrant = try await interactiveAuthority.purchase(
+                        HostEntitlement.lifetime,
+                        confirmIn: context.windowScene
+                    )
+                    try await requireVerifiedAndFinished(interactiveGrant, productID: HostProductIdentifier.lifetime.id)
+                    try #require(await interactiveGrantObserved.wait())
+                    await Task.yield()
 
-                let interactiveGrant = try await interactiveAuthority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.windowScene
-                )
-                try #require(await verifiedAndFinished(interactiveGrant, productID: HostProductIdentifier.lifetime.id))
-                #expect(presenter.presentedViewController === modalAfterInteractive)
+                    #expect(presenter.presentedViewController === interactiveSheet)
+                    #expect(!interactiveSheet.isBeingDismissed)
 
-                await dismissAndWait(from: presenter)
-                session.clearTransactions()
+                    try await dismissAndWait(from: presenter)
+                    #expect(presenter.presentedViewController == nil)
+                }
 
-                // Programmatic dismissal via DismissTrackingHostingController.viewDidDisappear
-                let programmaticAuthority = makeHostAuthority()
-                await programmaticAuthority.refreshProducts()
-                let programmaticPresented = HostSignal()
+                // Keep paywallPresenter alive so only observation cancellation can release the authority.
+                withExtendedLifetime(paywallPresenter) {}
+                try #require(await waitForState(true) { weakInteractiveAuthority == nil })
 
-                paywallPresenter.presentUpgradeSheet(
-                    for: HostFeature.export,
-                    from: presenter,
-                    authority: programmaticAuthority,
-                    animated: false,
-                    onPresented: { programmaticPresented.signal() }
-                )
+                // Programmatic dismissal via DismissTrackingHostingController.viewDidDisappear.
+                weak var weakProgrammaticAuthority: EntitlementAuthority<HostEntitlement>?
+                do {
+                    let programmaticAuthority = await makeLoadedHostAuthority(clearing: session)
+                    weakProgrammaticAuthority = programmaticAuthority
+                    let programmaticPresented = HostSignal()
 
-                try #require(await programmaticPresented.wait())
-                #expect(presenter.presentedViewController != nil)
+                    paywallPresenter.presentUpgradeSheet(
+                        for: HostFeature.export,
+                        from: presenter,
+                        authority: programmaticAuthority,
+                        animated: false,
+                        onPresented: { programmaticPresented.signal() }
+                    )
 
-                await dismissAndWait(from: presenter)
-                #expect(presenter.presentedViewController == nil)
+                    try #require(await programmaticPresented.wait())
+                    #expect(presenter.presentedViewController != nil)
 
-                let modalAfterProgrammatic = UIViewController()
-                await presentAndWait(modalAfterProgrammatic, from: presenter)
+                    try await dismissAndWait(from: presenter)
+                    #expect(presenter.presentedViewController == nil)
 
-                let programmaticGrant = try await programmaticAuthority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.windowScene
-                )
-                try #require(await verifiedAndFinished(programmaticGrant, productID: HostProductIdentifier.lifetime.id))
-                #expect(presenter.presentedViewController === modalAfterProgrammatic)
+                    let modalAfterProgrammatic = UIViewController()
+                    try await presentAndWait(modalAfterProgrammatic, from: presenter)
+
+                    let programmaticGrantObserved = ObservationWaiter(authority: programmaticAuthority) {
+                        $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                    }
+                    let programmaticGrant = try await programmaticAuthority.purchase(
+                        HostEntitlement.lifetime,
+                        confirmIn: context.windowScene
+                    )
+                    try await requireVerifiedAndFinished(
+                        programmaticGrant,
+                        productID: HostProductIdentifier.lifetime.id
+                    )
+                    try #require(await programmaticGrantObserved.wait())
+                    await Task.yield()
+                    #expect(presenter.presentedViewController === modalAfterProgrammatic)
+
+                    try await dismissAndWait(from: presenter)
+                    #expect(presenter.presentedViewController == nil)
+                }
+
+                withExtendedLifetime(paywallPresenter) {}
+                try #require(await waitForState(true) { weakProgrammaticAuthority == nil })
             }
         }
     }
@@ -778,7 +802,7 @@ extension StoreKitIntegrationTests.UIKit {
                 try await withTemporaryWindow(rootViewController: secondPresenter, in: context) { _ in
                     // Busy presenter preserves its existing modal.
                     let existingModal = UIViewController()
-                    await presentAndWait(existingModal, from: firstPresenter)
+                    try await presentAndWait(existingModal, from: firstPresenter)
                     paywallPresenter.presentUpgradeSheet(
                         for: HostFeature.export,
                         from: firstPresenter,
@@ -786,7 +810,7 @@ extension StoreKitIntegrationTests.UIKit {
                         animated: false
                     )
                     #expect(firstPresenter.presentedViewController === existingModal)
-                    await dismissAndWait(from: firstPresenter)
+                    try await dismissAndWait(from: firstPresenter)
 
                     // First presentation on firstPresenter, then second presentation on secondPresenter.
                     let firstPresented = HostSignal()
@@ -801,8 +825,6 @@ extension StoreKitIntegrationTests.UIKit {
                     let firstSheet = try #require(firstPresenter.presentedViewController)
 
                     let secondPresented = HostSignal()
-                    let secondDismissed = HostSignal()
-                    secondPresenter.onDismissCompleted = { secondDismissed.signal() }
                     paywallPresenter.presentUpgradeSheet(
                         for: HostFeature.export,
                         from: secondPresenter,
@@ -811,20 +833,199 @@ extension StoreKitIntegrationTests.UIKit {
                         onPresented: { secondPresented.signal() }
                     )
                     try #require(await secondPresented.wait())
-                    #expect(secondPresenter.presentedViewController != nil)
+                    let secondSheet = try #require(secondPresenter.presentedViewController)
 
                     let purchaseResult = try await authority.purchase(
                         HostEntitlement.lifetime,
                         confirmIn: context.windowScene
                     )
-                    try #require(await verifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id))
+                    try await requireVerifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id)
 
-                    try #require(await secondDismissed.wait())
+                    try #require(await secondPresenter.waitForDismissal(of: secondSheet))
                     #expect(secondPresenter.presentedViewController == nil)
                     #expect(firstPresenter.presentedViewController === firstSheet)
                 }
             }
         }
+    }
+
+    @Test("PaywallPresenter dismisses a tracked sheet presented from a UINavigationController child on grant")
+    @MainActor
+    func paywallPresenterDismissesTrackedSheetPresentedFromNavigationControllerChild() async throws {
+        try await withStoreKitSession { session in
+            let context = try await captureHostedUIKitContext()
+            let authority = await makeLoadedHostAuthority(clearing: session)
+            let paywallPresenter = PaywallPresenter()
+
+            let childViewController = UIViewController()
+            let navigationController = ControlledPresentationNavigationController(
+                rootViewController: childViewController
+            )
+
+            try await withTemporaryWindow(rootViewController: navigationController, in: context) { _ in
+                // An existing modal on the navigation container blocks paywall presentation from its child.
+                let existingModal = UIViewController()
+                try await presentAndWait(existingModal, from: navigationController)
+                paywallPresenter.presentUpgradeSheet(
+                    for: HostFeature.export,
+                    from: childViewController,
+                    authority: authority,
+                    animated: false
+                )
+                #expect(navigationController.presentedViewController === existingModal)
+                try await dismissAndWait(from: navigationController)
+
+                let presentedSignal = HostSignal()
+                paywallPresenter.presentUpgradeSheet(
+                    for: HostFeature.export,
+                    from: childViewController,
+                    authority: authority,
+                    animated: false,
+                    onPresented: { presentedSignal.signal() }
+                )
+
+                try #require(await presentedSignal.wait())
+                let sheet = try #require(childViewController.presentedViewController)
+                #expect(navigationController.presentedViewController === sheet)
+                #expect(sheet.presentingViewController === navigationController)
+
+                let purchaseResult = try await authority.purchase(
+                    HostEntitlement.lifetime,
+                    confirmIn: context.windowScene
+                )
+                try await requireVerifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id)
+
+                try #require(await navigationController.waitForDismissal(of: sheet))
+                #expect(navigationController.presentedViewController == nil)
+                #expect(childViewController.presentedViewController == nil)
+            }
+        }
+    }
+
+    @Test("PaywallPresenter preserves an unrelated modal displayed atop or instead of a tracked sheet")
+    @MainActor
+    func paywallPresenterPreservesUnrelatedModalAtopOrInsteadOfTrackedSheet() async throws {
+        try await withStoreKitSession { session in
+            let context = try await captureHostedUIKitContext()
+            let presenter = ControlledPresentationViewController()
+            let paywallPresenter = PaywallPresenter()
+
+            try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
+                // Unrelated modal displayed atop the tracked sheet must not be dismissed when a grant arrives.
+                let topModalAuthority = await makeLoadedHostAuthority(clearing: session)
+                let topPresented = HostSignal()
+                paywallPresenter.presentUpgradeSheet(
+                    for: HostFeature.export,
+                    from: presenter,
+                    authority: topModalAuthority,
+                    animated: false,
+                    onPresented: { topPresented.signal() }
+                )
+
+                try #require(await topPresented.wait())
+                let trackedSheet = try #require(presenter.presentedViewController)
+
+                let unrelatedTopModal = UIViewController()
+                try await presentAndWait(unrelatedTopModal, from: trackedSheet)
+                #expect(trackedSheet.presentedViewController === unrelatedTopModal)
+
+                let topGrantObserved = ObservationWaiter(authority: topModalAuthority) {
+                    $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                }
+                let topGrant = try await topModalAuthority.purchase(
+                    HostEntitlement.lifetime,
+                    confirmIn: context.windowScene
+                )
+                try await requireVerifiedAndFinished(topGrant, productID: HostProductIdentifier.lifetime.id)
+                try #require(await topGrantObserved.wait())
+                await Task.yield()
+
+                #expect(presenter.presentedViewController === trackedSheet)
+                #expect(trackedSheet.presentedViewController === unrelatedTopModal)
+                #expect(!unrelatedTopModal.isBeingDismissed)
+
+                try await dismissAndWait(from: presenter)
+                #expect(presenter.presentedViewController == nil)
+
+                // Unrelated modal displayed instead of a tracked sheet whose completion was held must remain.
+                let replacedAuthority = await makeLoadedHostAuthority(clearing: session)
+                presenter.holdPresentationCompletion = true
+                defer {
+                    presenter.holdPresentationCompletion = false
+                    presenter.releaseAllHeldPresentationCompletions()
+                }
+
+                paywallPresenter.presentUpgradeSheet(
+                    for: HostFeature.export,
+                    from: presenter,
+                    authority: replacedAuthority,
+                    animated: false
+                )
+
+                let replacedSheet = try #require(presenter.presentedViewController)
+                try #require(await presenter.waitForPresentation(of: replacedSheet))
+
+                let replacedGrantObserved = ObservationWaiter(authority: replacedAuthority) {
+                    $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                }
+                let replacedGrant = try await replacedAuthority.purchase(
+                    HostEntitlement.lifetime,
+                    confirmIn: context.windowScene
+                )
+                try await requireVerifiedAndFinished(replacedGrant, productID: HostProductIdentifier.lifetime.id)
+                try #require(await replacedGrantObserved.wait())
+
+                presenter.holdPresentationCompletion = false
+                try await dismissAndWait(from: presenter)
+                let unrelatedReplacementModal = UIViewController()
+                try await presentAndWait(unrelatedReplacementModal, from: presenter)
+
+                presenter.releaseHeldPresentationCompletion(for: replacedSheet)
+                await Task.yield()
+
+                #expect(presenter.presentedViewController === unrelatedReplacementModal)
+                #expect(!unrelatedReplacementModal.isBeingDismissed)
+            }
+        }
+    }
+
+    @Test("Temporary window harness restores host window on thrown and cancelled paths and rejects declined presentations")
+    @MainActor
+    func temporaryWindowRestoresOnThrownAndCancelledPathsAndDeclinedPresentationFailsCleanly() async throws {
+        enum ExpectedFailure: Error {
+            case simulated
+        }
+
+        let context = try await captureHostedUIKitContext()
+
+        let detachedPresenter = UIViewController()
+        await #expect(throws: HostTransitionError.presentationDeclined) {
+            try await presentAndWait(UIViewController(), from: detachedPresenter)
+        }
+
+        let throwingPresenter = ControlledPresentationViewController()
+        throwingPresenter.holdPresentationCompletion = true
+        await #expect(throws: ExpectedFailure.simulated) {
+            try await withTemporaryWindow(rootViewController: throwingPresenter, in: context) { _ in
+                throwingPresenter.present(UIViewController(), animated: false)
+                throw ExpectedFailure.simulated
+            }
+        }
+        #expect(context.window.isKeyWindow)
+        #expect(throwingPresenter.presentedViewController == nil)
+
+        let cancellingPresenter = ControlledPresentationViewController()
+        let cancellingTask = Task { @MainActor in
+            try await withTemporaryWindow(rootViewController: cancellingPresenter, in: context) { _ in
+                try await presentAndWait(UIViewController(), from: cancellingPresenter)
+                withUnsafeCurrentTask { $0?.cancel() }
+                try Task.checkCancellation()
+            }
+        }
+        await #expect(throws: CancellationError.self) {
+            try await cancellingTask.value
+        }
+        #expect(context.window.isKeyWindow)
     }
 
     private func expectProductUnavailable(_ result: EntitlementPurchaseResult, productName: String) {
@@ -881,6 +1082,12 @@ private func currentHostedUIKitContext() -> HostedUIKitContext? {
     return nil
 }
 
+private enum HostTransitionError: Error {
+    case presentationDeclined
+    case presentationTimedOut
+    case dismissalTimedOut
+}
+
 @MainActor
 private func withTemporaryWindow(
     rootViewController: UIViewController,
@@ -893,6 +1100,15 @@ private func withTemporaryWindow(
     window.makeKeyAndVisible()
     window.layoutIfNeeded()
 
+    defer {
+        if let controlled = rootViewController as? ControlledPresentationViewController {
+            controlled.releaseAllHeldPresentationCompletions()
+        }
+        window.isHidden = true
+        window.rootViewController = nil
+        context.window.makeKeyAndVisible()
+    }
+
     var caughtError: (any Error)?
     do {
         try await body(window)
@@ -900,12 +1116,21 @@ private func withTemporaryWindow(
         caughtError = error
     }
 
-    if rootViewController.presentedViewController != nil {
-        await dismissAndWait(from: rootViewController)
+    if let controlled = rootViewController as? ControlledPresentationViewController {
+        controlled.releaseAllHeldPresentationCompletions()
     }
-    window.isHidden = true
-    window.rootViewController = nil
-    context.window.makeKeyAndVisible()
+
+    if rootViewController.presentedViewController != nil {
+        if Task.isCancelled {
+            rootViewController.dismiss(animated: false)
+        } else {
+            do {
+                try await dismissAndWait(from: rootViewController, timeout: .seconds(5))
+            } catch {
+                rootViewController.dismiss(animated: false)
+            }
+        }
+    }
 
     if let caughtError {
         throw caughtError
@@ -913,26 +1138,106 @@ private func withTemporaryWindow(
 }
 
 @MainActor
+private func isTransitioning(_ viewController: UIViewController) -> Bool {
+    if viewController.isBeingPresented
+        || viewController.isBeingDismissed
+        || viewController.transitionCoordinator != nil
+    {
+        return true
+    }
+    if let presented = viewController.presentedViewController {
+        return presented.isBeingPresented
+            || presented.isBeingDismissed
+            || presented.transitionCoordinator != nil
+    }
+    return false
+}
+
+@MainActor
+private func waitForTransitionIdle(
+    on viewController: UIViewController,
+    timeout: Duration = .seconds(15)
+) async -> Bool {
+    if !isTransitioning(viewController) {
+        return true
+    }
+    if let coordinator = viewController.transitionCoordinator
+        ?? viewController.presentedViewController?.transitionCoordinator
+    {
+        let completed = HostSignal()
+        let accepted = coordinator.animate(alongsideTransition: nil) { _ in
+            completed.signal()
+        }
+        if accepted {
+            _ = await completed.wait(timeout: timeout)
+        }
+    }
+    return (try? await waitForState(false, timeout: timeout, pollInterval: .milliseconds(20)) {
+        isTransitioning(viewController)
+    }) ?? false
+}
+
+@MainActor
 private func presentAndWait(
     _ viewController: UIViewController,
-    from presenter: UIViewController
-) async {
-    await withCheckedContinuation { continuation in
-        presenter.present(viewController, animated: false) {
-            continuation.resume()
+    from presenter: UIViewController,
+    timeout: Duration = .seconds(15)
+) async throws {
+    try Task.checkCancellation()
+    guard await waitForTransitionIdle(on: presenter, timeout: timeout) else {
+        if Task.isCancelled {
+            throw CancellationError()
         }
+        throw HostTransitionError.presentationTimedOut
+    }
+
+    let completed = HostSignal()
+    presenter.present(viewController, animated: false) {
+        completed.signal()
+    }
+
+    guard presenter.presentedViewController === viewController || viewController.presentingViewController != nil else {
+        throw HostTransitionError.presentationDeclined
+    }
+
+    guard await completed.wait(timeout: timeout) else {
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+        throw HostTransitionError.presentationTimedOut
     }
 }
 
 @MainActor
-private func dismissAndWait(from presenter: UIViewController) async {
+private func dismissAndWait(
+    from presenter: UIViewController,
+    timeout: Duration = .seconds(15)
+) async throws {
+    try Task.checkCancellation()
+    guard await waitForTransitionIdle(on: presenter, timeout: timeout) else {
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+        throw HostTransitionError.dismissalTimedOut
+    }
+
     guard presenter.presentedViewController != nil else {
         return
     }
-    await withCheckedContinuation { continuation in
-        presenter.dismiss(animated: false) {
-            continuation.resume()
+
+    let completed = HostSignal()
+    presenter.dismiss(animated: false) {
+        completed.signal()
+    }
+
+    guard await completed.wait(timeout: timeout) else {
+        if Task.isCancelled {
+            throw CancellationError()
         }
+        if presenter.presentedViewController == nil {
+            return
+        }
+        throw HostTransitionError.dismissalTimedOut
     }
 }
 
@@ -958,21 +1263,43 @@ private final class HostSignal {
         if isSignalled {
             return true
         }
-        return await withCheckedContinuation { continuation in
-            let id = UUID()
-            let timeoutTask = Task { @MainActor [weak self] in
-                do {
-                    try await Task.sleep(for: timeout)
-                } catch {
-                    return
-                }
-                guard let self, let waiter = waiters.removeValue(forKey: id) else {
-                    return
-                }
-                waiter.continuation.resume(returning: false)
-            }
-            waiters[id] = (continuation, timeoutTask)
+        if Task.isCancelled {
+            return false
         }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if isSignalled {
+                    continuation.resume(returning: true)
+                    return
+                }
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                    return
+                }
+                let timeoutTask = Task { @MainActor [weak self] in
+                    do {
+                        try await Task.sleep(for: timeout)
+                    } catch {
+                        return
+                    }
+                    self?.resolveWaiter(id: id, matched: false)
+                }
+                waiters[id] = (continuation, timeoutTask)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.resolveWaiter(id: id, matched: false)
+            }
+        }
+    }
+
+    private func resolveWaiter(id: UUID, matched: Bool) {
+        guard let waiter = waiters.removeValue(forKey: id) else {
+            return
+        }
+        waiter.timeout.cancel()
+        waiter.continuation.resume(returning: matched)
     }
 }
 
@@ -980,16 +1307,17 @@ private final class HostSignal {
 private final class ObservationProbeViewController: UIViewController {
     private let entitlementAuthority: EntitlementAuthority<HostEntitlement>
     let exportButton = UIButton(configuration: .filled())
+    let observedButton = UIButton(configuration: .filled())
 
     let initialPropertiesUpdated = HostSignal()
     let unlockedPropertiesUpdated = HostSignal()
     let initialContentUnavailableUpdated = HostSignal()
     let unlockedContentUnavailableUpdated = HostSignal()
-    let initialButtonConfigured = HostSignal()
-    let unlockedButtonConfigured = HostSignal()
+    let initialObservedButtonConfigured = HostSignal()
+    let unlockedObservedButtonConfigured = HostSignal()
 
     private(set) var lastObservedEntitled = false
-    private(set) var lastButtonEntitled = false
+    private(set) var lastObservedButtonEntitled = false
 
     init(entitlementAuthority: EntitlementAuthority<HostEntitlement>) {
         self.entitlementAuthority = entitlementAuthority
@@ -1005,12 +1333,16 @@ private final class ObservationProbeViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         exportButton.translatesAutoresizingMaskIntoConstraints = false
-        exportButton.configurationUpdateHandler = { [weak self] button in
+        observedButton.translatesAutoresizingMaskIntoConstraints = false
+
+        // Keep observedButton always visible and enabled, untouched by updateProperties(), so its configuration update
+        // handler proves UIButton's own @Observable tracking rather than a UIControl state transition side effect.
+        observedButton.configurationUpdateHandler = { [weak self] button in
             guard let self else {
                 return
             }
             let entitled = entitlementAuthority.isEntitled(to: HostFeature.export)
-            lastButtonEntitled = entitled
+            lastObservedButtonEntitled = entitled
             var configuration = button.configuration ?? .filled()
             if entitled {
                 configuration.title = "Export"
@@ -1020,15 +1352,19 @@ private final class ObservationProbeViewController: UIViewController {
                 configuration.title = "Upgrade"
             }
             button.configuration = configuration
-            initialButtonConfigured.signal()
+            initialObservedButtonConfigured.signal()
             if entitled {
-                unlockedButtonConfigured.signal()
+                unlockedObservedButtonConfigured.signal()
             }
         }
+
         view.addSubview(exportButton)
+        view.addSubview(observedButton)
         NSLayoutConstraint.activate([
             exportButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             exportButton.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            observedButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            observedButton.topAnchor.constraint(equalTo: exportButton.bottomAnchor, constant: 16),
         ])
     }
 
@@ -1062,36 +1398,103 @@ private final class ObservationProbeViewController: UIViewController {
 @MainActor
 private final class ControlledPresentationViewController: UIViewController {
     var holdPresentationCompletion = false
-    let uiKitPresentationFinished = HostSignal()
-    var onDismissCompleted: (@MainActor () -> Void)?
 
-    private var heldCompletion: (() -> Void)?
+    private var presentationSignals: [ObjectIdentifier: HostSignal] = [:]
+    private var dismissalSignals: [ObjectIdentifier: HostSignal] = [:]
+    private var heldCompletions: [ObjectIdentifier: () -> Void] = [:]
 
     override func present(
         _ viewControllerToPresent: UIViewController,
         animated flag: Bool,
         completion: (() -> Void)? = nil
     ) {
+        let key = ObjectIdentifier(viewControllerToPresent)
+        let signal = presentationSignal(for: key)
         guard holdPresentationCompletion else {
-            super.present(viewControllerToPresent, animated: flag, completion: completion)
+            super.present(viewControllerToPresent, animated: flag) {
+                completion?()
+                signal.signal()
+            }
             return
         }
-        heldCompletion = completion
-        super.present(viewControllerToPresent, animated: flag) { [weak self] in
-            self?.uiKitPresentationFinished.signal()
+        heldCompletions[key] = completion
+        super.present(viewControllerToPresent, animated: flag) {
+            signal.signal()
         }
     }
 
     override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
-        super.dismiss(animated: flag) { [weak self] in
+        let dismissedKey = presentedViewController.map(ObjectIdentifier.init)
+        let signal = dismissedKey.map { dismissalSignal(for: $0) }
+        super.dismiss(animated: flag) {
             completion?()
-            self?.onDismissCompleted?()
+            signal?.signal()
         }
     }
 
-    func releaseHeldPresentationCompletion() {
-        let completion = heldCompletion
-        heldCompletion = nil
+    func waitForPresentation(of viewController: UIViewController, timeout: Duration = .seconds(15)) async -> Bool {
+        await presentationSignal(for: ObjectIdentifier(viewController)).wait(timeout: timeout)
+    }
+
+    func waitForDismissal(of viewController: UIViewController, timeout: Duration = .seconds(15)) async -> Bool {
+        await dismissalSignal(for: ObjectIdentifier(viewController)).wait(timeout: timeout)
+    }
+
+    func releaseHeldPresentationCompletion(for viewController: UIViewController) {
+        let completion = heldCompletions.removeValue(forKey: ObjectIdentifier(viewController))
         completion?()
+    }
+
+    func releaseAllHeldPresentationCompletions() {
+        let completions = Array(heldCompletions.values)
+        heldCompletions.removeAll()
+        for completion in completions {
+            completion()
+        }
+    }
+
+    private func presentationSignal(for key: ObjectIdentifier) -> HostSignal {
+        if let existing = presentationSignals[key] {
+            return existing
+        }
+        let signal = HostSignal()
+        presentationSignals[key] = signal
+        return signal
+    }
+
+    private func dismissalSignal(for key: ObjectIdentifier) -> HostSignal {
+        if let existing = dismissalSignals[key] {
+            return existing
+        }
+        let signal = HostSignal()
+        dismissalSignals[key] = signal
+        return signal
+    }
+}
+
+@MainActor
+private final class ControlledPresentationNavigationController: UINavigationController {
+    private var dismissalSignals: [ObjectIdentifier: HostSignal] = [:]
+
+    override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        let dismissedKey = presentedViewController.map(ObjectIdentifier.init)
+        let signal = dismissedKey.map { dismissalSignal(for: $0) }
+        super.dismiss(animated: flag) {
+            completion?()
+            signal?.signal()
+        }
+    }
+
+    func waitForDismissal(of viewController: UIViewController, timeout: Duration = .seconds(15)) async -> Bool {
+        await dismissalSignal(for: ObjectIdentifier(viewController)).wait(timeout: timeout)
+    }
+
+    private func dismissalSignal(for key: ObjectIdentifier) -> HostSignal {
+        if let existing = dismissalSignals[key] {
+            return existing
+        }
+        let signal = HostSignal()
+        dismissalSignals[key] = signal
+        return signal
     }
 }

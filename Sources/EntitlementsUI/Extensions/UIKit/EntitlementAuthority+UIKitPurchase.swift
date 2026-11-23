@@ -67,8 +67,9 @@ extension EntitlementAuthority {
         confirmIn viewController: UIViewController,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await purchaseProduct(
+        try await EntitlementPurchase.purchase(
             entitlement.preferredProductIdentifier,
+            with: self,
             productName: entitlement.title
         ) { product in
             try await product.purchase(confirmIn: viewController, options: options)
@@ -109,8 +110,9 @@ extension EntitlementAuthority {
         confirmIn viewController: UIViewController,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await purchaseProduct(
+        try await EntitlementPurchase.purchase(
             productIdentifier,
+            with: self,
             productName: productIdentifier.id
         ) { product in
             try await product.purchase(confirmIn: viewController, options: options)
@@ -193,8 +195,9 @@ extension EntitlementAuthority {
         confirmIn scene: some UIScene,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await purchaseProduct(
+        try await EntitlementPurchase.purchase(
             entitlement.preferredProductIdentifier,
+            with: self,
             productName: entitlement.title
         ) { product in
             try await product.purchase(confirmIn: scene, options: options)
@@ -235,8 +238,9 @@ extension EntitlementAuthority {
         confirmIn scene: some UIScene,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await purchaseProduct(
+        try await EntitlementPurchase.purchase(
             productIdentifier,
+            with: self,
             productName: productIdentifier.id
         ) { product in
             try await product.purchase(confirmIn: scene, options: options)
@@ -260,20 +264,6 @@ extension EntitlementAuthority {
         await EntitlementPurchase.result { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
             try await purchase(productIdentifier, confirmIn: scene, options: options)
         }
-    }
-
-    private func purchaseProduct(
-        _ productIdentifier: Entitlement.ProductIdentifier,
-        productName: String,
-        perform purchase: (Product) async throws -> Product.PurchaseResult
-    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        guard let product = product(for: productIdentifier) else {
-            throw .productUnavailable(productName: productName)
-        }
-        return try await EntitlementPurchase.perform(
-            { try await purchase(product) },
-            processingWith: { await process($0) }
-        )
     }
 }
 
