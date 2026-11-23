@@ -29,6 +29,7 @@ jobs:
           -scheme Entitlements-Package
           -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
           -enableCodeCoverage YES
+          SWIFT_SUPPRESS_WARNINGS=NO
       - name: Test (StoreKit Host, iOS Simulator)
         run: >-
           xcodebuild test
@@ -36,3 +37,4 @@ jobs:
           -scheme StoreKitHost
           -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
           -parallel-testing-enabled NO
+          SWIFT_SUPPRESS_WARNINGS=NO

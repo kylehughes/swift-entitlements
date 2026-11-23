@@ -1,5 +1,9 @@
 # Entitlements
 
+[![Platform Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2Fswift-entitlements%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/kylehughes/swift-entitlements)
+[![Swift Versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fkylehughes%2Fswift-entitlements%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/kylehughes/swift-entitlements)
+[![Test](https://github.com/kylehughes/swift-entitlements/actions/workflows/ci.yml/badge.svg)](https://github.com/kylehughes/swift-entitlements/actions/workflows/ci.yml)
+
 Entitlements sits between StoreKit transactions and app feature access. You define Swift types for
 product identifiers, domain entitlements, and gated features, and `EntitlementAuthority` handles
 product loading, current entitlement reconciliation, transaction and subscription status
@@ -608,13 +612,15 @@ signing team):
 ```sh
 xcodebuild test \
   -scheme Entitlements-Package \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+  SWIFT_SUPPRESS_WARNINGS=NO
 
 xcodebuild test \
   -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
   -scheme StoreKitHost \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
-  -parallel-testing-enabled NO
+  -parallel-testing-enabled NO \
+  SWIFT_SUPPRESS_WARNINGS=NO
 ```
 
 `Package.resolved` is generated locally by SwiftPM and is ignored by Git.
@@ -627,8 +633,8 @@ Entitlements is not accepting source contributions at this time. Bug reports wil
 
 [Kyle Hughes](https://kylehugh.es)
 
-[![Bluesky][bluesky_image]][bluesky_url]
-[![LinkedIn][linkedin_image]][linkedin_url]
+[![Bluesky][bluesky_image]][bluesky_url]<br>
+[![LinkedIn][linkedin_image]][linkedin_url]<br>
 [![Mastodon][mastodon_image]][mastodon_url]
 
 [bluesky_image]: https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff

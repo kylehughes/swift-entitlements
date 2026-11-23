@@ -143,7 +143,8 @@ Runs the macOS package tests with coverage instrumentation when checking the bla
 ```sh
 xcodebuild test \
   -scheme Entitlements-Package \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+  SWIFT_SUPPRESS_WARNINGS=NO
 ```
 
 Runs the package unit tests on the iOS Simulator, including iOS-only APIs such as `manageSubscriptionsSheet`.
@@ -153,7 +154,8 @@ xcodebuild test \
   -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
   -scheme StoreKitHost \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
-  -parallel-testing-enabled NO
+  -parallel-testing-enabled NO \
+  SWIFT_SUPPRESS_WARNINGS=NO
 ```
 
 Runs the application-hosted `StoreKitTest` suite on the iOS Simulator with parallel testing disabled.
