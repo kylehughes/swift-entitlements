@@ -198,7 +198,7 @@ struct EntitlementsUITests {
         var purchaseReturned = false
 
         let purchaseTask = Task { @MainActor in
-            let result = try await PurchaseAction.performPurchase(
+            let result = try await EntitlementPurchase.perform(
                 { outcome.purchaseResult },
                 processingWith: { result in
                     processedResult = result
@@ -229,11 +229,11 @@ struct EntitlementsUITests {
         let recorder = EntitlementStateRecorder()
         let authority = makeAuthority(holding: [.pro], recorder: recorder)
 
-        let pendingResult = try await PurchaseAction.performPurchase(
+        let pendingResult = try await EntitlementPurchase.perform(
             { .pending },
             processingWith: { await authority.process($0) }
         )
-        let cancelledResult = try await PurchaseAction.performPurchase(
+        let cancelledResult = try await EntitlementPurchase.perform(
             { .userCancelled },
             processingWith: { await authority.process($0) }
         )
@@ -254,7 +254,7 @@ struct EntitlementsUITests {
     func purchaseOperationNormalizesThrownStoreKitUserCancellation() async throws {
         var didProcess = false
 
-        let result = try await PurchaseAction.performPurchase(
+        let result = try await EntitlementPurchase.perform(
             { throw StoreKitError.userCancelled },
             processingWith: { _ in didProcess = true }
         )
@@ -278,7 +278,7 @@ struct EntitlementsUITests {
         var didProcess = false
 
         do {
-            _ = try await PurchaseAction.performPurchase(
+            _ = try await EntitlementPurchase.perform(
                 { throw expectedError },
                 processingWith: { _ in didProcess = true }
             )
@@ -301,7 +301,7 @@ struct EntitlementsUITests {
         var didProcess = false
 
         do {
-            _ = try await PurchaseAction.performPurchase(
+            _ = try await EntitlementPurchase.perform(
                 { throw expectedError.storeKitError },
                 processingWith: { _ in didProcess = true }
             )
@@ -326,7 +326,7 @@ struct EntitlementsUITests {
         var didProcess = false
 
         do {
-            _ = try await PurchaseAction.performPurchase(
+            _ = try await EntitlementPurchase.perform(
                 { throw expectedError },
                 processingWith: { _ in didProcess = true }
             )
@@ -342,13 +342,49 @@ struct EntitlementsUITests {
         }
     }
 
-    @Test("Result wrapper preserves successful results and wraps typed purchase failures")
+    @Test("Shared purchase result wrapper preserves successful results and wraps typed failures")
+    func sharedPurchaseResultWrapperPreservesSuccessAndWrapsFailures() async {
+        let pendingResult = await EntitlementPurchase.result {
+            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await EntitlementPurchase.perform({ .pending }, processingWith: { _ in })
+        }
+        guard case .success(.pending) = pendingResult else {
+            Issue.record("Expected .success(.pending) result.")
+            return
+        }
+
+        let cancelledResult = await EntitlementPurchase.result {
+            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await EntitlementPurchase.perform(
+                { throw StoreKitError.userCancelled },
+                processingWith: { _ in }
+            )
+        }
+        guard case .success(.userCancelled) = cancelledResult else {
+            Issue.record("Expected normalized .success(.userCancelled) result.")
+            return
+        }
+
+        let failedResult = await EntitlementPurchase.result {
+            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
+            try await EntitlementPurchase.perform(
+                { throw Product.PurchaseError.purchaseNotAllowed },
+                processingWith: { _ in }
+            )
+        }
+        guard case .failure(.storeKit(.purchase(.purchaseNotAllowed))) = failedResult else {
+            Issue.record("Expected .failure(.storeKit(.purchase(.purchaseNotAllowed))).")
+            return
+        }
+    }
+
+    @Test("PurchaseAction result wrapper preserves successful results and wraps typed purchase failures")
     func resultWrapperPreservesSuccessAndWrapsFailures() async {
         let purchase = EnvironmentValues().purchase
 
         let pendingResult = await purchase.entitlementPurchaseResult {
             () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await PurchaseAction.performPurchase({ .pending }, processingWith: { _ in })
+            try await EntitlementPurchase.perform({ .pending }, processingWith: { _ in })
         }
         guard case .success(.pending) = pendingResult else {
             Issue.record("Expected .success(.pending) result.")
@@ -357,7 +393,7 @@ struct EntitlementsUITests {
 
         let cancelledResult = await purchase.entitlementPurchaseResult {
             () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await PurchaseAction.performPurchase(
+            try await EntitlementPurchase.perform(
                 { throw StoreKitError.userCancelled },
                 processingWith: { _ in }
             )
@@ -369,7 +405,7 @@ struct EntitlementsUITests {
 
         let failedResult = await purchase.entitlementPurchaseResult {
             () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await PurchaseAction.performPurchase(
+            try await EntitlementPurchase.perform(
                 { throw Product.PurchaseError.purchaseNotAllowed },
                 processingWith: { _ in }
             )

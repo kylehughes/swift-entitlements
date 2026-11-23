@@ -12,6 +12,17 @@
         }
       }
     },
+    "OK" : {
+      "comment" : "Button title that dismisses a purchase error alert.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
     "Product Unavailable" : {
       "comment" : "Alert title shown when an in-app purchase is unavailable.",
       "localizations" : {

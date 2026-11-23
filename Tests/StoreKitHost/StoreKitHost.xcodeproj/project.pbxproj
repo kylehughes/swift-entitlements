@@ -8,6 +8,8 @@
 /* Begin PBXBuildFile section */
 		AA0000010000000000000001 /* HostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000001 /* HostApp.swift */; };
 		AA0000020000000000000001 /* StoreKitIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000001 /* StoreKitIntegrationTests.swift */; };
+		AA0000080000000000000001 /* UIKitStoreKitIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000060000000000000001 /* UIKitStoreKitIntegrationTests.swift */; };
+		AA0000090000000000000001 /* PaywallPresenterExample.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000070000000000000001 /* PaywallPresenterExample.swift */; };
 		AA0000030000000000000001 /* StoreKitHostCatalog.storekit in Resources */ = {isa = PBXBuildFile; fileRef = BB0000030000000000000001 /* StoreKitHostCatalog.storekit */; };
 		AA0000060000000000000001 /* Entitlements in Frameworks */ = {isa = PBXBuildFile; productRef = PD0000030000000000000001 /* Entitlements */; };
 		AA0000070000000000000001 /* EntitlementsUI in Frameworks */ = {isa = PBXBuildFile; productRef = PD0000040000000000000001 /* EntitlementsUI */; };
@@ -26,6 +28,8 @@
 /* Begin PBXFileReference section */
 		BB0000010000000000000001 /* HostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostApp.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* StoreKitIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitIntegrationTests.swift; sourceTree = "<group>"; };
+		BB0000060000000000000001 /* UIKitStoreKitIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIKitStoreKitIntegrationTests.swift; sourceTree = "<group>"; };
+		BB0000070000000000000001 /* PaywallPresenterExample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallPresenterExample.swift; sourceTree = "<group>"; };
 		BB0000030000000000000001 /* StoreKitHostCatalog.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = StoreKitHostCatalog.storekit; sourceTree = "<group>"; };
 		BB0000040000000000000001 /* HostApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HostApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000050000000000000001 /* HostTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HostTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -72,6 +76,8 @@
 			isa = PBXGroup;
 			children = (
 				BB0000020000000000000001 /* StoreKitIntegrationTests.swift */,
+				BB0000060000000000000001 /* UIKitStoreKitIntegrationTests.swift */,
+				BB0000070000000000000001 /* PaywallPresenterExample.swift */,
 				BB0000030000000000000001 /* StoreKitHostCatalog.storekit */,
 			);
 			path = HostTests;
@@ -188,6 +194,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000020000000000000001 /* StoreKitIntegrationTests.swift in Sources */,
+				AA0000080000000000000001 /* UIKitStoreKitIntegrationTests.swift in Sources */,
+				AA0000090000000000000001 /* PaywallPresenterExample.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

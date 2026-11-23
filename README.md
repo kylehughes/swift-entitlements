@@ -138,8 +138,9 @@ tagged release yet. You need repository access and should depend on `main` until
 exists.
 
 Add the package to `Package.swift`, then link `Entitlements` (core model, authority, and manual
-observation, with no SwiftUI dependency) in model, UIKit, or AppKit targets and `EntitlementsUI` in
-SwiftUI targets.
+observation, with no UI framework dependency) in model, AppKit, or SwiftUI-free UIKit targets and
+`EntitlementsUI` in SwiftUI or UIKit targets that use the package's purchase, alert, subscription,
+or `ProductView` helpers.
 
 ```swift
 dependencies: [
@@ -166,9 +167,13 @@ products your targets use. `Entitlements` depends on
 - **Platforms** iOS 26.0+ and macOS 26.0+.
 
 `View.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)` is unavailable on macOS, tvOS,
-and watchOS, so among declared platforms it is available only on iOS. Automated checks in
-[CI](.github/workflows/ci.yml) run on macOS 26 with Xcode 26.4.1, executing the macOS package tests
-and the iOS Simulator package and hosted `StoreKitTest` suites.
+and watchOS, so among declared platforms it is available only on iOS. `EntitlementsUI`'s UIKit
+conveniences (`EntitlementAuthority.purchase(_:confirmIn:options:)`,
+`UIAlertController.purchaseError`, `UIViewController.presentPurchaseError`, and
+`AppStore.showManageSubscriptions(in:subscriptionGroupID:)`) are available on iOS and iPadOS 26.0+
+(excluding Mac Catalyst). Automated checks in [CI](.github/workflows/ci.yml) run on macOS 26 with
+Xcode 26.4.1, executing the macOS package tests and the iOS Simulator package and hosted
+`StoreKitTest` suites.
 
 ## Modeling products, entitlements, and features
 
@@ -433,20 +438,68 @@ or returns `nil` on success.
 
 ### UIKit and manual observation
 
-UIKit, AppKit, and model targets can import `Entitlements` without SwiftUI. Both examples below
-reuse `AppEntitlement` and `AppFeature` from [Quick start](#quick-start).
+UIKit, AppKit, and model targets that need only `EntitlementAuthority` can import `Entitlements`
+without any UI framework dependency. On iOS and iPadOS 26.0+ (excluding Mac Catalyst), importing
+`EntitlementsUI` adds scene- and view-controller-aware purchases, localized error alerts, and typed
+subscription management without importing `SwiftUI`. Hosting StoreKit's SwiftUI-only
+`ProductView(for:)` via `UIHostingController` or `UIHostingConfiguration` also uses `EntitlementsUI`
+alongside `import SwiftUI` where those hosting views are constructed. The examples below reuse
+`AppEntitlement`, `AppFeature`, and `EntitlementCache` from [Quick start](#quick-start).
 
-On iOS 26.0 and later, UIKit tracks `@Observable` reads inside `UIView.updateProperties()` and
-`UIViewController.updateProperties()` and schedules another update when those reads change.
+#### Lifecycle and injection
+
+Create one app-scoped `EntitlementAuthority` in your app composition root (such as `AppDelegate` or
+an app-dependencies container) and inject it explicitly into view controllers, views, and
+coordinators via `init(entitlementAuthority:)` (or Storyboard
+`instantiateViewController(identifier:creator:)`). Start it once at launch with
+`Task { await entitlementAuthority.start() }`—never from `viewWillAppear` or `viewDidDisappear`,
+and never stop it on individual `sceneDidDisconnect(_:)` callbacks in multi-window iPadOS apps.
+Observe `UIApplication.willEnterForegroundNotification` once at the composition root to call
+`await entitlementAuthority.refreshEntitlements()` (and `refreshProducts()` if `products` has not
+loaded), coalescing foreground transitions across connected scenes.
+
+#### Automatic observation, purchases, and error alerts
+
+On iOS 26.0+, UIKit automatic Observation tracking is enabled by default (no `Info.plist` key
+required). Reading `EntitlementAuthority` inside `UIView.updateProperties()`,
+`UIViewController.updateProperties()`, `updateContentUnavailableConfiguration(using:)`,
+`UIButton.configurationUpdateHandler`, cell and header `configurationUpdateHandler`, or
+compositional layout section providers invalidates automatically when those reads change.
+
+To start a purchase from UIKit, call `entitlementAuthority.purchase(_:confirmIn:options:)` with a
+feature, entitlement, or product identifier and either a `UIViewController` or `some UIScene`.
+`options:` defaults to `[]` and forwards `Set<Product.PurchaseOption>` unchanged to StoreKit. Like
+SwiftUI's `PurchaseAction` overloads, each variant provides both a typed-throwing form
+(`async throws(EntitlementPurchaseError) -> Product.PurchaseResult`) and a non-throwing form
+returning `EntitlementPurchaseResult`, awaits `process(_:)` before returning (so verified, eligible
+purchases update access immediately and write your cache when the active entitlement set changes,
+even with observation stopped), normalizes `StoreKitError.userCancelled`, and maps missing products
+and StoreKit errors identically.
+
+Present failures with `presentPurchaseError(for:animated:onDismiss:)` or
+`presentPurchaseError(_:animated:onDismiss:)` on `UIViewController`, or customize the alert built
+by `UIAlertController.purchaseError(_:onDismiss:)` / `UIAlertController.purchaseError(for:onDismiss:)`.
+Result-based helpers return `nil` for `.success` outcomes (including `.pending` and
+`.userCancelled`). Do not cancel an in-flight purchase task in `viewWillDisappear`, since StoreKit's
+confirmation sheet is modal; guard only post-purchase UI work on `viewIfLoaded?.window != nil`.
 
 ```swift
 import Entitlements
+import EntitlementsUI
+import StoreKit
 import UIKit
 
 @MainActor
 final class ExportViewController: UIViewController {
     private let entitlementAuthority: EntitlementAuthority<AppEntitlement>
-    private let exportButton = UIButton(type: .system)
+    private let exportButton = UIButton(configuration: .prominentGlass())
+    private var isPurchasing = false {
+        didSet {
+            setNeedsUpdateContentUnavailableConfiguration()
+            setNeedsUpdateProperties()
+        }
+    }
+    private var purchaseTask: Task<Void, Never>?
 
     init(entitlementAuthority: EntitlementAuthority<AppEntitlement>) {
         self.entitlementAuthority = entitlementAuthority
@@ -458,17 +511,155 @@ final class ExportViewController: UIViewController {
         fatalError("init(coder:) is unavailable.")
     }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+
+        var configuration = exportButton.configuration ?? .prominentGlass()
+        configuration.title = "Export"
+        exportButton.configuration = configuration
+        exportButton.translatesAutoresizingMaskIntoConstraints = false
+        exportButton.addAction(
+            UIAction { [weak self] _ in self?.runExport() },
+            for: .primaryActionTriggered
+        )
+        view.addSubview(exportButton)
+        NSLayoutConstraint.activate([
+            exportButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            exportButton.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+    }
+
     override func updateProperties() {
         super.updateProperties()
-        exportButton.isEnabled = entitlementAuthority.isEntitled(to: AppFeature.export)
+        let entitled = entitlementAuthority.isEntitled(to: AppFeature.export)
+        exportButton.isHidden = !entitled
+        exportButton.isEnabled = entitled
+    }
+
+    override func updateContentUnavailableConfiguration(
+        using state: UIContentUnavailableConfigurationState
+    ) {
+        guard entitlementAuthority.isNotEntitled(to: AppFeature.export) else {
+            contentUnavailableConfiguration = nil
+            return
+        }
+
+        var configuration = UIContentUnavailableConfiguration.empty()
+        configuration.image = UIImage(systemName: "lock.fill")
+        configuration.text = "Export Requires Pro"
+
+        var button = UIButton.Configuration.filled()
+        if let price = entitlementAuthority.product(for: AppFeature.export)?.displayPrice {
+            button.title = "Upgrade to Pro — \(price)"
+        } else {
+            button.title = "Upgrade to Pro"
+        }
+        button.showsActivityIndicator = isPurchasing
+
+        configuration.button = button
+        configuration.buttonProperties.isEnabled = !isPurchasing
+        configuration.buttonProperties.primaryAction = UIAction { [weak self] _ in
+            self?.purchasePro()
+        }
+        contentUnavailableConfiguration = configuration
+    }
+
+    private func purchasePro() {
+        guard purchaseTask == nil else { return }
+        isPurchasing = true
+
+        let authority = entitlementAuthority
+        purchaseTask = Task { @MainActor [weak self] in
+            defer {
+                self?.isPurchasing = false
+                self?.purchaseTask = nil
+            }
+            guard let self else { return }
+
+            let result: EntitlementPurchaseResult = await authority.purchase(
+                AppFeature.export,
+                confirmIn: self
+            )
+
+            guard viewIfLoaded?.window != nil else { return }
+            presentPurchaseError(for: result)
+
+            if authority.isEntitled(to: AppFeature.export) {
+                UIAccessibility.post(notification: .screenChanged, argument: exportButton)
+            }
+        }
+    }
+
+    private func runExport() {
+        // Perform the unlocked export action.
+    }
+}
+
+#if DEBUG
+#Preview("Locked") {
+    ExportViewController(
+        entitlementAuthority: .locked(
+            configuration: .cached(loadEntitlements: { nil }, storeEntitlements: { _ in })
+        )
+    )
+}
+#endif
+```
+
+For intentional post-load lock/unlock animations, trigger `setNeedsUpdateProperties()` inside
+`UIView.animate(withDuration:options: [.flushUpdates])` when `!UIAccessibility.isReduceMotionEnabled`,
+rather than animating unconditionally inside `updateProperties()`.
+
+#### Cells, subscription management, and hosted `ProductView`
+
+Collection and table cells re-track authority reads automatically across reuse inside
+`configurationUpdateHandler`, and `AppStore.showManageSubscriptions(in:subscriptionGroupID:)`
+accepts any `RawRepresentable` string group identifier on a `UIWindowScene` (omit or hide the
+control when `ProcessInfo.processInfo.isiOSAppOnMac` is `true`):
+
+```swift
+cell.configurationUpdateHandler = { cell, state in
+    var content = UIListContentConfiguration.cell().updated(for: state)
+    content.text = String(describing: feature)
+    let entitled = entitlementAuthority.isEntitled(to: feature)
+    content.image = UIImage(systemName: entitled ? "checkmark.circle.fill" : "lock.fill")
+    cell.contentConfiguration = content
+}
+
+if !ProcessInfo.processInfo.isiOSAppOnMac,
+   let windowScene = viewIfLoaded?.window?.windowScene
+{
+    Task { @MainActor in
+        try? await AppStore.showManageSubscriptions(
+            in: windowScene,
+            subscriptionGroupID: AppSubscriptionGroup.pro
+        )
     }
 }
 ```
 
-Outside UIKit's `updateProperties()` pass, call `observeState(_:)`. The closure runs immediately
-and reruns whenever any authority property it read changes. Retain the returned
-`EntitlementAuthorityObservation` token while updates should run, and call `cancel()` to stop
-updates and release captured references.
+StoreKit's merchandising views (`ProductView`, `StoreView`, `SubscriptionStoreView`) are
+SwiftUI-only on iOS 26. Host `ProductView(for:)` in UIKit via `UIHostingController` (set
+`sizingOptions = [.intrinsicContentSize]` for self-sizing cards or sheets) or
+`UIHostingConfiguration` inside cells. Pass `.environment(entitlementAuthority)`—never
+`.entitlementAuthority(entitlementAuthority)`—so the UIKit app keeps single lifecycle ownership.
+By default (or with `.onInAppPurchaseCompletion(perform: nil)`), StoreKit emits completed purchases
+through `Transaction.updates` for your started authority and shows its own failure alert. If you
+install a custom non-`nil` `.onInAppPurchaseCompletion(perform:)` handler, it overrides both, so
+your closure owns error presentation and forwarding successful `Product.PurchaseResult` values to
+`await entitlementAuthority.process(purchaseResult)`. See
+[`PaywallPresenterExample.swift`](Tests/StoreKitHost/HostTests/PaywallPresenterExample.swift) for a
+complete, tested UIKit paywall presenter that hosts `ProductView(for:)` in a sheet and dismisses it
+automatically via `observeState(_:)` when an entitlement grant arrives.
+
+#### Manual observation
+
+Outside UIKit's automatic update passes—including AppKit, coordinators, diffable data source
+snapshots, and auto-dismissing a presented paywall when an external grant arrives—call
+`observeState(_:)`. The closure runs immediately and reruns whenever any authority property it read
+changes. Retain the returned `EntitlementAuthorityObservation` token while updates should run, and
+call `cancel()` on teardown or dismissal to stop updates and release captured references.
 
 ```swift
 import Entitlements
@@ -603,11 +794,12 @@ swift test
 swift test -c release
 ```
 
-To run the package unit tests on an iOS Simulator (including iOS-only APIs such as
-`manageSubscriptionsSheet`), or to run the application-hosted `StoreKitTest` suite in
-`Tests/StoreKitHost/StoreKitHost.xcodeproj` (which exercises local StoreKit products and
-environment `PurchaseAction` purchases against a `.storekit` configuration without an Apple ID or
-signing team):
+To run the package unit tests on an iOS Simulator (including iOS-only SwiftUI and UIKit APIs such
+as `manageSubscriptionsSheet`, `EntitlementAuthority.purchase(_:confirmIn:options:)`, and
+`UIAlertController.purchaseError`), or to run the application-hosted `StoreKitTest` suite in
+`Tests/StoreKitHost/StoreKitHost.xcodeproj` (which exercises local StoreKit products, SwiftUI
+`PurchaseAction`, UIKit `purchase(_:confirmIn:options:)`, iOS 26 automatic UIKit observation, and
+hosted alerts/sheets against a `.storekit` configuration without an Apple ID or signing team):
 
 ```sh
 xcodebuild test \

@@ -528,16 +528,16 @@ struct StoreKitIntegrationTests {
     }
 }
 
-private let unmappedHostProductID = "com.example.entitlements.host.unmapped"
+let unmappedHostProductID = "com.example.entitlements.host.unmapped"
 
-private enum HostProductIdentifier: String, CaseIterable, StoreProductIdentifier {
+enum HostProductIdentifier: String, CaseIterable, StoreProductIdentifier {
     case lifetime = "com.example.entitlements.host.lifetime"
     case monthly = "com.example.entitlements.host.monthly"
     case season = "com.example.entitlements.host.season"
     case yearly = "com.example.entitlements.host.yearly"
 }
 
-private enum HostEntitlement: String, StoreEntitlement {
+enum HostEntitlement: String, StoreEntitlement {
     case lifetime
     case pro
     case season
@@ -572,7 +572,7 @@ private enum HostEntitlement: String, StoreEntitlement {
     }
 }
 
-private enum HostFeature: EntitlementFeature {
+enum HostFeature: EntitlementFeature {
     typealias Entitlement = HostEntitlement
 
     case export
@@ -587,7 +587,7 @@ private enum HostFeature: EntitlementFeature {
 }
 
 extension EntitlementAuthority<HostEntitlement>.EntitlementState {
-    fileprivate var hostEntitlements: Set<HostEntitlement>? {
+    var hostEntitlements: Set<HostEntitlement>? {
         switch self {
         case let .completed(.success(entitlements)): entitlements
         case .completed(.failure), .inProgress: nil
@@ -596,7 +596,7 @@ extension EntitlementAuthority<HostEntitlement>.EntitlementState {
 }
 
 @MainActor
-private func makeHostAuthority(
+func makeHostAuthority(
     cachedEntitlements: EntitlementAuthority<HostEntitlement>.EntitlementState = .completed(.success([])),
     storeCachedEntitlements: @escaping @MainActor (EntitlementAuthority<HostEntitlement>.EntitlementState) -> Void = { _ in },
     shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
@@ -614,7 +614,7 @@ private func makeHostAuthority(
 }
 
 @MainActor
-private enum StoreKitSessionHolder {
+enum StoreKitSessionHolder {
     private static var cachedSession: SKTestSession?
 
     static func session() throws -> SKTestSession {
@@ -630,7 +630,7 @@ private enum StoreKitSessionHolder {
 }
 
 @MainActor
-private func withStoreKitSession(_ body: (SKTestSession) async throws -> Void) async throws {
+func withStoreKitSession(_ body: (SKTestSession) async throws -> Void) async throws {
     let session = try StoreKitSessionHolder.session()
     session.resetToDefaultState()
     session.disableDialogs = true
@@ -643,7 +643,7 @@ private func withStoreKitSession(_ body: (SKTestSession) async throws -> Void) a
 }
 
 @MainActor
-private func withSimulatedError<API: FailableStoreKitAPI>(
+func withSimulatedError<API: FailableStoreKitAPI>(
     _ error: API.Failure,
     forAPI api: API,
     in session: SKTestSession,
@@ -660,13 +660,13 @@ private func withSimulatedError<API: FailableStoreKitAPI>(
 }
 
 @MainActor
-private func capturePurchaseAction() async throws -> PurchaseAction {
+func capturePurchaseAction() async throws -> PurchaseAction {
     try #require(await waitForState(true) { StoreKitHostApp.purchaseAction != nil })
     return try #require(StoreKitHostApp.purchaseAction)
 }
 
 @MainActor
-private final class ObservationWaiter<Entitlement: StoreEntitlement> {
+final class ObservationWaiter<Entitlement: StoreEntitlement> {
     private var continuation: CheckedContinuation<Bool, Never>?
     private var observation: EntitlementAuthorityObservation<Entitlement>?
     private var result: Bool?
@@ -725,7 +725,7 @@ private final class ObservationWaiter<Entitlement: StoreEntitlement> {
 }
 
 @MainActor
-private func verifiedAndFinished(_ result: Product.PurchaseResult, productID: String) async throws -> Bool {
+func verifiedAndFinished(_ result: Product.PurchaseResult, productID: String) async throws -> Bool {
     guard case let .success(.verified(transaction)) = result,
           transaction.productID == productID, transaction.environment == .xcode else {
         return false
@@ -734,7 +734,7 @@ private func verifiedAndFinished(_ result: Product.PurchaseResult, productID: St
 }
 
 @MainActor
-private func verifiedAndFinished(_ result: EntitlementPurchaseResult, productID: String) async throws -> Bool {
+func verifiedAndFinished(_ result: EntitlementPurchaseResult, productID: String) async throws -> Bool {
     guard case let .success(purchaseResult) = result else {
         return false
     }
@@ -742,7 +742,7 @@ private func verifiedAndFinished(_ result: EntitlementPurchaseResult, productID:
 }
 
 @MainActor
-private func waitForFinishedTransaction(_ id: UInt64) async throws -> Bool {
+func waitForFinishedTransaction(_ id: UInt64) async throws -> Bool {
     try await waitForState(false) {
         try await StoreKit.Transaction.unfinished.contains { @Sendable in try $0.payloadValue.id == id }
     }
@@ -751,14 +751,14 @@ private func waitForFinishedTransaction(_ id: UInt64) async throws -> Bool {
 private final class BundleToken {}
 
 @MainActor
-private func waitForStoreEntitlement(_ productID: String, present: Bool) async throws -> Bool {
+func waitForStoreEntitlement(_ productID: String, present: Bool) async throws -> Bool {
     try await waitForState(present) {
         try await StoreKit.Transaction.currentEntitlements.contains { @Sendable in try $0.payloadValue.productID == productID }
     }
 }
 
 @MainActor
-private func waitForState(_ expected: Bool, read: () async throws -> Bool) async throws -> Bool {
+func waitForState(_ expected: Bool, read: () async throws -> Bool) async throws -> Bool {
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: .seconds(30))
     repeat {
