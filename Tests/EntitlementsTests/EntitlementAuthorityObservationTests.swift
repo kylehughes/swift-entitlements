@@ -102,14 +102,14 @@ struct EntitlementAuthorityObservationTests {
                     return value
                 }
                 if count == 1 {
-                    Task { @MainActor in transactionConsumerFirstWait.signal() }
+                    transactionConsumerFirstWait.signal()
                 } else if count == 2 {
-                    Task { @MainActor in transactionConsumerSecondWait.signal() }
+                    transactionConsumerSecondWait.signal()
                 }
             }
         )
         let reconciliationSequence = GatedAsyncSequence<TestTransactionResult>(
-            onConsumerWaiting: { Task { @MainActor in reconciliationWaiting.signal() } }
+            onConsumerWaiting: { reconciliationWaiting.signal() }
         )
         let statusSequence = GatedAsyncSequence<Void>()
         let authority = EntitlementAuthority(
@@ -179,7 +179,7 @@ struct EntitlementAuthorityObservationTests {
         let statusConsumerReady = TestSignal()
         let transactionSequence = GatedAsyncSequence<TransactionDelivery>()
         let statusSequence = GatedAsyncSequence<Void>(
-            onConsumerWaiting: { Task { @MainActor in statusConsumerReady.signal() } }
+            onConsumerWaiting: { statusConsumerReady.signal() }
         )
         let graceSubscription = TransactionFixture(
             expirationDate: .now.addingTimeInterval(-60),
@@ -232,12 +232,12 @@ struct EntitlementAuthorityObservationTests {
         var lateFinishCount = 0
 
         let transactionSequence = GatedAsyncSequence<TransactionDelivery>(
-            onConsumerWaiting: { Task { @MainActor in transactionConsumerReady.signal() } },
-            onIteratorDeinit: { Task { @MainActor in transactionLoopExited.signal() } }
+            onConsumerWaiting: { transactionConsumerReady.signal() },
+            onIteratorDeinit: { transactionLoopExited.signal() }
         )
         let statusSequence = GatedAsyncSequence<Void>(
-            onConsumerWaiting: { Task { @MainActor in statusConsumerReady.signal() } },
-            onIteratorDeinit: { Task { @MainActor in statusLoopExited.signal() } }
+            onConsumerWaiting: { statusConsumerReady.signal() },
+            onIteratorDeinit: { statusLoopExited.signal() }
         )
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(cachedEntitlements: .inProgress),
@@ -294,12 +294,12 @@ struct EntitlementAuthorityObservationTests {
         var lateFinishCount = 0
 
         let transactionSequence = GatedAsyncSequence<TransactionDelivery>(
-            onConsumerWaiting: { Task { @MainActor in transactionConsumerReady.signal() } },
-            onIteratorDeinit: { Task { @MainActor in transactionLoopExited.signal() } }
+            onConsumerWaiting: { transactionConsumerReady.signal() },
+            onIteratorDeinit: { transactionLoopExited.signal() }
         )
         let statusSequence = GatedAsyncSequence<Void>(
-            onConsumerWaiting: { Task { @MainActor in statusConsumerReady.signal() } },
-            onIteratorDeinit: { Task { @MainActor in statusLoopExited.signal() } }
+            onConsumerWaiting: { statusConsumerReady.signal() },
+            onIteratorDeinit: { statusLoopExited.signal() }
         )
         defer {
             transactionSequence.finish()
@@ -351,15 +351,15 @@ struct EntitlementAuthorityObservationTests {
                     return value
                 }
                 if count == 1 {
-                    Task { @MainActor in secondTransactionsReady.signal() }
+                    secondTransactionsReady.signal()
                 } else if count == 2 {
-                    Task { @MainActor in secondTransactionsSettled.signal() }
+                    secondTransactionsSettled.signal()
                 }
             }
         )
         let firstStatuses = GatedAsyncSequence<Void>()
         let secondStatuses = GatedAsyncSequence<Void>(
-            onConsumerWaiting: { Task { @MainActor in secondStatusesReady.signal() } }
+            onConsumerWaiting: { secondStatusesReady.signal() }
         )
         let transactionStreamCount = Mutex(0)
         let statusStreamCount = Mutex(0)

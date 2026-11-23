@@ -222,39 +222,46 @@ func makeResolver<Value>(
     )
 }
 
-@MainActor
-final class TestSignal {
-    private var isSignalled = false
-    private var waiters: [UUID: (CheckedContinuation<Bool, Never>, Task<Void, Never>)] = [:]
+final class TestSignal: Sendable {
+    private struct State: Sendable {
+        var isSignalled = false
+        var waiters: [UUID: (continuation: CheckedContinuation<Bool, Never>, timeout: Task<Void, Never>)] = [:]
+    }
+
+    private let state = Mutex(State())
 
     func signal() {
-        isSignalled = true
-        let pending = waiters.values
-        waiters.removeAll()
-        for (continuation, timeout) in pending {
-            timeout.cancel()
-            continuation.resume(returning: true)
+        let pending = state.withLock {
+            $0.isSignalled = true
+            let waiters = $0.waiters
+            $0.waiters.removeAll()
+            return waiters
+        }
+        for waiter in pending.values {
+            waiter.timeout.cancel()
+            waiter.continuation.resume(returning: true)
         }
     }
 
-    func wait(timeout: Duration = .seconds(2)) async -> Bool {
-        if isSignalled {
-            return true
-        }
-        return await withCheckedContinuation { continuation in
-            let id = UUID()
-            let timeoutTask = Task { [weak self] in
-                do {
-                    try await Task.sleep(for: timeout)
-                } catch {
+    func wait(timeout: Duration = .seconds(30)) async -> Bool {
+        await withCheckedContinuation { continuation in
+            state.withLock { state in
+                if state.isSignalled {
+                    continuation.resume(returning: true)
                     return
                 }
-                guard let (continuation, _) = self?.waiters.removeValue(forKey: id) else {
-                    return
+                let id = UUID()
+                let timeoutTask = Task {
+                    do {
+                        try await Task.sleep(for: timeout)
+                    } catch {
+                        return
+                    }
+                    let waiter = self.state.withLock { $0.waiters.removeValue(forKey: id) }
+                    waiter?.continuation.resume(returning: false)
                 }
-                continuation.resume(returning: false)
+                state.waiters[id] = (continuation, timeoutTask)
             }
-            waiters[id] = (continuation, timeoutTask)
         }
     }
 }

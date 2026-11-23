@@ -411,7 +411,7 @@ struct EntitlementAuthorityReconciliationTests {
             }
         ))
         let sequence = GatedAsyncSequence<TestTransactionResult>(
-            onIteratorDeinit: { Task { @MainActor in iteratorExited.signal() } }
+            onIteratorDeinit: { iteratorExited.signal() }
         )
         let superseded = Task { await authority.processCurrentEntitlements(sequence) }
         defer {
@@ -455,8 +455,8 @@ struct EntitlementAuthorityReconciliationTests {
         refund.revocationDate = .now
 
         let sequence = GatedAsyncSequence<TestTransactionResult>(
-            onConsumerWaiting: { Task { @MainActor in waitingForNext.signal() } },
-            onIteratorDeinit: { Task { @MainActor in iteratorExited.signal() } }
+            onConsumerWaiting: { waitingForNext.signal() },
+            onIteratorDeinit: { iteratorExited.signal() }
         )
         sequence.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         let operation = Task {
