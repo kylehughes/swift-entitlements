@@ -592,7 +592,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ updates: Updates
     ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
         Updates.Element == Void, Updates.Failure == Never {
-        Task(priority: .background) {
+        Task {
             [weak self] in
             // Billing grace and billing retry transitions surface as status changes, not as new transactions.
             for await _ in updates {
@@ -608,7 +608,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ updates: Updates
     ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
         Updates.Element == @Sendable () -> EntitlementTransactionResult<Entitlement>, Updates.Failure == Never {
-        Task(priority: .background) {
+        Task {
             [weak self] in
             for await mapTransaction in updates {
                 guard !Task.isCancelled, let self else {
