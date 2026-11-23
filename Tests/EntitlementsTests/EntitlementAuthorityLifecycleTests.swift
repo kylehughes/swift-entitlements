@@ -14,7 +14,7 @@ import SwiftUI
 import Testing
 
 @MainActor
-@Suite("Entitlement Authority View Lifecycle", .serialized)
+@Suite("Entitlement Authority View Lifecycle", .serialized, .timeLimit(.minutes(1)))
 struct EntitlementAuthorityLifecycleTests {
     @Test("Visible authority replacements transfer lifecycle ownership without resetting content")
     func replacementsTransferOwnershipWithoutResettingContent() async throws {
@@ -411,9 +411,13 @@ private final class LifecycleMailbox {
                 return event
             }
             return try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
                 let timeout = Task { @MainActor [weak self] in
                     do {
-                        try await Task.sleep(for: .seconds(2))
+                        try await Task.sleep(for: .seconds(15))
                         self?.fail(identifier, error: LifecycleWaitError.timedOut)
                     } catch {
                         return

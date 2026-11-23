@@ -5,6 +5,7 @@
 import Entitlements
 import Foundation
 import Observation
+import Synchronization
 import Testing
 
 @MainActor
@@ -156,16 +157,16 @@ struct EntitlementAuthorityPurchaseTests {
     func secondProductForHeldEntitlementNotifiesObservers() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
         authority.resolve(TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id), mappedTo: .pro)
-        let changed = ChangeFlag()
+        let changed = Mutex(false)
 
         withObservationTracking {
             _ = authority.hasPurchased(.monthly)
         } onChange: {
-            changed.set()
+            changed.withLock { $0 = true }
         }
         authority.resolve(TransactionFixture(id: 2, productID: TestProductIdentifier.monthly.id), mappedTo: .pro)
 
-        #expect(changed.isSet)
+        #expect(changed.withLock { $0 })
         #expect(authority.hasPurchased(.monthly))
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }
@@ -181,13 +182,4 @@ struct EntitlementAuthorityPurchaseTests {
         }
     }
     #endif
-}
-
-private final class ChangeFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-
-    var isSet: Bool { lock.withLock { value } }
-
-    func set() { lock.withLock { value = true } }
 }

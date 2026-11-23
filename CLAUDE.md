@@ -249,10 +249,10 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
   and stays unfinished, while already revoked or upgraded transactions still settle and finish. Cutoffs are rechecked
   whenever access publishes.
 - Finish a mapped transaction only once its outcome is settled. Direct grants finish after publication, terminal
-  withdrawals finish once recorded, upgraded and stale revisions finish immediately, and past-expiry auto-renewable
-  updates finish only when a committed reconciliation settles their source (never when that pass is cancelled,
-  superseded, or leaves the source unverified). A withdrawal deferred to a cancelled reconciliation pass publishes on
-  cancellation.
+  withdrawals finish once recorded, upgraded and settled stale revisions finish immediately, and past-expiry
+  auto-renewable updates (including equal-revision redeliveries while awaiting confirmation) finish only when a
+  committed reconciliation settles their source (never when that pass is cancelled, superseded, or leaves the source
+  unverified). A withdrawal deferred to a cancelled reconciliation pass publishes on cancellation.
 - A past ordinary expiration date on an auto-renewable subscription does not establish loss of access. Verified
   current-entitlements membership includes billing grace, so an update carrying a past expiration date alone neither
   grants new access nor removes existing access. Upgraded (superseded) transactions never directly change access.
@@ -335,9 +335,9 @@ Keep the two test suites distinct:
   and UIKit `EntitlementAuthority.purchase(_:confirmIn:options:)` returning only after granting access and writing the
   cache (even with observation stopped), iOS 26 automatic UIKit observation (`updateProperties()`,
   `updateContentUnavailableConfiguration(using:)`, `UIButton.configurationUpdateHandler`), localized alert presentation,
-  hosted paywall presentation/observation lifecycle, and simulated subscription expiration with observation running,
-  though it cannot attribute an individual delivery exclusively to `Product.SubscriptionInfo.Status.updates` (that path
-  is tested independently with unit fixtures).
+  hosted paywall presentation/observation lifecycle, and explicit reconciliation after simulated subscription
+  expiration with observation running (the `Product.SubscriptionInfo.Status.updates` trigger path is verified
+  separately with deterministic unit fixtures).
 
 When adding source files under a public target, add focused tests for the new public surface unless the change is purely
 documentation.

@@ -156,4 +156,164 @@ struct EntitlementAuthorityStaleReconciliationTests {
         #expect(!authority.has(.lifetime))
         #expect(!authority.hasPurchased(.lifetime))
     }
+
+    @Test("An older eligible snapshot does not downgrade a settled refund reversal or allow an obsolete refund replay")
+    func settledRefundReversalSurvivesOlderEligibleSnapshotAndSubsequentRefundReplay() async {
+        let scenario = await makeSettledRefundReversal()
+        let cacheWritesAfterReversal = scenario.recorder.values.count
+        var originalFinishCount = 0
+        var original = scenario.original
+        original.onFinish = { originalFinishCount += 1 }
+        var obsoleteRefundFinishCount = 0
+        var revoked = scenario.revoked
+        revoked.onFinish = { obsoleteRefundFinishCount += 1 }
+
+        // A later snapshot returning the older eligible t100 revision must not downgrade the t300 watermark.
+        for finishTask in await scenario.authority.processCurrentEntitlements(
+            transactionResults([.verified(original, mappedTo: .lifetime)])
+        ) {
+            await finishTask.value
+        }
+        #expect(scenario.authority.has(.lifetime))
+        #expect(scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
+        #expect(originalFinishCount == 1)
+
+        // Redelivering the obsolete t200 refund must be rejected against the preserved t300 revision.
+        for finishTask in await scenario.authority.processTransactionEvent(
+            .verified(revoked, mappedTo: .lifetime),
+            refreshingWith: transactionResults([.verified(original, mappedTo: .lifetime)])
+        ) {
+            await finishTask.value
+        }
+        #expect(scenario.authority.has(.lifetime))
+        #expect(scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
+        #expect(obsoleteRefundFinishCount == 1)
+
+        // A genuinely newer refund (t400) still withdraws access and writes the updated cache.
+        var newerRefund = scenario.original
+        newerRefund.revocationDate = Date(timeIntervalSince1970: 400)
+        for finishTask in await scenario.authority.processTransactionEvent(
+            .verified(newerRefund, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        ) {
+            await finishTask.value
+        }
+        #expect(!scenario.authority.has(.lifetime))
+        #expect(!scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.recorder.values.count == cacheWritesAfterReversal + 1)
+        #expect(scenario.recorder.values.last?.completedEntitlements == [])
+    }
+
+    @Test("Omission still withdraws a settled refund reversal and verified membership still restores it")
+    func settledRefundReversalRespondsToOmissionAndVerifiedRestoration() async {
+        let scenario = await makeSettledRefundReversal()
+
+        // Omission is distinct from an older eligible member and removes access.
+        await scenario.authority.processCurrentEntitlements(transactionResults([]))
+        #expect(!scenario.authority.has(.lifetime))
+        #expect(!scenario.authority.hasPurchased(.lifetime))
+
+        // Direct replay of the omitted revision does not restore access, but verified current membership does.
+        scenario.authority.resolve(scenario.reversal, mappedTo: .lifetime)
+        #expect(!scenario.authority.has(.lifetime))
+
+        await scenario.authority.processCurrentEntitlements(transactionResults([
+            .verified(scenario.original, mappedTo: .lifetime),
+        ]))
+        #expect(scenario.authority.has(.lifetime))
+        #expect(scenario.authority.hasPurchased(.lifetime))
+    }
+
+    @Test("A repeated older revoked revision in a later snapshot cannot undo a settled refund reversal")
+    func repeatedOlderRevokedRevisionInLaterSnapshotCannotUndoRefundReversal() async {
+        let scenario = await makeSettledRefundReversal()
+        let cacheWritesAfterReversal = scenario.recorder.values.count
+        var staleRevokedFinishCount = 0
+        var revoked = scenario.revoked
+        revoked.onFinish = { staleRevokedFinishCount += 1 }
+
+        // A second completed refresh carrying the same older t200 revoked revision must not undo the t300 reversal.
+        for finishTask in await scenario.authority.processCurrentEntitlements(
+            transactionResults([.verified(revoked, mappedTo: .lifetime)])
+        ) {
+            await finishTask.value
+        }
+        #expect(scenario.authority.has(.lifetime))
+        #expect(scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
+        #expect(staleRevokedFinishCount == 1)
+
+        // Opposite case: a newer signed refund (t400) in a snapshot still withdraws access and updates cache.
+        var newerRevoked = scenario.original
+        newerRevoked.revocationDate = Date(timeIntervalSince1970: 400)
+        for finishTask in await scenario.authority.processCurrentEntitlements(
+            transactionResults([.verified(newerRevoked, mappedTo: .lifetime)])
+        ) {
+            await finishTask.value
+        }
+        #expect(!scenario.authority.has(.lifetime))
+        #expect(!scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.recorder.values.count == cacheWritesAfterReversal + 1)
+        #expect(scenario.recorder.values.last?.completedEntitlements == [])
+    }
+
+    private struct SettledRefundReversal {
+        let authority: EntitlementAuthority<TestEntitlement>
+        let original: TransactionFixture
+        let recorder: EntitlementStateRecorder
+        let reversal: TransactionFixture
+        let revoked: TransactionFixture
+    }
+
+    /// Runs a purchase (t100) -> refund (t200) -> verified reversal (t300) sequence whose triggering pass settles
+    /// against the lagging t200 refund, leaving t300 as a settled grant with empty pending retention.
+    private func makeSettledRefundReversal() async -> SettledRefundReversal {
+        let recorder = EntitlementStateRecorder()
+        let authority = EntitlementAuthority(configuration: makeConfiguration(
+            cachedEntitlements: .inProgress,
+            recorder: recorder
+        ))
+        let original = TransactionFixture(
+            id: 1,
+            productID: TestProductIdentifier.lifetime.id,
+            purchaseDate: Date(timeIntervalSince1970: 100)
+        )
+        var revoked = original
+        revoked.revocationDate = Date(timeIntervalSince1970: 200)
+        var reversal = original
+        reversal.signedDateOverride = Date(timeIntervalSince1970: 300)
+
+        for finishTask in await authority.processTransactionEvent(
+            .verified(original, mappedTo: .lifetime),
+            refreshingWith: transactionResults([.verified(original, mappedTo: .lifetime)])
+        ) {
+            await finishTask.value
+        }
+        for finishTask in await authority.processTransactionEvent(
+            .verified(revoked, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        ) {
+            await finishTask.value
+        }
+        #expect(!authority.has(.lifetime))
+
+        for finishTask in await authority.processTransactionEvent(
+            .verified(reversal, mappedTo: .lifetime),
+            refreshingWith: transactionResults([.verified(revoked, mappedTo: .lifetime)])
+        ) {
+            await finishTask.value
+        }
+        #expect(authority.has(.lifetime))
+        #expect(authority.hasPurchased(.lifetime))
+
+        return SettledRefundReversal(
+            authority: authority,
+            original: original,
+            recorder: recorder,
+            reversal: reversal,
+            revoked: revoked
+        )
+    }
 }

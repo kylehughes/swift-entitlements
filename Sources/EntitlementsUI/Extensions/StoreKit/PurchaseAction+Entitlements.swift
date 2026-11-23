@@ -203,12 +203,12 @@ extension PurchaseAction {
         with entitlementAuthority: EntitlementAuthority<Entitlement>,
         productName: String
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
-        guard let product = entitlementAuthority.product(for: productIdentifier) else {
-            throw .productUnavailable(productName: productName)
+        try await EntitlementPurchase.purchase(
+            productIdentifier,
+            with: entitlementAuthority,
+            productName: productName
+        ) { product in
+            try await self(product)
         }
-        return try await EntitlementPurchase.perform(
-            { try await self(product) },
-            processingWith: { await entitlementAuthority.process($0) }
-        )
     }
 }

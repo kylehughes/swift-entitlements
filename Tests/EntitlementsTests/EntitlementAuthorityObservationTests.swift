@@ -68,7 +68,7 @@ struct EntitlementAuthorityObservationTests {
         #expect(authority.hasPurchased(.yearly))
     }
 
-    @Test("Transaction updates delivered while started grant access immediately, reconcile, and finish once")
+    @Test("Transaction updates delivered while started grant access immediately, finish, and reconcile")
     func transactionUpdatesGrantAccessReconcileAndFinish() async throws {
         let deliveredGranted = TestSignal()
         let reconciled = TestSignal()
@@ -161,7 +161,10 @@ struct EntitlementAuthorityObservationTests {
         #expect(authority.hasPurchased(.lifetime))
         #expect(lifetimeFinishCount == 1)
 
-        // Complete reconciliation with only `.lifetime` (omitting `yearly`) and verify no second finish runs.
+        // Complete reconciliation with only `.lifetime` (omitting `yearly`). `startTransactionObservation` discards
+        // finish task handles, so exact-once finishing is proven via `processTransactionEvent` in
+        // `EntitlementAuthorityFinishingTests` and `EntitlementAuthorityResolutionTests`; here we confirm the
+        // observed finish count stays 1 after the loop re-waits.
         reconciliationSequence.yield(.verified(lifetime, mappedTo: .lifetime))
         reconciliationSequence.finish()
 

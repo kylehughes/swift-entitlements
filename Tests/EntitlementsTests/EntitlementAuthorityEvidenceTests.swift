@@ -5,6 +5,7 @@
 import Entitlements
 import Foundation
 import StoreKit
+import Synchronization
 import Testing
 
 @MainActor
@@ -336,22 +337,45 @@ struct EntitlementAuthorityEvidenceTests {
     }
 
     @Test("A non-renewing subscription stops granting once its cutoff passes, at the next publication")
-    func nonRenewingSubscriptionLapsesAtNextPublication() async throws {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }))
-        authority.resolve(
-            TransactionFixture(expirationDate: .now.addingTimeInterval(0.2), productType: .nonRenewable),
-            mappedTo: .pro
+    func nonRenewingSubscriptionLapsesAtNextPublication() async {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let cutoff = start.addingTimeInterval(60)
+        let clock = Mutex(start)
+        let store = EntitlementAuthority<TestEntitlement>.StoreBoundary(
+            currentEntitlements: { AsyncStream { $0.finish() } },
+            loadProducts: { _ in [] },
+            now: { clock.withLock { $0 } },
+            statusUpdates: { AsyncStream { $0.finish() } },
+            transactionUpdates: { AsyncStream { $0.finish() } }
         )
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: store
+        )
+        let pass = TransactionFixture(
+            expirationDate: cutoff,
+            productType: .nonRenewable,
+            purchaseDate: start
+        )
+        authority.resolve(pass, mappedTo: .pro)
         #expect(authority.has(.pro))
+        #expect(authority.hasPurchased(.monthly))
 
-        try await Task.sleep(for: .milliseconds(400))
+        // Advancing the injected clock past the cutoff lapses access deterministically on the next publication.
+        clock.withLock { $0 = cutoff }
         authority.resolve(
-            TransactionFixture(id: 2, productID: TestProductIdentifier.lifetime.id),
+            TransactionFixture(id: 2, productID: TestProductIdentifier.lifetime.id, purchaseDate: cutoff),
             mappedTo: .lifetime
         )
 
         #expect(!authority.has(.pro))
+        #expect(!authority.hasPurchased(.monthly))
         #expect(authority.has(.lifetime))
+
+        // Consistent time seam: reconciliation at the same clock also treats the cutoff as withdrawn.
+        await authority.processCurrentEntitlements(transactionResults([.verified(pass, mappedTo: .pro)]))
+        #expect(!authority.has(.pro))
+        #expect(!authority.hasPurchased(.monthly))
     }
 
     @Test("A refunded renewal does not block a later renewal that is in billing grace")

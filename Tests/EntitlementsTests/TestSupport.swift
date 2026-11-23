@@ -8,6 +8,7 @@ import EntitlementsUI
 import Foundation
 import StoreKit
 import Synchronization
+import Testing
 
 enum TestProductIdentifier: String, CaseIterable, StoreProductIdentifier {
     case lifetime = "com.example.entitlements.lifetime"
@@ -223,46 +224,125 @@ func makeResolver<Value>(
 }
 
 final class TestSignal: Sendable {
+    private struct Waiter: Sendable {
+        let continuation: CheckedContinuation<Bool, Never>
+        var timeout: Task<Void, Never>?
+    }
+
     private struct State: Sendable {
         var isSignalled = false
-        var waiters: [UUID: (continuation: CheckedContinuation<Bool, Never>, timeout: Task<Void, Never>)] = [:]
+        var waiters: [UUID: Waiter] = [:]
+    }
+
+    private enum Registration {
+        case immediate(Bool)
+        case suspended
     }
 
     private let state = Mutex(State())
 
     func signal() {
-        let pending = state.withLock {
-            $0.isSignalled = true
-            let waiters = $0.waiters
-            $0.waiters.removeAll()
+        let pending = state.withLock { state -> [Waiter] in
+            state.isSignalled = true
+            let waiters = Array(state.waiters.values)
+            state.waiters.removeAll()
             return waiters
         }
-        for waiter in pending.values {
-            waiter.timeout.cancel()
+        for waiter in pending {
+            waiter.timeout?.cancel()
             waiter.continuation.resume(returning: true)
         }
     }
 
     func wait(timeout: Duration = .seconds(30)) async -> Bool {
-        await withCheckedContinuation { continuation in
-            state.withLock { state in
-                if state.isSignalled {
-                    continuation.resume(returning: true)
-                    return
-                }
-                let id = UUID()
-                let timeoutTask = Task {
-                    do {
-                        try await Task.sleep(for: timeout)
-                    } catch {
-                        return
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let registration: Registration = state.withLock { state in
+                    if state.isSignalled {
+                        return .immediate(true)
                     }
-                    let waiter = self.state.withLock { $0.waiters.removeValue(forKey: id) }
-                    waiter?.continuation.resume(returning: false)
+                    if Task.isCancelled {
+                        return .immediate(false)
+                    }
+                    state.waiters[id] = Waiter(continuation: continuation, timeout: nil)
+                    return .suspended
                 }
-                state.waiters[id] = (continuation, timeoutTask)
+                switch registration {
+                case let .immediate(result):
+                    continuation.resume(returning: result)
+                case .suspended:
+                    let timeoutTask = Task { [weak self] in
+                        do {
+                            try await Task.sleep(for: timeout)
+                        } catch {
+                            return
+                        }
+                        self?.finishWaiter(id, result: false)
+                    }
+                    let shouldCancel = state.withLock { state -> Bool in
+                        guard state.waiters[id] != nil else {
+                            return true
+                        }
+                        state.waiters[id]?.timeout = timeoutTask
+                        return false
+                    }
+                    if shouldCancel {
+                        timeoutTask.cancel()
+                    }
+                }
             }
+        } onCancel: {
+            finishWaiter(id, result: false)
         }
+    }
+
+    private func finishWaiter(_ id: UUID, result: Bool) {
+        let waiter = state.withLock { $0.waiters.removeValue(forKey: id) }
+        waiter?.timeout?.cancel()
+        waiter?.continuation.resume(returning: result)
+    }
+}
+
+func expectProductUnavailable(
+    _ result: EntitlementPurchaseResult,
+    productName: String,
+    sourceLocation: SourceLocation = #_sourceLocation
+) {
+    switch result {
+    case let .failure(error):
+        expectProductUnavailable(error, productName: productName, sourceLocation: sourceLocation)
+    case .success:
+        Issue.record("Purchasing without a loaded product should fail.", sourceLocation: sourceLocation)
+    }
+}
+
+func expectProductUnavailable(
+    _ error: EntitlementPurchaseError,
+    productName: String,
+    sourceLocation: SourceLocation = #_sourceLocation
+) {
+    guard case let .productUnavailable(productName: actualProductName) = error else {
+        Issue.record("Expected a product-unavailable error, got \(error).", sourceLocation: sourceLocation)
+        return
+    }
+
+    #expect(actualProductName == productName, sourceLocation: sourceLocation)
+}
+
+@MainActor
+func expectThrowsProductUnavailable(
+    productName: String,
+    sourceLocation: SourceLocation = #_sourceLocation,
+    _ operation: @MainActor () async throws -> Product.PurchaseResult
+) async {
+    do {
+        _ = try await operation()
+        Issue.record("Purchasing without a loaded product should throw.", sourceLocation: sourceLocation)
+    } catch let error as EntitlementPurchaseError {
+        expectProductUnavailable(error, productName: productName, sourceLocation: sourceLocation)
+    } catch {
+        Issue.record("Expected an EntitlementPurchaseError, got \(error).", sourceLocation: sourceLocation)
     }
 }
 
@@ -398,5 +478,65 @@ private final class IteratorLifetime: Sendable {
 
     deinit {
         onDeinit()
+    }
+}
+
+@Suite("Test Signal", .timeLimit(.minutes(1)))
+struct TestSignalTests {
+    @Test("Already signalled signals return immediately")
+    func alreadySignalledReturnsImmediately() async {
+        let signal = TestSignal()
+        signal.signal()
+
+        #expect(await signal.wait(timeout: .seconds(30)))
+    }
+
+    @Test("Pre-cancelled tasks return false without waiting for timeout")
+    func preCancelledTaskReturnsFalseImmediately() async {
+        let signal = TestSignal()
+        let task = Task {
+            await signal.wait(timeout: .seconds(30))
+        }
+        task.cancel()
+
+        #expect(await !task.value)
+        signal.signal()
+    }
+
+    @Test("Cancelling an active wait returns false promptly and ignores a later signal")
+    func cancellingActiveWaitReturnsFalseAndIgnoresLaterSignal() async {
+        let signal = TestSignal()
+        let started = TestSignal()
+        let waiter = Task {
+            started.signal()
+            return await signal.wait(timeout: .seconds(30))
+        }
+
+        #expect(await started.wait())
+        waiter.cancel()
+
+        #expect(await !waiter.value)
+        signal.signal()
+    }
+
+    @Test("Timed-out waits return false and ignore a later signal")
+    func timedOutWaitReturnsFalseAndIgnoresLaterSignal() async {
+        let signal = TestSignal()
+
+        #expect(await !signal.wait(timeout: .milliseconds(10)))
+        signal.signal()
+    }
+
+    @Test("Concurrent cancellation and signalling never double-resume")
+    func concurrentCancelAndSignalNeverDoubleResume() async {
+        for _ in 0..<50 {
+            let signal = TestSignal()
+            let waiter = Task {
+                await signal.wait(timeout: .seconds(30))
+            }
+            waiter.cancel()
+            signal.signal()
+            _ = await waiter.value
+        }
     }
 }

@@ -34,7 +34,6 @@ private struct EntitlementAuthorityModifier<Entitlement>: ViewModifier where Ent
     let start: @MainActor (EntitlementAuthority<Entitlement>) async -> Void
 
     @State private var activeAuthority: EntitlementAuthority<Entitlement>?
-    @State private var isVisible = false
     @State private var startupTask: Task<Void, Never>?
 
     init(
@@ -49,17 +48,15 @@ private struct EntitlementAuthorityModifier<Entitlement>: ViewModifier where Ent
         content
             .environment(entitlementAuthority)
             .onAppear {
-                isVisible = true
                 activate(entitlementAuthority)
             }
             .onChange(of: ObjectIdentifier(entitlementAuthority)) {
-                guard isVisible else {
+                guard activeAuthority != nil else {
                     return
                 }
                 activate(entitlementAuthority)
             }
             .onDisappear {
-                isVisible = false
                 startupTask?.cancel()
                 startupTask = nil
                 activeAuthority?.stop()

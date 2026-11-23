@@ -177,20 +177,71 @@ struct EntitlementTransactionResultTests {
         #expect(unknownError as? VerificationResult<TransactionFixture>.VerificationError == .revokedCertificate)
     }
 
-    @Test("Authority processes normalized non-renewing subscription results for active and missing cutoffs")
-    @MainActor
-    func authorityProcessesNormalizedNonRenewingResults() async {
-        let activeFinished = TestSignal()
-        let activeFixture = TransactionFixture(
-            id: 101,
-            onFinish: { activeFinished.signal() },
+    @Test("Verified unmapped non-renewing subscription skips cutoff hook while mapped one invokes it")
+    func verifiedUnmappedNonRenewingSubscriptionSkipsCutoffHook() {
+        let originalExpiration = Date(timeIntervalSince1970: 2_500)
+        let appCutoff = Date(timeIntervalSince1970: 5_000)
+        let foreignFixture = TransactionFixture(
+            expirationDate: originalExpiration,
+            id: 21,
+            productID: "com.example.foreign.pass",
+            productType: .nonRenewable
+        )
+        let mappedFixture = TransactionFixture(
+            expirationDate: originalExpiration,
+            id: 22,
             productID: TestProductIdentifier.monthly.id,
             productType: .nonRenewable
         )
-        let missingCutoffFinished = TestSignal()
+        var cutoffInputIDs: [UInt64] = []
+
+        let unmapped = EntitlementTransactionResult<TestEntitlement>(
+            VerificationResult.verified(foreignFixture),
+            nonRenewingSubscriptionExpirationDate: { transaction in
+                cutoffInputIDs.append(transaction.id)
+                return appCutoff
+            },
+            mapEntitlement: { _ in nil }
+        )
+        let mapped = EntitlementTransactionResult<TestEntitlement>(
+            VerificationResult.verified(mappedFixture),
+            nonRenewingSubscriptionExpirationDate: { transaction in
+                cutoffInputIDs.append(transaction.id)
+                return appCutoff
+            },
+            mapEntitlement: { _ in .pro }
+        )
+
+        #expect(cutoffInputIDs == [22])
+        guard case let .verified(unmappedTransaction, mappedTo: unmappedEntitlement) = unmapped else {
+            Issue.record("Expected verified result for unmapped non-renewing subscription.")
+            return
+        }
+        #expect(unmappedEntitlement == nil)
+        #expect(unmappedTransaction.expirationDate == originalExpiration)
+
+        guard case let .verified(mappedTransaction, mappedTo: mappedEntitlement) = mapped else {
+            Issue.record("Expected verified result for mapped non-renewing subscription.")
+            return
+        }
+        #expect(mappedEntitlement == .pro)
+        #expect(mappedTransaction.expirationDate == appCutoff)
+    }
+
+    @Test("Authority processes normalized non-renewing subscription results for active and missing cutoffs")
+    @MainActor
+    func authorityProcessesNormalizedNonRenewingResults() async {
+        var activeFinishCount = 0
+        let activeFixture = TransactionFixture(
+            id: 101,
+            onFinish: { activeFinishCount += 1 },
+            productID: TestProductIdentifier.monthly.id,
+            productType: .nonRenewable
+        )
+        var missingCutoffFinishCount = 0
         let missingCutoffFixture = TransactionFixture(
             id: 102,
-            onFinish: { missingCutoffFinished.signal() },
+            onFinish: { missingCutoffFinishCount += 1 },
             productID: TestProductIdentifier.yearly.id,
             productType: .nonRenewable
         )
@@ -210,6 +261,7 @@ struct EntitlementTransactionResultTests {
             refreshingWith: transactionResults([])
         )
         #expect(missingFinishTasks.isEmpty)
+        #expect(missingCutoffFinishCount == 0)
         #expect(!authority.has(.pro))
         #expect(recorder.values.isEmpty)
 
@@ -228,7 +280,8 @@ struct EntitlementTransactionResultTests {
 
         #expect(authority.has(.pro))
         #expect(authority.hasPurchased(.monthly))
-        #expect(await activeFinished.wait())
+        #expect(activeFinishTasks.count == 1)
+        #expect(activeFinishCount == 1)
         #expect(recorder.values.last?.completedEntitlements == [.pro])
     }
 }

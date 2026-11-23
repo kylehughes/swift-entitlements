@@ -586,6 +586,8 @@ final class ExportViewController: UIViewController {
             presentPurchaseError(for: result)
 
             if authority.isEntitled(to: AppFeature.export) {
+                updatePropertiesIfNeeded()
+                view.layoutIfNeeded()
                 UIAccessibility.post(notification: .screenChanged, argument: exportButton)
             }
         }
@@ -608,8 +610,10 @@ final class ExportViewController: UIViewController {
 ```
 
 For intentional post-load lock/unlock animations, trigger `setNeedsUpdateProperties()` inside
-`UIView.animate(withDuration:options: [.flushUpdates])` when `!UIAccessibility.isReduceMotionEnabled`,
-rather than animating unconditionally inside `updateProperties()`.
+`UIView.animate(withDuration:delay:options:animations:completion:)` with `[.flushUpdates]` (for
+example, `UIView.animate(withDuration: 0.25, delay: 0, options: [.flushUpdates]) { ... }`) when
+`!UIAccessibility.isReduceMotionEnabled`, rather than animating unconditionally inside
+`updateProperties()`.
 
 #### Cells, subscription management, and hosted `ProductView`
 
@@ -640,9 +644,11 @@ if !ProcessInfo.processInfo.isiOSAppOnMac,
 ```
 
 StoreKit's merchandising views (`ProductView`, `StoreView`, `SubscriptionStoreView`) are
-SwiftUI-only on iOS 26. Host `ProductView(for:)` in UIKit via `UIHostingController` (set
-`sizingOptions = [.intrinsicContentSize]` for self-sizing cards or sheets) or
-`UIHostingConfiguration` inside cells. Pass `.environment(entitlementAuthority)`—never
+SwiftUI-only on iOS 26. Host `ProductView(for:)` in UIKit via `UIHostingController`—setting
+`sizingOptions = [.intrinsicContentSize]` for Auto Layout-embedded cards,
+`sizingOptions = [.preferredContentSize]` for self-sizing sheets and popovers, or leaving it at its
+default when using fixed sheet detents such as `.medium()`—or via `UIHostingConfiguration` inside
+cells. Pass `.environment(entitlementAuthority)`—never
 `.entitlementAuthority(entitlementAuthority)`—so the UIKit app keeps single lifecycle ownership.
 By default (or with `.onInAppPurchaseCompletion(perform: nil)`), StoreKit emits completed purchases
 through `Transaction.updates` for your started authority and shows its own failure alert. If you
@@ -769,10 +775,12 @@ The authority finishes each mapped transaction at most once per delivery.
 - Direct terminal withdrawals (revocations and elapsed non-renewing cutoffs) finish once recorded.
   When reconciliation is enabled, they can finish before their deferred access removal publishes on
   reconciliation or cancellation.
-- Upgraded transactions and older or equal replays finish immediately without changing access.
-- Past-expiry auto-renewable updates finish only after a committed reconciliation settles their
-  source. If that pass is cancelled, superseded, skipped, or leaves the source unverified, the
-  update stays unfinished so StoreKit delivers it again.
+- Upgraded transactions, older replays, and equal replays of settled records finish immediately
+  without changing access.
+- Past-expiry auto-renewable updates—including equal-revision redeliveries while the source still
+  awaits confirmation—finish only after a committed reconciliation settles their source. If that
+  pass is cancelled, superseded, skipped, or leaves the source unverified, the update stays
+  unfinished so StoreKit delivers it again.
 - Verified, mapped, finishable transactions read during a committed reconciliation finish after
   the snapshot publishes. Transactions seen only in a cancelled or superseded pass are not
   finished by that pass.

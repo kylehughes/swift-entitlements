@@ -43,12 +43,15 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
     ) {
         switch result {
         case let .verified(transaction):
+            let entitlement = mapEntitlement(transaction)
             self = .verified(
-                Self.normalized(
-                    transaction,
-                    nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate
-                ),
-                mappedTo: mapEntitlement(transaction)
+                entitlement == nil
+                    ? transaction
+                    : Self.normalized(
+                        transaction,
+                        nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate
+                    ),
+                mappedTo: entitlement
             )
         case let .unverified(transaction, error):
             self = .unverified(transaction, mappedTo: mapEntitlement(transaction), error: error)
