@@ -245,7 +245,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
         #expect(staleRevokedFinishCount == 1)
 
-        // Opposite case: a newer signed refund (t400) in a snapshot still withdraws access and updates cache.
+        // A newer signed refund (t400) in a snapshot still withdraws access and updates the cache.
         var newerRevoked = scenario.original
         newerRevoked.revocationDate = Date(timeIntervalSince1970: 400)
         for finishTask in await scenario.authority.processCurrentEntitlements(

@@ -12,7 +12,8 @@ import StoreKit
 package protocol EntitlementTransaction: Sendable {
     /// The date the transaction's access expires, if it expires.
     ///
-    /// For a non-renewing subscription, this is the cutoff the app supplies, since StoreKit does not provide one.
+    /// For a non-renewing subscription, this is the cutoff the app supplies, since StoreKit does not provide one. For
+    /// an auto-renewable subscription, this is the ordinary period end and does not rule out billing grace.
     var expirationDate: Date? { get }
 
     /// The unique transaction identifier, without any chronological ordering guarantee.
@@ -33,7 +34,7 @@ package protocol EntitlementTransaction: Sendable {
     /// granting entitlements or finishing them.
     var productType: Product.ProductType { get }
 
-    /// The purchase or renewal date used to distinguish older evidence for the same product.
+    /// The purchase or renewal date used to order distinct transactions for the same product and ownership type.
     var purchaseDate: Date { get }
 
     /// The date the transaction was revoked or refunded, if any.

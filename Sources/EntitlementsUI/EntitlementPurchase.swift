@@ -42,14 +42,4 @@ enum EntitlementPurchase {
             throw .unknown(error)
         }
     }
-
-    static func result(
-        of purchase: () async throws(EntitlementPurchaseError) -> Product.PurchaseResult
-    ) async -> EntitlementPurchaseResult {
-        do {
-            return .success(try await purchase())
-        } catch {
-            return .failure(error)
-        }
-    }
 }

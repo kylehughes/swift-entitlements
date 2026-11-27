@@ -31,4 +31,27 @@ struct EntitlementFeatureTests {
     func storeOnlyFeatureDoesNotProvideAlternativeEntitlement() {
         #expect(!StoreOnlyFeature.archive.isAlternativelyEntitled())
     }
+
+    @MainActor
+    @Test("Authority evaluates singleton and multi-entitlement features across active and inactive states")
+    func authorityEvaluatesSingletonAndMultiEntitlementFeatures() {
+        let proOnly = makeAuthority(holding: [.pro])
+        let lifetimeOnly = makeAuthority(holding: [.lifetime])
+        let none = makeAuthority(holding: [])
+
+        #expect(proOnly.isEntitled(to: TestFeature.sync))
+        #expect(proOnly.isEntitled(to: TestFeature.export))
+        #expect(proOnly.isNotEntitled(to: StoreOnlyFeature.archive))
+
+        #expect(lifetimeOnly.isNotEntitled(to: TestFeature.sync))
+        #expect(lifetimeOnly.isEntitled(to: TestFeature.export))
+        #expect(lifetimeOnly.isEntitled(to: StoreOnlyFeature.archive))
+
+        #expect(none.isNotEntitled(to: TestFeature.sync))
+        #expect(none.isNotEntitled(to: TestFeature.export))
+        #expect(none.isEntitled(to: TestFeature.export, given: true))
+        #expect(none.isNotEntitled(to: TestFeature.export, given: false))
+        #expect(none.product(for: TestFeature.sync) == nil)
+        #expect(none.product(for: TestFeature.export) == nil)
+    }
 }

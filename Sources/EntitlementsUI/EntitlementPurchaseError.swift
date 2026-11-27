@@ -15,17 +15,23 @@ public enum EntitlementPurchaseError {
     case productUnavailable(productName: String)
 
     /// A StoreKit-specific purchase failure.
+    ///
+    /// `LocalizedError` properties forward from the wrapped StoreKit error.
     case storeKit(StoreKitFailure)
 
     /// A purchase failure that cannot be classified more specifically.
     ///
-    /// - Parameter error: The unrecognized error thrown during purchase, preserved so apps can log or inspect it.
-    ///   The localized presentation remains generic.
+    /// Preserves the unrecognized error thrown during purchase so apps can log or inspect it. Localized presentation
+    /// uses a generic title with no failure reason, help anchor, or recovery suggestion.
     case unknown(any Error)
 }
 
 extension EntitlementPurchaseError: LocalizedError {
     /// A localized description of the purchase error.
+    ///
+    /// Returns a localized title for `.productUnavailable` and `.unknown`. For `.storeKit`, forwards the underlying
+    /// StoreKit error's `errorDescription`, which may be `nil`. Alert helpers fall back to the generic localized title
+    /// when `errorDescription` is `nil`.
     public var errorDescription: String? {
         switch self {
         case .productUnavailable: String.productUnavailableTitle
@@ -35,6 +41,9 @@ extension EntitlementPurchaseError: LocalizedError {
     }
 
     /// A localized failure reason for the purchase error.
+    ///
+    /// Interpolates `productName` for `.productUnavailable`, forwards from StoreKit for `.storeKit`, and returns `nil`
+    /// for `.unknown`.
     public var failureReason: String? {
         switch self {
         case let .productUnavailable(productName): String.productUnavailableReason(productName: productName)
@@ -44,6 +53,8 @@ extension EntitlementPurchaseError: LocalizedError {
     }
 
     /// A localized help anchor for the purchase error.
+    ///
+    /// Forwards from StoreKit for `.storeKit` and returns `nil` for `.productUnavailable` and `.unknown`.
     public var helpAnchor: String? {
         switch self {
         case .productUnavailable: nil
@@ -53,6 +64,9 @@ extension EntitlementPurchaseError: LocalizedError {
     }
 
     /// A localized recovery suggestion for the purchase error.
+    ///
+    /// Returns a localized retry suggestion for `.productUnavailable`, forwards from StoreKit for `.storeKit`, and
+    /// returns `nil` for `.unknown`.
     public var recoverySuggestion: String? {
         switch self {
         case .productUnavailable: String.productUnavailableRecoverySuggestion
@@ -131,7 +145,7 @@ extension String {
         comment: "Alert title shown when an in-app purchase is unavailable."
     )
 
-    static let somethingWentWrongTitle = String(
+    fileprivate static let somethingWentWrongTitle = String(
         localized: "Something Went Wrong",
         bundle: .module,
         comment: "Title of generic purchase error alert or message."

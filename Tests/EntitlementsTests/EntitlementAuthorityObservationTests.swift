@@ -163,7 +163,7 @@ struct EntitlementAuthorityObservationTests {
 
         // Complete reconciliation with only `.lifetime` (omitting `yearly`). `startTransactionObservation` discards
         // finish task handles, so exact-once finishing is proven via `processTransactionEvent` in
-        // `EntitlementAuthorityFinishingTests` and `EntitlementAuthorityResolutionTests`; here we confirm the
+        // `EntitlementAuthorityFinishingTests` and `EntitlementAuthorityResolutionTests`. Here we confirm the
         // observed finish count stays 1 after the loop re-waits.
         reconciliationSequence.yield(.verified(lifetime, mappedTo: .lifetime))
         reconciliationSequence.finish()
@@ -215,7 +215,7 @@ struct EntitlementAuthorityObservationTests {
         try #require(await statusConsumerReady.wait())
         #expect(authority.has(.pro))
 
-        // Billing grace ends: the subscription is no longer in current entitlements when the status update fires.
+        // When billing grace ends, the subscription is no longer in current entitlements when the status update fires.
         currentSnapshot.withLock { $0 = [] }
         statusSequence.yield(())
 

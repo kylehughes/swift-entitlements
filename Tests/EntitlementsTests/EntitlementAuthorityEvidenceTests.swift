@@ -372,7 +372,7 @@ struct EntitlementAuthorityEvidenceTests {
         #expect(!authority.hasPurchased(.monthly))
         #expect(authority.has(.lifetime))
 
-        // Consistent time seam: reconciliation at the same clock also treats the cutoff as withdrawn.
+        // Reconciliation uses the same injected clock and treats the elapsed cutoff as withdrawn.
         await authority.processCurrentEntitlements(transactionResults([.verified(pass, mappedTo: .pro)]))
         #expect(!authority.has(.pro))
         #expect(!authority.hasPurchased(.monthly))

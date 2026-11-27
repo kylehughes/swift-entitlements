@@ -224,6 +224,7 @@ struct EntitlementsUITests {
     ) async throws {
         let processEntered = TestSignal()
         let releaseProcess = TestSignal()
+        var processCount = 0
         var processedResult: Product.PurchaseResult?
         var purchaseReturned = false
 
@@ -231,6 +232,7 @@ struct EntitlementsUITests {
             let result = try await EntitlementPurchase.perform(
                 { outcome.purchaseResult },
                 processingWith: { result in
+                    processCount += 1
                     processedResult = result
                     processEntered.signal()
                     _ = await releaseProcess.wait()
@@ -250,6 +252,7 @@ struct EntitlementsUITests {
         releaseProcess.signal()
 
         let result = try await purchaseTask.value
+        #expect(processCount == 1)
         #expect(outcome.matches(result))
         #expect(outcome.matches(processedResult))
     }
@@ -372,42 +375,6 @@ struct EntitlementsUITests {
         }
     }
 
-    @Test("Shared purchase result wrapper preserves successful results and wraps typed failures")
-    func sharedPurchaseResultWrapperPreservesSuccessAndWrapsFailures() async {
-        let pendingResult = await EntitlementPurchase.result {
-            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await EntitlementPurchase.perform({ .pending }, processingWith: { _ in })
-        }
-        guard case .success(.pending) = pendingResult else {
-            Issue.record("Expected .success(.pending) result.")
-            return
-        }
-
-        let cancelledResult = await EntitlementPurchase.result {
-            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await EntitlementPurchase.perform(
-                { throw StoreKitError.userCancelled },
-                processingWith: { _ in }
-            )
-        }
-        guard case .success(.userCancelled) = cancelledResult else {
-            Issue.record("Expected normalized .success(.userCancelled) result.")
-            return
-        }
-
-        let failedResult = await EntitlementPurchase.result {
-            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await EntitlementPurchase.perform(
-                { throw Product.PurchaseError.purchaseNotAllowed },
-                processingWith: { _ in }
-            )
-        }
-        guard case .failure(.storeKit(.purchase(.purchaseNotAllowed))) = failedResult else {
-            Issue.record("Expected .failure(.storeKit(.purchase(.purchaseNotAllowed))).")
-            return
-        }
-    }
-
     @Test("Shared purchase helper throws productUnavailable without invoking StoreKit when the product is missing")
     func sharedPurchaseHelperThrowsProductUnavailableWhenMissing() async {
         let authority = makeAuthority()
@@ -429,29 +396,6 @@ struct EntitlementsUITests {
                 return
             }
             #expect(!didInvokePurchase)
-        }
-    }
-
-    @Test("PurchaseAction result adapter forwards successes and typed purchase failures")
-    func purchaseActionResultAdapterForwardsSuccessAndFailures() async {
-        let purchase = EnvironmentValues().purchase
-
-        let success = await purchase.entitlementPurchaseResult {
-            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            .pending
-        }
-        guard case .success(.pending) = success else {
-            Issue.record("Expected .success(.pending) result.")
-            return
-        }
-
-        let failure = await purchase.entitlementPurchaseResult {
-            () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            throw .productUnavailable(productName: "Pro")
-        }
-        guard case .failure(.productUnavailable(productName: "Pro")) = failure else {
-            Issue.record("Expected .failure(.productUnavailable(productName: \"Pro\")).")
-            return
         }
     }
 }

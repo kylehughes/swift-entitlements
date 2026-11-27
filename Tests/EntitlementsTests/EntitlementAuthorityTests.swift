@@ -3,6 +3,7 @@
 //
 
 import Entitlements
+import Observation
 import Testing
 
 @MainActor
@@ -207,6 +208,90 @@ struct EntitlementAuthorityTests {
         #expect(!authority.isStarted)
     }
 
+    @Test("Observing isStarted tracks start and stop transitions and suppresses no-op writes")
+    func observingIsStartedTracksTransitionsAndSuppressesNoOps() async {
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
+        )
+        defer { authority.stop() }
+
+        let startProbe = IsStartedObservationProbe()
+        startProbe.track(on: authority)
+        authority.stop()
+        #expect(startProbe.count == 0)
+
+        await authority.start()
+        #expect(startProbe.count == 1)
+        #expect(startProbe.preChangeValue == false)
+        #expect(authority.isStarted)
+
+        let stopProbe = IsStartedObservationProbe()
+        stopProbe.track(on: authority)
+        await authority.start()
+        #expect(stopProbe.count == 0)
+
+        authority.stop()
+        #expect(stopProbe.count == 1)
+        #expect(stopProbe.preChangeValue == true)
+        #expect(!authority.isStarted)
+    }
+
+    @Test("Deallocating a state observation before a tracked change stops future deliveries")
+    func deallocatingStateObservationStopsFutureDeliveries() async throws {
+        let authority = makeAuthority(holding: [])
+        var observedCount = 0
+        var observation: EntitlementAuthorityObservation<TestEntitlement>? = authority.observeState {
+            _ = $0.has(.pro)
+            observedCount += 1
+        }
+        weak let weakObservation = observation
+        let liveDelivered = TestSignal()
+        var liveCount = 0
+        let liveObservation = authority.observeState {
+            _ = $0.has(.pro)
+            liveCount += 1
+            if liveCount == 2 {
+                liveDelivered.signal()
+            }
+        }
+        defer { liveObservation.cancel() }
+
+        #expect(observedCount == 1)
+        observation = nil
+        #expect(weakObservation == nil)
+
+        authority.resolve(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro)
+        try #require(await liveDelivered.wait())
+        #expect(observedCount == 1)
+    }
+
+    @Test("Cancelling a state observation immediately after a change suppresses the pending delivery")
+    func cancellingStateObservationAfterChangeSuppressesPendingDelivery() async throws {
+        let authority = makeAuthority(holding: [])
+        var cancelledCount = 0
+        let observation = authority.observeState {
+            _ = $0.has(.pro)
+            cancelledCount += 1
+        }
+        let liveDelivered = TestSignal()
+        var liveCount = 0
+        let liveObservation = authority.observeState {
+            _ = $0.has(.pro)
+            liveCount += 1
+            if liveCount == 2 {
+                liveDelivered.signal()
+            }
+        }
+        defer { liveObservation.cancel() }
+
+        authority.resolve(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro)
+        observation.cancel()
+
+        try #require(await liveDelivered.wait())
+        #expect(cancelledCount == 1)
+    }
+
     @Test("Stopping during startup cancels transaction observation")
     func stoppingDuringStartupCancelsTransactionObservation() async {
         var authority: EntitlementAuthority<EmptyEntitlement>?
@@ -300,4 +385,21 @@ struct EntitlementAuthorityTests {
         #expect(recorder.values.isEmpty)
     }
     #endif
+}
+
+@MainActor
+private final class IsStartedObservationProbe {
+    private(set) var count = 0
+    private(set) var preChangeValue: Bool?
+
+    func track(on authority: EntitlementAuthority<EmptyEntitlement>) {
+        withObservationTracking {
+            _ = authority.isStarted
+        } onChange: {
+            MainActor.assumeIsolated {
+                self.count += 1
+                self.preChangeValue = authority.isStarted
+            }
+        }
+    }
 }

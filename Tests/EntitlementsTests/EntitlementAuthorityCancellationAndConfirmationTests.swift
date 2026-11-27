@@ -250,7 +250,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
             purchaseDate: Date(timeIntervalSince1970: 200)
         )
 
-        // 1. Disabled reconciliation: first delivery and exact redelivery both stay unfinished.
+        // 1. With reconciliation disabled, first delivery and exact redelivery both stay unfinished.
         for _ in 0..<2 {
             let tasks = await authority.processTransactionEvent(
                 .verified(expiredUpdate, mappedTo: .pro),
@@ -261,7 +261,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
             #expect(authority.has(.pro))
         }
 
-        // 2. Unverified reconciliation: repeated redeliveries stay unfinished while the source is unverified.
+        // 2. With an unverified reconciliation, repeated redeliveries stay unfinished while the source stays unverified.
         policy.isEnabled = true
         for _ in 0..<2 {
             let tasks = await authority.processTransactionEvent(
@@ -273,7 +273,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
             #expect(authority.has(.pro))
         }
 
-        // 3. Cancelled reconciliation: redelivery stays unfinished.
+        // 3. With a cancelled reconciliation, redelivery stays unfinished.
         let cancelledWaiting = TestSignal()
         let cancelledStream = GatedAsyncSequence<TestTransactionResult>(onConsumerWaiting: { cancelledWaiting.signal() })
         let cancelledTask = Task {
@@ -289,7 +289,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         #expect(await cancelledTask.value.isEmpty)
         #expect(finishCount == 0)
 
-        // 4. Superseded without a committed settlement: stays unfinished.
+        // 4. When superseded without a committed settlement, the update stays unfinished.
         let supersededWaiting = TestSignal()
         let supersededStream = GatedAsyncSequence<TestTransactionResult>(onConsumerWaiting: { supersededWaiting.signal() })
         let supersededTask = Task {
