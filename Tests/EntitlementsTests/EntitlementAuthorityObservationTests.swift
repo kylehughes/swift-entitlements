@@ -287,7 +287,7 @@ struct EntitlementAuthorityObservationTests {
         #expect(refreshCount.withLock { $0 } == refreshesAfterStart)
     }
 
-    @Test("Deallocating a started authority cancels observation without retaining itself or mapping late transactions")
+    @Test("A started authority releases on deallocation, cancels observation, and skips mapping late transactions")
     func deallocatingStartedAuthorityCancelsObservation() async throws {
         let transactionConsumerReady = TestSignal()
         let transactionLoopExited = TestSignal()

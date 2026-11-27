@@ -54,7 +54,7 @@ struct EntitlementAuthorityConfigurationTests {
         #expect(loggedMessages[4] == "No cached entitlements found.")
     }
 
-    @Test("Configuration delegates persistence, StoreKit policy, and logging to app closures")
+    @Test("Configuration delegates persistence, StoreKit policy, App Store sync, and logging to app closures")
     func configurationDelegatesToAppClosures() async throws {
         var didLoadCachedEntitlements = false
         var didSyncPurchases = false

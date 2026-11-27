@@ -14,11 +14,12 @@ extension EntitlementAuthorityConfiguration {
     ///
     /// - Parameter loadEntitlements: The closure called synchronously during `EntitlementAuthority` initialization to
     ///   load cached entitlements from app storage. Return `nil` when no cached value exists yet.
-    /// - Parameter storeEntitlements: The closure called when cached entitlement state is written to app storage.
-    ///   `nil` clears the cache.
-    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure that decides whether to load
-    ///   `Transaction.currentEntitlements` during refreshes and after purchases or transaction updates. Defaults to
-    ///   `{ true }`.
+    /// - Parameter storeEntitlements: The closure called synchronously on the main actor after the authority publishes
+    ///   a changed entitlement state. Purchase-attribution updates that leave entitlement state unchanged do not call
+    ///   this closure. `nil` clears the cache.
+    /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure sampled once per refresh or transaction
+    ///   event to decide whether to load `Transaction.currentEntitlements`. Defaults to `{ true }`. Returning `false`
+    ///   skips StoreKit reconciliation while keeping cached access intact.
     /// - Parameter logDebug: The closure that records debug-level diagnostic messages synchronously on the main actor.
     ///   Defaults to ignoring messages.
     /// - Parameter syncPurchasesWithAppStore: The closure that asks the App Store to sync purchases during
@@ -26,9 +27,14 @@ extension EntitlementAuthorityConfiguration {
     /// - Parameter nonRenewingSubscriptionExpirationDate: The closure that returns when a verified, mapped
     ///   non-renewing subscription transaction stops granting access, or `nil` to leave an otherwise active purchase
     ///   undelivered and unfinished (revoked or upgraded transactions still settle and are scheduled to finish).
-    ///   Called only for verified non-renewing subscriptions that map to an `Entitlement`. Access ends at or after the
-    ///   returned date and is rechecked whenever access publishes. Defaults to `{ _ in nil }`, so apps that sell
-    ///   non-renewing subscriptions must supply this closure. It is synchronous and may run off the main actor.
+    ///   Called only for verified non-renewing subscriptions that map to an `Entitlement`. Verified support expires at
+    ///   or after the returned date and is rechecked whenever access publishes. Because the authority runs no internal
+    ///   timer, published access reflects the last publication until an allowed `refreshEntitlements()` completes or
+    ///   another publication rechecks the clock (unattributed cached access remains until an allowed reconciliation
+    ///   completes). `refreshEntitlements()` does nothing when StoreKit loading is disabled and may be cancelled or
+    ///   superseded before committing, so enforce exact wall-clock expiry in app logic when immediate gating cannot
+    ///   wait for a refresh. Defaults to `{ _ in nil }`, so apps that sell non-renewing subscriptions must supply this
+    ///   closure. It is synchronous and may run off the main actor.
     public static func cached(
         loadEntitlements: @escaping @MainActor () -> Set<Entitlement>?,
         storeEntitlements: @escaping @MainActor (Set<Entitlement>?) -> Void,

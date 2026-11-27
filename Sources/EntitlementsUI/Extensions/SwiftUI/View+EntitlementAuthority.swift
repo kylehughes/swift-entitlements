@@ -8,7 +8,8 @@ import SwiftUI
 extension View {
     /// Adds an entitlement authority to the environment and manages its observation lifecycle.
     ///
-    /// The authority starts when this view appears and stops when it disappears. Replacing the authority while the
+    /// The authority starts when this view appears and stops when it disappears. If the view disappears before the
+    /// scheduled startup runs, startup is cancelled without starting the authority. Replacing the authority while the
     /// view is visible stops the previous authority before starting its replacement without resetting the content
     /// view's identity. Replacing the authority while the view is hidden waits to start it until the view appears.
     ///

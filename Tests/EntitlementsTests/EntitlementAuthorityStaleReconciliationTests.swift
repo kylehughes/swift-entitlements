@@ -168,7 +168,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         var revoked = scenario.revoked
         revoked.onFinish = { obsoleteRefundFinishCount += 1 }
 
-        // A later snapshot returning the older eligible t100 revision must not downgrade the t300 watermark.
+        // A later snapshot returning the older eligible revision (signed at 100s) must not downgrade the settled reversal (signed at 300s).
         for finishTask in await scenario.authority.processCurrentEntitlements(
             transactionResults([.verified(original, mappedTo: .lifetime)])
         ) {
@@ -179,7 +179,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
         #expect(originalFinishCount == 1)
 
-        // Redelivering the obsolete t200 refund must be rejected against the preserved t300 revision.
+        // Redelivering the obsolete refund (signed at 200s) must be rejected against the preserved reversal (signed at 300s).
         for finishTask in await scenario.authority.processTransactionEvent(
             .verified(revoked, mappedTo: .lifetime),
             refreshingWith: transactionResults([.verified(original, mappedTo: .lifetime)])
@@ -191,7 +191,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
         #expect(obsoleteRefundFinishCount == 1)
 
-        // A genuinely newer refund (t400) still withdraws access and writes the updated cache.
+        // A genuinely newer refund (signed at 400s) still withdraws access and writes the updated cache.
         var newerRefund = scenario.original
         newerRefund.revocationDate = Date(timeIntervalSince1970: 400)
         for finishTask in await scenario.authority.processTransactionEvent(
@@ -234,7 +234,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         var revoked = scenario.revoked
         revoked.onFinish = { staleRevokedFinishCount += 1 }
 
-        // A second completed refresh carrying the same older t200 revoked revision must not undo the t300 reversal.
+        // A second completed refresh carrying the same older revoked revision (signed at 200s) must not undo the reversal (signed at 300s).
         for finishTask in await scenario.authority.processCurrentEntitlements(
             transactionResults([.verified(revoked, mappedTo: .lifetime)])
         ) {
@@ -245,7 +245,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
         #expect(staleRevokedFinishCount == 1)
 
-        // A newer signed refund (t400) in a snapshot still withdraws access and updates the cache.
+        // A newer signed refund (signed at 400s) in a snapshot still withdraws access and updates the cache.
         var newerRevoked = scenario.original
         newerRevoked.revocationDate = Date(timeIntervalSince1970: 400)
         for finishTask in await scenario.authority.processCurrentEntitlements(
@@ -267,8 +267,8 @@ struct EntitlementAuthorityStaleReconciliationTests {
         let revoked: TransactionFixture
     }
 
-    /// Runs a purchase (t100) -> refund (t200) -> verified reversal (t300) sequence whose triggering pass settles
-    /// against the lagging t200 refund, leaving t300 as a settled grant with empty pending retention.
+    /// Runs a purchase (100s), refund (200s), and verified reversal (300s) whose triggering pass settles against
+    /// the lagging 200s refund, leaving the 300s reversal as a settled grant with no pending retention.
     private func makeSettledRefundReversal() async -> SettledRefundReversal {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(

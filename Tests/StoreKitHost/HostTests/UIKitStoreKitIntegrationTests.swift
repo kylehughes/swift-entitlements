@@ -360,7 +360,7 @@ extension StoreKitIntegrationTests.UIKit {
                     confirmIn: context.rootViewController
                 )
                 guard case .failure(.storeKit(.purchase(.productUnavailable))) = vcResult else {
-                    Issue.record("Expected .storeKit(.purchase(.productUnavailable)) from VC, got \(vcResult).")
+                    Issue.record("Expected .storeKit(.purchase(.productUnavailable)) from view controller, got \(vcResult).")
                     return
                 }
 
@@ -409,7 +409,7 @@ extension StoreKitIntegrationTests.UIKit {
                     confirmIn: context.rootViewController
                 )
                 guard case let .failure(.storeKit(.store(.networkError(vcURLError)))) = vcResult else {
-                    Issue.record("Expected network error from VC, got \(vcResult).")
+                    Issue.record("Expected network error from view controller, got \(vcResult).")
                     return
                 }
                 #expect(vcURLError.code == .notConnectedToInternet)
@@ -441,7 +441,7 @@ extension StoreKitIntegrationTests.UIKit {
         }
     }
 
-    @Test("iOS 26 automatic UIKit observation re-runs updateProperties, contentUnavailable, and button configuration after purchase")
+    @Test("iOS 26 automatic UIKit observation reruns updateProperties, content-unavailable configuration, and button configuration after purchase")
     @MainActor
     func automaticUIKitObservationUpdatesViewControllerAndButtonAfterPurchase() async throws {
         try await withStoreKitSession { _ in

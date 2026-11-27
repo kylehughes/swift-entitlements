@@ -315,13 +315,13 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         #expect(await supersedingTask.value.isEmpty)
         #expect(finishCount == 0)
 
-        // 5. A delayed refund of id 1 is still rejected against the advanced id 2 head.
+        // 5. A delayed refund of transaction 1 is still rejected because transaction 2 is newer.
         var delayedRefund = initial
         delayedRefund.revocationDate = Date(timeIntervalSince1970: 150)
         authority.resolve(delayedRefund, mappedTo: .pro)
         #expect(authority.has(.pro))
 
-        // 6. A committed reconciliation settles the source (either grace or omission) and finishes id 2.
+        // 6. A committed reconciliation settles the source (either grace or omission) and finishes transaction 2.
         let settlingSnapshot: [TestTransactionResult] = settlesAsGrace
             ? [.verified(expiredUpdate, mappedTo: .pro)]
             : []
@@ -384,7 +384,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         ).isEmpty)
         #expect(headFinishCount == 0)
 
-        // Different transaction ID with an equal purchaseDate is not a redelivery of id 2.
+        // A different transaction ID with an equal purchaseDate is not a redelivery of transaction 2.
         let distinctTasks = await authority.processTransactionEvent(
             .verified(distinctTied, mappedTo: .pro),
             refreshingWith: transactionResults([])
@@ -395,7 +395,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         #expect(distinctTasks.count == 1)
         #expect(distinctFinishCount == 1)
 
-        // Exact redelivery of id 2 still stays unfinished.
+        // Exact redelivery of transaction 2 still stays unfinished.
         #expect(await authority.processTransactionEvent(
             .verified(unsettledHead, mappedTo: .pro),
             refreshingWith: transactionResults([])

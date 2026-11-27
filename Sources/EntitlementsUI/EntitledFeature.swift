@@ -7,9 +7,10 @@ import SwiftUI
 
 /// Resolves an entitlement-backed feature from the SwiftUI environment.
 ///
-/// Use this wrapper when the feature type carries the app entitlement type through its `EntitlementFeature`
-/// conformance. Install a matching `EntitlementAuthority` in the environment with `View.entitlementAuthority(_:)`,
-/// `.environment(_:)`, or `View.previewEntitlementAuthority(_:)` before reading this property wrapper.
+/// Use this wrapper instead of `@Entitled` for `EntitlementFeature` values so Swift infers the entitlement type
+/// from `Feature.Entitlement`. Install a matching `EntitlementAuthority` in the environment with
+/// `View.entitlementAuthority(_:)`, `.environment(_:)`, or `View.previewEntitlementAuthority(_:)` before reading
+/// this property wrapper.
 @propertyWrapper
 public struct EntitledFeature<Feature>: DynamicProperty where Feature: EntitlementFeature {
     @Entitled<Feature, Feature.Entitlement>

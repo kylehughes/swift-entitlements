@@ -40,7 +40,7 @@ struct EntitlementAuthorityReconciliationTests {
         #expect(authority.entitlements.completedEntitlements == [])
     }
 
-    @Test("A current pass selects the newest product head even when it cannot grant", arguments: [false, true])
+    @Test("A current pass selects the newest transaction for a product even when it cannot grant", arguments: [false, true])
     func currentPassUsesNewestIneligibleHead(reverseOrder: Bool) async {
         let authority = EntitlementAuthority(configuration: makeConfiguration())
         let older = TestTransactionResult.verified(TransactionFixture(id: 1), mappedTo: .pro)
@@ -83,7 +83,7 @@ struct EntitlementAuthorityReconciliationTests {
         #expect(recorder.values.map(\.completedEntitlements) == [[.pro], []])
     }
 
-    @Test("Opaque cache survives observed grants and refunds until an allowed complete pass")
+    @Test("Unattributed cached access survives observed grants and refunds until an allowed complete pass")
     func opaqueCacheSurvivesUntilReconciliation() async {
         let policy = ReconciliationPolicy()
         let recorder = EntitlementStateRecorder()
@@ -427,7 +427,7 @@ struct EntitlementAuthorityReconciliationTests {
             .verified(TransactionFixture(id: 2, productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
         ]))
 
-        // Yielding a late unverified element must terminate the loop before entering `switch result` and before EOF.
+        // Yielding a late unverified element must exit the loop before processing the element or waiting for the stream to finish.
         sequence.yield(.unverified(TransactionFixture(), mappedTo: nil, error: LateSupersededError()))
 
         try #require(await iteratorExited.wait())

@@ -13,13 +13,15 @@ extension PurchaseAction {
     /// Looks up the preferred product for `resolver.value.entitlementRequirement.preferredEntitlement` in the
     /// resolver's `EntitlementAuthority`. When StoreKit returns a result, awaits `EntitlementAuthority.process(_:)`
     /// before returning. A verified, eligible purchase updates access immediately and writes the app-owned cache when
-    /// the active entitlement set changes, even while observation is stopped. User cancellation (including a thrown
-    /// `StoreKitError.userCancelled`) returns `.success(.userCancelled)`. Missing products (using the preferred
-    /// entitlement's `title`) and purchase failures return `.failure` without updating authority state.
+    /// the active entitlement set changes, even while observation is stopped. Unverified transactions, `.pending`, and
+    /// user cancellation (including a thrown `StoreKitError.userCancelled`) return `.success` without granting access.
+    /// Unloaded products return `.failure(.productUnavailable(productName:))` with the preferred entitlement's
+    /// `title`, and thrown errors (other than `StoreKitError.userCancelled`) return `.failure`. Neither failure path
+    /// updates authority state.
     ///
     /// - Parameter resolver: The feature resolver whose preferred entitlement and authority back the purchase.
-    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
-    ///   `.failure` with the mapped `EntitlementPurchaseError`.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
+    ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
@@ -37,14 +39,18 @@ extension PurchaseAction {
     /// Looks up the preferred product for `resolver.value.entitlementRequirement.preferredEntitlement` in the
     /// resolver's `EntitlementAuthority`. When StoreKit returns a result, awaits `EntitlementAuthority.process(_:)`
     /// before returning. A verified, eligible purchase updates access immediately and writes the app-owned cache when
-    /// the active entitlement set changes, even while observation is stopped. User cancellation (including a thrown
-    /// `StoreKitError.userCancelled`) returns `.userCancelled` instead of throwing. Missing products (using the
-    /// preferred entitlement's `title`) and purchase failures throw without updating authority state.
+    /// the active entitlement set changes, even while observation is stopped. Unverified transactions, `.pending`, and
+    /// user cancellation (including a thrown `StoreKitError.userCancelled`) return their `Product.PurchaseResult`
+    /// without granting access or throwing. Unloaded products throw
+    /// `EntitlementPurchaseError.productUnavailable(productName:)` with the preferred entitlement's `title`, and
+    /// thrown errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Neither failure
+    /// path updates authority state.
     ///
     /// - Parameter resolver: The feature resolver whose preferred entitlement and authority back the purchase.
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
-    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in the authority or the purchase fails.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in the authority or the purchase throws an
+    ///   error other than `StoreKitError.userCancelled`.
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Value: EntitlementFeature<Entitlement> {
@@ -57,13 +63,14 @@ extension PurchaseAction {
     /// Looks up `resolver.value.preferredProductIdentifier` in the resolver's `EntitlementAuthority`. When StoreKit
     /// returns a result, awaits `EntitlementAuthority.process(_:)` before returning. A verified, eligible purchase
     /// updates access immediately and writes the app-owned cache when the active entitlement set changes, even while
-    /// observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
-    /// `.success(.userCancelled)`. Missing products (using the entitlement's `title`) and purchase failures return
-    /// `.failure` without updating authority state.
+    /// observation is stopped. Unverified transactions, `.pending`, and user cancellation (including a thrown
+    /// `StoreKitError.userCancelled`) return `.success` without granting access. Unloaded products return
+    /// `.failure(.productUnavailable(productName:))` with the entitlement's `title`, and thrown errors (other than
+    /// `StoreKitError.userCancelled`) return `.failure`. Neither failure path updates authority state.
     ///
     /// - Parameter resolver: The entitlement resolver whose preferred product and authority back the purchase.
-    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
-    ///   `.failure` with the mapped `EntitlementPurchaseError`.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
+    ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func callAsFunction<Entitlement>(
         _ resolver: Entitled<Entitlement, Entitlement>.Resolver
@@ -80,14 +87,17 @@ extension PurchaseAction {
     /// Looks up `resolver.value.preferredProductIdentifier` in the resolver's `EntitlementAuthority`. When StoreKit
     /// returns a result, awaits `EntitlementAuthority.process(_:)` before returning. A verified, eligible purchase
     /// updates access immediately and writes the app-owned cache when the active entitlement set changes, even while
-    /// observation is stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
-    /// `.userCancelled` instead of throwing. Missing products (using the entitlement's `title`) and purchase failures
-    /// throw without updating authority state.
+    /// observation is stopped. Unverified transactions, `.pending`, and user cancellation (including a thrown
+    /// `StoreKitError.userCancelled`) return their `Product.PurchaseResult` without granting access or throwing.
+    /// Unloaded products throw `EntitlementPurchaseError.productUnavailable(productName:)` with the entitlement's
+    /// `title`, and thrown errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`.
+    /// Neither failure path updates authority state.
     ///
     /// - Parameter resolver: The entitlement resolver whose preferred product and authority back the purchase.
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
-    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in the authority or the purchase fails.
+    /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in the authority or the purchase throws an
+    ///   error other than `StoreKitError.userCancelled`.
     public func callAsFunction<Entitlement>(
         _ resolver: Entitled<Entitlement, Entitlement>.Resolver
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
@@ -100,15 +110,17 @@ extension PurchaseAction {
     /// Looks up the preferred product for `feature.entitlementRequirement.preferredEntitlement` in
     /// `entitlementAuthority`. When StoreKit returns a result, awaits `entitlementAuthority.process(_:)` before
     /// returning. A verified, eligible purchase updates access immediately and writes the app-owned cache when the
-    /// active entitlement set changes, even while observation is stopped. User cancellation (including a thrown
-    /// `StoreKitError.userCancelled`) returns `.success(.userCancelled)`. Missing products (using the preferred
-    /// entitlement's `title`) and purchase failures return `.failure` without updating authority state.
+    /// active entitlement set changes, even while observation is stopped. Unverified transactions, `.pending`, and
+    /// user cancellation (including a thrown `StoreKitError.userCancelled`) return `.success` without granting access.
+    /// Unloaded products return `.failure(.productUnavailable(productName:))` with the preferred entitlement's
+    /// `title`, and thrown errors (other than `StoreKitError.userCancelled`) return `.failure`. Neither failure path
+    /// updates authority state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
-    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
-    ///   `.failure` with the mapped `EntitlementPurchaseError`.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
+    ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -127,9 +139,12 @@ extension PurchaseAction {
     /// Looks up the preferred product for `feature.entitlementRequirement.preferredEntitlement` in
     /// `entitlementAuthority`. When StoreKit returns a result, awaits `entitlementAuthority.process(_:)` before
     /// returning. A verified, eligible purchase updates access immediately and writes the app-owned cache when the
-    /// active entitlement set changes, even while observation is stopped. User cancellation (including a thrown
-    /// `StoreKitError.userCancelled`) returns `.userCancelled` instead of throwing. Missing products (using the
-    /// preferred entitlement's `title`) and purchase failures throw without updating authority state.
+    /// active entitlement set changes, even while observation is stopped. Unverified transactions, `.pending`, and
+    /// user cancellation (including a thrown `StoreKitError.userCancelled`) return their `Product.PurchaseResult`
+    /// without granting access or throwing. Unloaded products throw
+    /// `EntitlementPurchaseError.productUnavailable(productName:)` with the preferred entitlement's `title`, and
+    /// thrown errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Neither failure
+    /// path updates authority state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
@@ -137,7 +152,7 @@ extension PurchaseAction {
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in `entitlementAuthority` or the purchase
-    ///   fails.
+    ///   throws an error other than `StoreKitError.userCancelled`.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ feature: some EntitlementFeature<Entitlement>,
@@ -151,15 +166,16 @@ extension PurchaseAction {
     /// Looks up `entitlement.preferredProductIdentifier` in `entitlementAuthority`. When StoreKit returns a result,
     /// awaits `entitlementAuthority.process(_:)` before returning. A verified, eligible purchase updates access
     /// immediately and writes the app-owned cache when the active entitlement set changes, even while observation is
-    /// stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns
-    /// `.success(.userCancelled)`. Missing products (using `entitlement.title`) and purchase failures return
-    /// `.failure` without updating authority state.
+    /// stopped. Unverified transactions, `.pending`, and user cancellation (including a thrown
+    /// `StoreKitError.userCancelled`) return `.success` without granting access. Unloaded products return
+    /// `.failure(.productUnavailable(productName:))` with `entitlement.title`, and thrown errors (other than
+    /// `StoreKitError.userCancelled`) return `.failure`. Neither failure path updates authority state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
-    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
-    ///   `.failure` with the mapped `EntitlementPurchaseError`.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
+    ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -178,9 +194,11 @@ extension PurchaseAction {
     /// Looks up `entitlement.preferredProductIdentifier` in `entitlementAuthority`. When StoreKit returns a result,
     /// awaits `entitlementAuthority.process(_:)` before returning. A verified, eligible purchase updates access
     /// immediately and writes the app-owned cache when the active entitlement set changes, even while observation is
-    /// stopped. User cancellation (including a thrown `StoreKitError.userCancelled`) returns `.userCancelled` instead
-    /// of throwing. Missing products (using `entitlement.title`) and purchase failures throw without updating authority
-    /// state.
+    /// stopped. Unverified transactions, `.pending`, and user cancellation (including a thrown
+    /// `StoreKitError.userCancelled`) return their `Product.PurchaseResult` without granting access or throwing.
+    /// Unloaded products throw `EntitlementPurchaseError.productUnavailable(productName:)` with `entitlement.title`,
+    /// and thrown errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Neither failure
+    /// path updates authority state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
@@ -188,7 +206,7 @@ extension PurchaseAction {
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in `entitlementAuthority` or the purchase
-    ///   fails.
+    ///   throws an error other than `StoreKitError.userCancelled`.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ entitlement: Entitlement,
@@ -205,16 +223,17 @@ extension PurchaseAction {
     ///
     /// Looks up `productIdentifier` in `entitlementAuthority`. When StoreKit returns a result, awaits
     /// `entitlementAuthority.process(_:)` before returning. A verified, eligible purchase updates access immediately
-    /// and writes the app-owned cache when the active entitlement set changes, even while observation is stopped. User
-    /// cancellation (including a thrown `StoreKitError.userCancelled`) returns `.success(.userCancelled)`. Missing
-    /// products (using `productIdentifier.id` as `productName`) and purchase failures return `.failure` without
-    /// updating authority state.
+    /// and writes the app-owned cache when the active entitlement set changes, even while observation is stopped.
+    /// Unverified transactions, `.pending`, and user cancellation (including a thrown `StoreKitError.userCancelled`)
+    /// return `.success` without granting access. Unloaded products return
+    /// `.failure(.productUnavailable(productName:))` with `productIdentifier.id`, and thrown errors (other than
+    /// `StoreKitError.userCancelled`) return `.failure`. Neither failure path updates authority state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
-    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including `.pending` and `.userCancelled`), or
-    ///   `.failure` with the mapped `EntitlementPurchaseError`.
+    /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
+    ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
@@ -232,9 +251,11 @@ extension PurchaseAction {
     ///
     /// Looks up `productIdentifier` in `entitlementAuthority`. When StoreKit returns a result, awaits
     /// `entitlementAuthority.process(_:)` before returning. A verified, eligible purchase updates access immediately
-    /// and writes the app-owned cache when the active entitlement set changes, even while observation is stopped. User
-    /// cancellation (including a thrown `StoreKitError.userCancelled`) returns `.userCancelled` instead of throwing.
-    /// Missing products (using `productIdentifier.id` as `productName`) and purchase failures throw without updating
+    /// and writes the app-owned cache when the active entitlement set changes, even while observation is stopped.
+    /// Unverified transactions, `.pending`, and user cancellation (including a thrown `StoreKitError.userCancelled`)
+    /// return their `Product.PurchaseResult` without granting access or throwing. Unloaded products throw
+    /// `EntitlementPurchaseError.productUnavailable(productName:)` with `productIdentifier.id`, and thrown errors
+    /// (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Neither failure path updates
     /// authority state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
@@ -243,7 +264,7 @@ extension PurchaseAction {
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in `entitlementAuthority` or the purchase
-    ///   fails.
+    ///   throws an error other than `StoreKitError.userCancelled`.
     @inlinable
     public func callAsFunction<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,

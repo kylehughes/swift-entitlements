@@ -34,10 +34,10 @@ extension UIViewController {
     /// Builds and presents a localized alert controller when an entitlement purchase result fails.
     ///
     /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). Does nothing and returns `nil` when `result` is
-    /// `.success`, including `.pending` and `.userCancelled`. For `.failure`, builds the alert with
-    /// `UIAlertController.purchaseError(_:onDismiss:)`, using `errorDescription` (or a localized generic fallback
-    /// title when `nil`), any non-empty `failureReason` and `recoverySuggestion`, and a localized dismiss action, then
-    /// presents it from this view controller.
+    /// `.success`, including unverified transactions, `.pending`, and `.userCancelled`. For `.failure`, builds the
+    /// alert with `UIAlertController.purchaseError(_:onDismiss:)`, using `errorDescription` (or a localized generic
+    /// fallback title when `nil`), any non-empty `failureReason` and `recoverySuggestion`, and a localized dismiss
+    /// action, then presents it from this view controller.
     ///
     /// - Parameter result: The entitlement purchase result to inspect.
     /// - Parameter animated: Whether to animate the presentation. Defaults to `true`.

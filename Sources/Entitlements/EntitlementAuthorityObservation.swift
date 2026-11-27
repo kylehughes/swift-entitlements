@@ -6,13 +6,14 @@ import Observation
 
 /// A cancellable observation of authority state.
 ///
-/// The observation runs its update closure synchronously on the main actor when created, tracking only the observable
-/// authority state read during that run. When any tracked state changes, the observation schedules the next run
+/// The observation runs its update closure synchronously on the main actor when created. Each run tracks only the
+/// observable state read during that run. When any tracked state changes, the observation schedules the next run
 /// asynchronously on the main actor rather than reentering synchronously during the state write.
 ///
-/// Retain an instance for as long as its update should rerun. Deallocating the observation stops future updates, and
-/// calling `cancel()` stops pending and future updates immediately while releasing the update closure and its
-/// reference to the authority.
+/// Retain an instance for as long as its update should rerun. Capture the observation's owner weakly in `update` or
+/// call `cancel()` on teardown, because the observation retains `update` and the authority until cancelled or
+/// deallocated. Deallocating the observation stops pending and future updates, and calling `cancel()` does the same
+/// immediately while releasing `update` and the authority reference.
 @MainActor
 public final class EntitlementAuthorityObservation<Entitlement> where Entitlement: StoreEntitlement {
     /// A closure that updates app state from an entitlement authority.

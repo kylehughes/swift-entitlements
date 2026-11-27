@@ -35,7 +35,7 @@
       }
     },
     "Something Went Wrong" : {
-      "comment" : "Title of generic purchase error alert or message.",
+      "comment" : "Fallback alert title shown when a purchase fails without a specific error description.",
       "localizations" : {
         "en" : {
           "stringUnit" : {

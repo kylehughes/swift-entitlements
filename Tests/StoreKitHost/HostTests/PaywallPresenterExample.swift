@@ -11,12 +11,12 @@ import UIKit
 /// Presents a hosted `ProductView` upgrade sheet from UIKit and dismisses it automatically when an entitlement grant
 /// unlocks the feature.
 ///
-/// The caller (such as a scene coordinator or owning view controller) owns scene routing and presenter readiness.
-/// Invoke `presentUpgradeSheet(for:from:authority:animated:onPresented:)` only from a presenter attached to a window
-/// that is not already presenting another modal (including a child view controller inside a `UINavigationController`
-/// or `UITabBarController`). `PaywallPresenter` tracks UIKit's actual presentation owner, dismisses only that
-/// still-presented exact sheet when no other modal is presented above it, and never walks the presentation stack or
-/// dismisses modals it did not present.
+/// The caller, such as a scene coordinator or owning view controller, owns scene routing and presenter readiness.
+/// Call `presentUpgradeSheet(for:from:authority:animated:onPresented:)` only from a presenter attached to a window
+/// when neither the presenter nor an ancestor presentation owner is already presenting another modal. Presenting
+/// from a child view controller inside a `UINavigationController` or `UITabBarController` is supported.
+/// `PaywallPresenter` tracks UIKit's actual presentation owner, dismisses only that sheet while it remains presented
+/// with no modal above it, and never walks the presentation stack or dismisses modals it did not present.
 @MainActor
 final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
     private final class ActivePresentation {

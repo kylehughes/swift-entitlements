@@ -423,7 +423,7 @@ struct EntitlementAuthorityPurchaseTests {
             dualObservation.cancel()
         }
 
-        // Cold-launch attribution: only purchase and dual observers rerun.
+        // During cold-launch attribution, only purchase and dual observers rerun.
         let yearly = TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id)
         await authority.processCurrentEntitlements(transactionResults([.verified(yearly, mappedTo: .pro)]))
         try #require(await purchaseAttributed.wait())
@@ -436,7 +436,7 @@ struct EntitlementAuthorityPurchaseTests {
             AccessSnapshot(hasAccess: true, hasPurchased: true),
         ])
 
-        // Simultaneous revocation: all three rerun once and see coherent post-mutation state.
+        // During simultaneous revocation, all three rerun once and see coherent post-mutation state.
         var revoked = yearly
         revoked.revocationDate = .now
         await authority.processTransactionEvent(.verified(revoked, mappedTo: .pro), refreshingWith: transactionResults([]))

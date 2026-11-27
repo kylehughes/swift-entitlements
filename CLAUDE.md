@@ -104,8 +104,9 @@ into native StoreKit, SwiftUI, and UIKit APIs without adding app policy. The tar
   the shared internal `EntitlementPurchase` executor.
 - `EntitlementAuthority.purchase(_:confirmIn:options:)`: Scene- and view-controller-aware typed UIKit purchase helpers
   (iOS/iPadOS non-Catalyst) sharing `EntitlementPurchase` with `PurchaseAction`.
-- `EntitlementPurchaseError` / `EntitlementPurchaseResult`: Typed purchase failure and result types for the SwiftUI and
-  UIKit purchase helpers.
+- `EntitlementPurchaseError` / `EntitlementPurchaseResult` (with `Result.error` for
+  `Failure == EntitlementPurchaseError`): Typed purchase failure and result types for the SwiftUI and UIKit purchase
+  helpers.
 - `View.purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
 - `UIAlertController.purchaseError(...)` / `UIViewController.presentPurchaseError(...)`: Localized UIKit alert builders
   and presentation helpers (iOS/iPadOS non-Catalyst) backed by `Localizable.xcstrings`.
@@ -183,9 +184,10 @@ transaction processing, or UIKit integration.
 
 Use `git diff --check` before committing documentation or source edits.
 
-CI runs on `macos-26` with Xcode 26.4.1 for pushes to `main` and every pull request through `.github/workflows/ci.yml`,
-executing `swift build`, `swift test --enable-code-coverage`, `swift test -c release`, the `Entitlements-Package` scheme
-on iOS Simulator, and the `StoreKitHost` scheme on iOS Simulator with `-parallel-testing-enabled NO`.
+CI runs on `macos-26` with Xcode 26.4.1 for pushes to `main` and every pull request through `.github/workflows/ci.yml`.
+It runs `swift build`, `swift test --enable-code-coverage`, `swift test -c release`, the `Entitlements-Package` scheme
+on iOS Simulator with `-enableCodeCoverage YES`, and the `StoreKitHost` scheme on iOS Simulator with
+`-parallel-testing-enabled NO`.
 
 ## Programming
 
@@ -256,7 +258,7 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
 - Non-renewing subscriptions take their cutoff from the app's `nonRenewingSubscriptionExpirationDate` hook, applied
   at the StoreKit boundary. Without a cutoff, an otherwise active purchase cannot be delivered, so it grants nothing
   and stays unfinished, while already revoked or upgraded transactions still settle and finish. Cutoffs are rechecked
-  whenever access publishes.
+  whenever access publishes. The authority runs no internal timer.
 - Finish a mapped transaction only once its outcome is settled. Direct grants finish after publication, terminal
   withdrawals finish once recorded, upgraded and settled stale revisions finish immediately, and past-expiry
   auto-renewable updates (including equal-revision redeliveries while awaiting confirmation) finish only when a
@@ -281,7 +283,11 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
   so an older load completing late never replaces a newer applied result, while a cancelled or unfinished newer load
   does not block an older one.
 - While started, the authority observes `Transaction.updates` and `Product.SubscriptionInfo.Status.updates`. Status
-  changes, such as a billing grace period ending, trigger reconciliation.
+  changes, such as a billing grace period ending, trigger reconciliation inside the observer task. Cancelling the task
+  awaiting `start()` cancels its initial refreshes while both observers keep running until `stop()` is called or the
+  authority is deallocated. `stop()` cancels both observer tasks (including any reconciliation running inside them)
+  without cancelling caller-initiated refreshes or already-begun startup refreshes, and a reentrant `stop()` before
+  startup refreshes begin skips them.
 - Failed or in-progress entitlement state is not entitled.
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 
@@ -299,7 +305,8 @@ never starts outside a running app.
 Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep UIKit conveniences in
 `Sources/EntitlementsUI/Extensions/UIKit/` gated with `#if os(iOS) && !targetEnvironment(macCatalyst)`. Keep StoreKit
 helpers in `Sources/EntitlementsUI/Extensions/StoreKit/`, gating UIKit-dependent helpers with the same
-`#if os(iOS) && !targetEnvironment(macCatalyst)` guard.
+`#if os(iOS) && !targetEnvironment(macCatalyst)` guard. Standard library conveniences (such as `Result+Error.swift`) live
+in `Sources/EntitlementsUI/Extensions/Standard Library/`.
 
 ### Localization
 

@@ -39,10 +39,10 @@ extension UIAlertController {
     /// Creates an alert controller describing a failed entitlement purchase result, or returns `nil` for successful
     /// outcomes.
     ///
-    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). All `.success` outcomes, including `.pending` and
-    /// `.userCancelled`, return `nil`. For `.failure`, formats the alert with `purchaseError(_:onDismiss:)`, using
-    /// `errorDescription` (or a localized generic fallback title when `nil`), any non-empty `failureReason` and
-    /// `recoverySuggestion`, and a localized dismiss action.
+    /// Available on iOS and iPadOS 26.0+ (excluding Mac Catalyst). All `.success` outcomes, including unverified
+    /// transactions, `.pending`, and `.userCancelled`, return `nil`. For `.failure`, formats the alert with
+    /// `purchaseError(_:onDismiss:)`, using `errorDescription` (or a localized generic fallback title when `nil`), any
+    /// non-empty `failureReason` and `recoverySuggestion`, and a localized dismiss action.
     ///
     /// - Parameter result: The entitlement purchase result to inspect.
     /// - Parameter onDismiss: An optional `@MainActor` closure called when the user taps the dismiss action. Defaults

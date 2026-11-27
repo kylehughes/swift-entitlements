@@ -97,7 +97,7 @@ struct EntitlementRequirementTests {
         #expect(repaired.contains(.pro))
     }
 
-    @Test("Encoding a singleton requirement preserves the exact JSON wire format and round-trips")
+    @Test("Encoding a single-entitlement requirement preserves the exact JSON wire format and round-trips")
     func singletonEncodingMatchesPreviousWireFormatAndRoundTrips() throws {
         let requirement = EntitlementRequirement<TestEntitlement>(.pro)
 

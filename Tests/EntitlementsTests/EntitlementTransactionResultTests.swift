@@ -7,7 +7,7 @@ import Foundation
 import StoreKit
 import Testing
 
-@Suite("EntitlementTransactionResult")
+@Suite("Entitlement Transaction Result")
 struct EntitlementTransactionResultTests {
     @Test("Verified non-renewing subscription applies cutoff, forwards metadata, and finishes the base transaction")
     @MainActor

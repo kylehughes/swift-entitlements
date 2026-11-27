@@ -28,11 +28,11 @@ extension View {
 
     /// Presents an alert for a failed entitlement purchase result.
     ///
-    /// Presents only when `result` is `.failure`. Successful outcomes (including `.pending` and `.userCancelled`) and
-    /// `nil` do not present an alert and leave the binding unchanged. Uses the failure's `errorDescription` (or a
-    /// localized generic fallback title when `errorDescription` is `nil`) for the alert title, joins any non-empty
-    /// `failureReason` and `recoverySuggestion` with a space into the alert message, and resets `result` to `nil` when
-    /// dismissed.
+    /// Presents only when `result` is `.failure`. Successful outcomes (including unverified transactions, `.pending`,
+    /// and `.userCancelled`) and `nil` do not present an alert and leave the binding unchanged. Uses the failure's
+    /// `errorDescription` (or a localized generic fallback title when `errorDescription` is `nil`) for the alert
+    /// title, joins any non-empty `failureReason` and `recoverySuggestion` with a space into the alert message
+    /// (omitting the message when both are absent or empty), and resets `result` to `nil` when dismissed.
     ///
     /// - Parameter result: The binding to the most recent entitlement purchase result.
     public func purchaseErrorAlert(for result: Binding<EntitlementPurchaseResult?>) -> some View {

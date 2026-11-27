@@ -9,9 +9,9 @@ import StoreKit
 public enum EntitlementPurchaseError {
     /// The requested entitlement-backed product is not loaded.
     ///
-    /// - Parameter productName: The user-facing product name interpolated into the localized failure reason. This
-    ///   is the entitlement's `title` for entitlement or feature purchases, or the raw identifier for
-    ///   product-identifier purchases.
+    /// - Parameter productName: The product name interpolated into the localized failure reason. Uses the
+    ///   entitlement's `title` for entitlement or feature purchases, or the raw identifier for product-identifier
+    ///   purchases.
     case productUnavailable(productName: String)
 
     /// A StoreKit-specific purchase failure.
@@ -148,7 +148,7 @@ extension String {
     fileprivate static let somethingWentWrongTitle = String(
         localized: "Something Went Wrong",
         bundle: .module,
-        comment: "Title of generic purchase error alert or message."
+        comment: "Fallback alert title shown when a purchase fails without a specific error description."
     )
 
     fileprivate static func productUnavailableReason(productName: String) -> String {

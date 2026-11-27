@@ -361,7 +361,7 @@ struct EntitlementAuthorityEvidenceTests {
         #expect(authority.has(.pro))
         #expect(authority.hasPurchased(.monthly))
 
-        // Advancing the injected clock past the cutoff lapses access deterministically on the next publication.
+        // Advancing the injected clock to the cutoff lapses access deterministically on the next publication.
         clock.withLock { $0 = cutoff }
         authority.resolve(
             TransactionFixture(id: 2, productID: TestProductIdentifier.lifetime.id, purchaseDate: cutoff),

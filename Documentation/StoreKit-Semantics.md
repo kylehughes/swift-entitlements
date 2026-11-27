@@ -6,9 +6,9 @@
 
 ### Cache reads and writes
 
-`init(configuration:)` calls `loadCachedEntitlements` synchronously without writing back. `storeCachedEntitlements` runs only when the published successful entitlement set changes.
+`init(configuration:)` calls `loadCachedEntitlements` synchronously without writing back. `storeCachedEntitlements` runs only when the published successful entitlement set changes, including the first transition from `.inProgress` or a failure state to a completed set (even an empty set).
 
-Confirming an identical entitlement set with unchanged personal product attribution does nothing. Entitlement access (`entitlements`, read by `has(_:)` and `isEntitled(to:)`) and personal purchase attribution (`hasPurchased(_:)`) always commit together from one snapshot, so observers (including synchronous Observation callbacks and reentrant reads during publication) never read a new entitlement state paired with stale purchase attribution or vice versa. Observation tracks the two independently:
+Confirming an identical entitlement set with unchanged personal product attribution does nothing. Entitlement access (`entitlements`, read by `has(_:)` and `isEntitled(to:)`) and personal purchase attribution (`hasPurchased(_:)`) always commit together from one snapshot, so observers (including synchronous Observation callbacks and reentrant reads during publication) never read a new entitlement state paired with stale purchase attribution or vice versa. Observation tracks the two independently.
 
 - Attributing cached access to a verified personal purchase, or changing which personal products back an unchanged entitlement set, notifies observers of `hasPurchased(_:)` (including observers reading both) without notifying entitlement-only observers and without calling `storeCachedEntitlements`.
 - Changing `entitlements` without changing personal product attribution (for example, granting or revoking Family Sharing access) notifies observers of `entitlements` (including observers reading both) without notifying `hasPurchased(_:)`-only observers.
@@ -16,13 +16,13 @@ Confirming an identical entitlement set with unchanged personal product attribut
 
 `has(_:)` and `hasPurchased(_:)` keep independent meanings (for example, shared or cached access reports `has(_:) == true` with `hasPurchased(_:) == false`). When the published successful entitlement set changes, the authority invokes `storeCachedEntitlements` after publishing the in-memory snapshot. The authority cannot make external cache storage atomic with in-memory state, so durability belongs to your cache.
 
-When you construct a configuration with `.cached(loadEntitlements:storeEntitlements:)`, a `nil` load maps to `.inProgress`, updated successful sets write back through `storeEntitlements`, and `.inProgress` or failed states clear storage with `nil`.
+When you construct a configuration with `.cached(loadEntitlements:storeEntitlements:)`, a `nil` load maps to `.inProgress`, a stored `Set` (including an empty set) maps to `.completed(.success(_))`, updated successful sets write back through `storeEntitlements`, and `.inProgress` or failed states clear storage with `nil`.
 
 ### Disabled StoreKit reconciliation and unattributed cache
 
 `shouldLoadCurrentEntitlementsFromStoreKit` is sampled once per delivered transaction event and on each `refreshEntitlements()` call. When it returns `false`, `refreshEntitlements()`, subscription status reconciliations, and post-event reconciliations are skipped.
 
-Direct verified deliveries still publish access immediately and establish purchase provenance for `hasPurchased(_:)`. Verified withdrawals remove known attributed support immediately. Cached entitlements have no product provenance, so they remain active across direct deliveries and withdrawals until an allowed reconciliation completes.
+Direct verified deliveries still publish access immediately, and personal (`.purchased`) deliveries establish purchase provenance for `hasPurchased(_:)`. Verified withdrawals remove known attributed support immediately. Cached entitlements have no product provenance, so they remain active across direct deliveries and withdrawals until an allowed reconciliation completes.
 
 ### Xcode StoreKit Transaction Manager deletions
 
@@ -40,17 +40,17 @@ The authority tracks one current purchase record per product identifier and `Tra
 
 A verified revocation or elapsed non-renewing cutoff withdraws only its own product and ownership source. Access supported by another product or another ownership type remains active.
 
-`has(_:)`, `has(anyOf:)`, `doesNotHave(_:)`, `doesNotHave(anyOf:)`, and `isEntitled(to:)` reflect active entitlements from every ownership type and from unattributed cache. `hasPurchased(_:)` reports only independently supported `.purchased` ownership. Cached entitlements and `#if DEBUG` authorities (`locked` and `unlocked`) start without attributed purchases, so `hasPurchased(_:)` returns `false` until a verified personal delivery or completed reconciliation attributes a purchase.
+`has(_:)`, `has(anyOf:)`, `doesNotHave(_:)`, `doesNotHave(anyOf:)`, and `isEntitled(to:)` reflect active entitlements from every ownership type and from unattributed cache. `hasPurchased(_:)` reports only active `.purchased` ownership that currently grants access. Cached entitlements and `#if DEBUG` authorities (`locked` and `unlocked`) start without attributed purchases, so `hasPurchased(_:)` returns `false` until a verified personal delivery or completed reconciliation attributes a purchase.
 
 ### Ordering purchases, revisions, and refund reversals
 
 Distinct purchases for one product and ownership source order by `purchaseDate`. Revisions of one transaction (same transaction `id`, such as a purchase, a refund, and a refund reversal) order by `signedDate`.
 
 - Older or equal direct deliveries never undo a newer refund or other withdrawal.
-- Once a verified refund reversal or other newer settled grant is active, a later `Transaction.currentEntitlements` snapshot carrying an older eligible revision or an older revoked revision of that same transaction does not downgrade the active grant or lower its recorded revision. A subsequent replay of the obsolete refund is therefore still rejected.
+- Once a verified refund reversal or other newer settled grant is active, a later `Transaction.currentEntitlements` snapshot carrying an older eligible entry or an older revoked revision of that same transaction does not downgrade the active grant or lower its recorded revision. A subsequent replay of the obsolete refund is therefore still rejected.
 - A genuinely newer signed refund or omission from a completed reconciliation still withdraws access.
 - A verified grant delivered while a reconciliation pass is pending outranks an older lagging row in that snapshot (including an older revoked purchase of the same product). A snapshot carrying a newer revocation replaces an older delivered purchase.
-- When two distinct transactions for the same source share an identical `purchaseDate`, direct delivery does not overwrite the existing record. A completed `Transaction.currentEntitlements` pass settles which transaction is current.
+- When two distinct transactions for the same source share an identical `purchaseDate`, direct delivery does not overwrite the existing record. A completed `Transaction.currentEntitlements` pass settles which transaction is current unless the existing record is already withdrawn, which requires a newer purchase or revision to replace.
 - Transactions marked `isUpgraded` never directly grant or remove access because the replacement transaction is authoritative. Completed reconciliations prune superseded subscription tiers.
 
 ### Omitted sources and direct replays
@@ -59,14 +59,14 @@ When a completed reconciliation omits a previously active source, the authority 
 
 ## Non-renewing subscription cutoffs
 
-StoreKit supplies no expiration date for non-renewing subscriptions. Apps selling them must supply `nonRenewingSubscriptionExpirationDate` on `EntitlementAuthorityConfiguration`. The closure is `@Sendable`, synchronous, and may run off the main actor.
+StoreKit supplies no expiration date for non-renewing subscriptions. Apps selling them must supply `nonRenewingSubscriptionExpirationDate` on `EntitlementAuthorityConfiguration`. The closure is `@Sendable`, synchronous, may run off the main actor, and runs only for verified, mapped non-renewing subscriptions.
 
-Cutoffs apply at the StoreKit boundary when verified transactions are mapped and are rechecked against the current time whenever access publishes.
+Cutoffs apply at the StoreKit boundary when verified transactions are mapped and are rechecked against the current time whenever access publishes. Verified non-renewing support stops granting at or after the returned cutoff timestamp.
 
 - Returning `nil` leaves an otherwise active non-renewing subscription undelivered. It grants no entitlement and stays unfinished, even when newer support exists for the same product.
 - Already revoked or upgraded non-renewing subscriptions still settle and finish even when the cutoff closure returns `nil`.
 - A non-renewing subscription whose cutoff has already passed withdraws its source and finishes.
-- Passing a cutoff while no StoreKit event arrives does not trigger a timer inside the authority. To end access at a specific cutoff timestamp, call `refreshEntitlements()` at that time (which reconciles when `shouldLoadCurrentEntitlementsFromStoreKit` returns `true`).
+- Passing a cutoff while no StoreKit event arrives does not trigger a timer inside the authority. Published access continues to reflect the last publication until an allowed `refreshEntitlements()` completes or another publication rechecks the clock. Unattributed cached access carries no cutoff and stays active until an allowed reconciliation completes. Calling `refreshEntitlements()` after a cutoff does nothing when `shouldLoadCurrentEntitlementsFromStoreKit` returns `false`, and an asynchronous pass may still be cancelled or superseded before committing. If UI must stop granting at an exact wall-clock timestamp without waiting for a refresh to complete, enforce that deadline in app logic.
 
 ## Reconciliation, billing grace, and cancellation
 
@@ -137,4 +137,6 @@ Product loads apply in request order. An older load finishing late never replace
 
 Calling `start()` while already started has no effect. Calling `start()` from an already-cancelled task returns immediately without setting `isStarted`, starting observers, or refreshing products or entitlements.
 
-`start()` installs both `Transaction.updates` and `Product.SubscriptionInfo.Status.updates` observers before running `refreshProducts()` and `refreshEntitlements()` concurrently. Calling `stop()` from inside `logDebug` during startup cancels both observers and skips those initial refreshes. Cancelling `start()` after it begins discards its unfinished entitlement pass and avoids recording a cancelled product-load failure. Calling `stop()` cancels both observers without cancelling independently requested refreshes.
+`start()` installs both `Transaction.updates` and `Product.SubscriptionInfo.Status.updates` observers before running `refreshProducts()` and `refreshEntitlements()` concurrently inside the caller's task. Calling `stop()` reentrantly before those initial refreshes begin (for instance from inside `logDebug` during startup) cancels both observers and skips the initial refreshes. Cancelling the task awaiting `start()` after it begins cancels those initial refreshes (discarding its unfinished entitlement pass and skipping a cancelled product-load failure), while `isStarted` remains `true` and both observers keep running until `stop()` is called or the authority is deallocated.
+
+Calling `stop()` cancels both observer tasks without cancelling caller-initiated refreshes (`refreshProducts()`, `refreshEntitlements()`, `process(_:)`, `syncPurchases()`, `restorePurchases()`, or `start()`'s initial refreshes once they have begun). Because incoming transaction events and subscription status updates run inside those observer tasks, `stop()` cancels any reconciliation currently running inside either observer, discarding its unfinished snapshot and publishing any deferred withdrawal owned by that pass while preserving already-published direct grants. While waiting for updates, both observer tasks hold the authority weakly so deallocating the authority stops observation automatically. While actively processing an emitted update, an observer task retains the authority until that handler returns or `stop()` cancels the task.

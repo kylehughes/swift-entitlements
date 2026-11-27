@@ -33,7 +33,7 @@ struct EntitlementFeatureTests {
     }
 
     @MainActor
-    @Test("Authority evaluates singleton and multi-entitlement features across active and inactive states")
+    @Test("Authority evaluates single-entitlement and multi-entitlement features across active and inactive states")
     func authorityEvaluatesSingletonAndMultiEntitlementFeatures() {
         let proOnly = makeAuthority(holding: [.pro])
         let lifetimeOnly = makeAuthority(holding: [.lifetime])

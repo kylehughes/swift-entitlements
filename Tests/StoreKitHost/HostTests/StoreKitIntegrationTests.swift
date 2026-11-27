@@ -196,7 +196,7 @@ struct StoreKitIntegrationTests {
                 if case .userCancelled = throwingResult {
                     // Expected
                 } else {
-                    Issue.record("Expected userCancelled, got \(throwingResult).")
+                    Issue.record("Expected .userCancelled, got \(throwingResult).")
                 }
 
                 let nonThrowingResult: EntitlementPurchaseResult = await purchase(

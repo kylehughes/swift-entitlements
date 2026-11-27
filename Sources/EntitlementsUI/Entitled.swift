@@ -8,8 +8,9 @@ import SwiftUI
 /// Resolves entitlement state from the SwiftUI environment for a feature or entitlement value.
 ///
 /// Install a matching `EntitlementAuthority` in the environment with `View.entitlementAuthority(_:)`,
-/// `.environment(_:)`, or `View.previewEntitlementAuthority(_:)` before reading this property wrapper. Use
-/// `@EntitledFeature` when the feature type defines the entitlement type through `EntitlementFeature`.
+/// `.environment(_:)`, or `View.previewEntitlementAuthority(_:)` before reading this property wrapper. For features
+/// conforming to `EntitlementFeature`, prefer `@EntitledFeature` so Swift infers the entitlement type with one
+/// generic parameter.
 @propertyWrapper
 public struct Entitled<Value, Entitlement>: DynamicProperty where Entitlement: StoreEntitlement {
     @usableFromInline
@@ -20,7 +21,8 @@ public struct Entitled<Value, Entitlement>: DynamicProperty where Entitlement: S
 
     /// Creates a property wrapper for the value to resolve.
     ///
-    /// Prefer `init(entitlement:)` or `init(feature:)` at call sites when the label improves readability.
+    /// Prefer `init(entitlement:)` or `init(feature:)` at call sites so Swift can infer `Entitlement` without
+    /// explicit generic arguments.
     ///
     /// - Parameter value: The entitlement or feature to resolve.
     @inlinable

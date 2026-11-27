@@ -483,7 +483,7 @@ private final class IteratorLifetime: Sendable {
 
 @Suite("Test Signal", .timeLimit(.minutes(1)))
 struct TestSignalTests {
-    @Test("Already signalled signals return immediately")
+    @Test("Waiting on a signal that has already fired returns immediately")
     func alreadySignalledReturnsImmediately() async {
         let signal = TestSignal()
         signal.signal()
@@ -527,7 +527,7 @@ struct TestSignalTests {
         signal.signal()
     }
 
-    @Test("Concurrent cancellation and signalling never double-resume")
+    @Test("Concurrent cancellation and signaling never double-resume")
     func concurrentCancelAndSignalNeverDoubleResume() async {
         for _ in 0..<50 {
             let signal = TestSignal()
