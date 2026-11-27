@@ -113,13 +113,13 @@ struct RootView: View {
 
 ## Installation
 
-This repository (`https://github.com/kylehughes/swift-entitlements.git`) is private and has no tagged release yet. You need repository access and should depend on the `main` branch until a version tag exists.
+This repository (`https://github.com/kylehughes/swift-entitlements.git`) is private, so you need repository access to fetch it.
 
 Add the package to `Package.swift`, then link the products your targets need.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kylehughes/swift-entitlements.git", branch: "main"),
+    .package(url: "https://github.com/kylehughes/swift-entitlements.git", from: "1.0.0"),
 ]
 ```
 
@@ -135,7 +135,7 @@ dependencies: [
 | `Entitlements` | Core protocols, `EntitlementAuthority`, configuration, and `observeState(_:)`, with no UI framework dependency. Link in model, AppKit, or SwiftUI-free UIKit targets. |
 | `EntitlementsUI` | SwiftUI property wrappers, modifiers, `ProductView(for:)`, `PurchaseAction` overloads, localized error alerts, and iOS/iPadOS (excluding Mac Catalyst) UIKit purchase, alert, and subscription helpers. |
 
-In Xcode, choose File > Add Package Dependencies, enter `https://github.com/kylehughes/swift-entitlements.git`, select the `main` branch, and link the products your targets use. `Entitlements` depends on [AsyncResult](https://github.com/kylehughes/swift-async-result) (`1.0.0` up to next major).
+In Xcode, choose File > Add Package Dependencies, enter `https://github.com/kylehughes/swift-entitlements.git`, select Up to Next Major Version from `1.0.0`, and link the products your targets use. `Entitlements` depends on [AsyncResult](https://github.com/kylehughes/swift-async-result) (`1.0.0` up to next major).
 
 ### Compatibility
 
@@ -541,7 +541,7 @@ Symbol comments in `Sources/` document individual declarations. Five core rules 
 - **Billing grace stays entitled.** A past `expirationDate` on an auto-renewable subscription does not remove access on its own because StoreKit keeps grace-period subscriptions in `Transaction.currentEntitlements`. While started, `Product.SubscriptionInfo.Status.updates` triggers reconciliation when grace ends.
 - **Unverified transactions never grant or revoke access.** A transient verification failure preserves previously verified support for that exact product and ownership source (and already-held unattributed cached access for its mapped entitlement) without locking out existing users.
 - **Non-renewing cutoffs are app-owned.** Returning `nil` from `nonRenewingSubscriptionExpirationDate` leaves an otherwise active non-renewing purchase undelivered and unfinished, while revoked or upgraded transactions still settle.
-- **Access and purchase attribution publish together.** `entitlements` (read by `has(_:)` and `isEntitled(to:)`) and `hasPurchased(_:)` update from one snapshot in a single observable change, while keeping independent meanings (shared or cached access can make `has(_:)` `true` while `hasPurchased(_:)` is `false`). The authority then invokes `storeCachedEntitlements` only when the published successful entitlement set changes, and cache storage durability belongs to your app.
+- **Access and purchase attribution publish from one snapshot, tracked separately.** `entitlements` (read by `has(_:)` and `isEntitled(to:)`) and `hasPurchased(_:)` commit together from one snapshot, so observers never see a mixed state and observers reading both receive a single update when both change. Observation tracks them independently: observers reading only `entitlements` do not rerun when only `hasPurchased(_:)` changes (such as attributing cached access on launch or switching plans for the same entitlement), and observers reading only `hasPurchased(_:)` do not rerun when only `entitlements` changes. They keep independent meanings (shared or cached access can make `has(_:)` `true` while `hasPurchased(_:)` is `false`). The authority invokes `storeCachedEntitlements` only when the published successful entitlement set changes, and cache storage durability belongs to your app.
 
 Read [`Documentation/StoreKit-Semantics.md`](Documentation/StoreKit-Semantics.md) for the complete lookup reference on rare StoreKit edge cases.
 

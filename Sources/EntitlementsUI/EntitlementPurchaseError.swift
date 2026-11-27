@@ -145,7 +145,7 @@ extension String {
         comment: "Alert title shown when an in-app purchase is unavailable."
     )
 
-    static let somethingWentWrongTitle = String(
+    fileprivate static let somethingWentWrongTitle = String(
         localized: "Something Went Wrong",
         bundle: .module,
         comment: "Title of generic purchase error alert or message."

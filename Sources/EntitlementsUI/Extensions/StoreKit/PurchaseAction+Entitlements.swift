@@ -24,8 +24,10 @@ extension PurchaseAction {
     public func callAsFunction<Value, Entitlement>(
         _ resolver: Entitled<Value, Entitlement>.Resolver
     ) async -> EntitlementPurchaseResult where Value: EntitlementFeature<Entitlement> {
-        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await self(resolver.value, with: resolver.entitlementAuthority)
+        do {
+            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -66,8 +68,10 @@ extension PurchaseAction {
     public func callAsFunction<Entitlement>(
         _ resolver: Entitled<Entitlement, Entitlement>.Resolver
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await self(resolver.value, with: resolver.entitlementAuthority)
+        do {
+            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -111,8 +115,10 @@ extension PurchaseAction {
         _ feature: some EntitlementFeature<Entitlement>,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult {
-        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await self(feature, with: entitlementAuthority)
+        do {
+            return .success(try await self(feature, with: entitlementAuthority))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -160,8 +166,10 @@ extension PurchaseAction {
         _ entitlement: Entitlement,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await self(entitlement, with: entitlementAuthority)
+        do {
+            return .success(try await self(entitlement, with: entitlementAuthority))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -213,8 +221,10 @@ extension PurchaseAction {
         _ productIdentifier: Entitlement.ProductIdentifier,
         with entitlementAuthority: EntitlementAuthority<Entitlement>
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
-        await entitlementPurchaseResult { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await self(productIdentifier, with: entitlementAuthority)
+        do {
+            return .success(try await self(productIdentifier, with: entitlementAuthority))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -244,13 +254,6 @@ extension PurchaseAction {
             with: entitlementAuthority,
             productName: productIdentifier.id
         )
-    }
-
-    @usableFromInline
-    func entitlementPurchaseResult(
-        of purchase: () async throws(EntitlementPurchaseError) -> Product.PurchaseResult
-    ) async -> EntitlementPurchaseResult {
-        await EntitlementPurchase.result(of: purchase)
     }
 
     @usableFromInline

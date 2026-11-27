@@ -219,7 +219,10 @@ the unlocking set.
 
 ### Observation
 
-`EntitlementAuthority` is `@Observable` and `@MainActor`.
+`EntitlementAuthority` is `@Observable` and `@MainActor`. It commits `entitlements` and `hasPurchased(_:)` together
+from one snapshot so observers never see a mixed state, while tracking Observation changes on separate key paths so
+attribution-only updates do not invalidate entitlement-only observers (and vice versa) and observers reading both fire
+once when both change.
 
 For UIKit on iOS 26 and later, prefer native update passes by reading authority state from
 `UIView.updateProperties()`, `UIViewController.updateProperties()`, `updateContentUnavailableConfiguration(using:)`, or

@@ -41,9 +41,11 @@ public final class EntitlementAuthorityObservation<Entitlement> where Entitlemen
             observed.update(observed.entitlementAuthority)
         } onChange: {
             [weak self] in
-            Task {
-                [weak self] in
-                await self?.observe()
+            guard self != nil else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.observe()
             }
         }
     }

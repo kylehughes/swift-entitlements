@@ -49,5 +49,94 @@ struct EntitlementRequirementTests {
         )
 
         #expect(decoded.entitlements == [.pro])
+        #expect(decoded == EntitlementRequirement(.pro))
+        #expect(decoded.allEntitlements == nil)
+    }
+
+    @Test("Single-entitlement initializers preserve equality, hashing, contains, and nil set storage")
+    func singletonInitializersShareEqualityHashingAndRepresentation() {
+        let single = EntitlementRequirement<TestEntitlement>(.pro)
+        let fromEmpty = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .pro, entitlements: [])
+        let fromSingleSet = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .pro, entitlements: [.pro])
+
+        #expect(single == fromEmpty)
+        #expect(single == fromSingleSet)
+        #expect(fromEmpty == fromSingleSet)
+        #expect(single.hashValue == fromEmpty.hashValue)
+        #expect(single.hashValue == fromSingleSet.hashValue)
+        #expect(Set([single, fromEmpty, fromSingleSet]).count == 1)
+
+        #expect(single.allEntitlements == nil)
+        #expect(fromEmpty.allEntitlements == nil)
+        #expect(fromSingleSet.allEntitlements == nil)
+        #expect(single.preferredEntitlement == .pro)
+        #expect(single.entitlements == [.pro])
+        #expect(single.contains(.pro))
+        #expect(!single.contains(.lifetime))
+    }
+
+    @Test("Multi-entitlement initializers preserve equality, hashing, preferred entitlement, and contains")
+    func multiEntitlementInitializersShareEqualityHashingAndPreference() {
+        let repaired = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .lifetime, entitlements: [.pro])
+        let explicit = EntitlementRequirement<TestEntitlement>(
+            preferredEntitlement: .lifetime,
+            entitlements: [.lifetime, .pro]
+        )
+        let reversedPreference = EntitlementRequirement<TestEntitlement>(
+            preferredEntitlement: .pro,
+            entitlements: [.lifetime, .pro]
+        )
+
+        #expect(repaired == explicit)
+        #expect(repaired.hashValue == explicit.hashValue)
+        #expect(Set([repaired, explicit]).count == 1)
+        #expect(repaired != reversedPreference)
+        #expect(repaired.allEntitlements == [.lifetime, .pro])
+        #expect(repaired.entitlements == [.lifetime, .pro])
+        #expect(repaired.contains(.lifetime))
+        #expect(repaired.contains(.pro))
+    }
+
+    @Test("Encoding a singleton requirement preserves the exact JSON wire format and round-trips")
+    func singletonEncodingMatchesPreviousWireFormatAndRoundTrips() throws {
+        let requirement = EntitlementRequirement<TestEntitlement>(.pro)
+
+        let data = try JSONEncoder().encode(requirement)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+
+        #expect(Set(object.keys) == ["entitlements", "preferredEntitlement"])
+        #expect(object["preferredEntitlement"] as? String == "pro")
+        #expect(object["entitlements"] as? [String] == ["pro"])
+
+        let decoded = try JSONDecoder().decode(EntitlementRequirement<TestEntitlement>.self, from: data)
+        #expect(decoded == requirement)
+        #expect(decoded.allEntitlements == nil)
+    }
+
+    @Test("Decoding fails when a required coding key is missing")
+    func decodingRequiresBothCodingKeys() {
+        let missingEntitlements = Data(#"{"preferredEntitlement":"pro"}"#.utf8)
+        let missingPreferred = Data(#"{"entitlements":["pro"]}"#.utf8)
+
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode(EntitlementRequirement<TestEntitlement>.self, from: missingEntitlements)
+        }
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode(EntitlementRequirement<TestEntitlement>.self, from: missingPreferred)
+        }
+    }
+
+    @Test("Public read-only key paths resolve entitlements and preferred entitlement")
+    func publicReadOnlyKeyPathsResolveValues() {
+        let entitlementsKeyPath: KeyPath<EntitlementRequirement<TestEntitlement>, Set<TestEntitlement>> = \.entitlements
+        let preferredKeyPath: KeyPath<EntitlementRequirement<TestEntitlement>, TestEntitlement> = \.preferredEntitlement
+
+        let singleton = EntitlementRequirement<TestEntitlement>(.pro)
+        let multi = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .lifetime, entitlements: [.pro])
+
+        #expect(singleton[keyPath: entitlementsKeyPath] == [.pro])
+        #expect(singleton[keyPath: preferredKeyPath] == .pro)
+        #expect(multi[keyPath: entitlementsKeyPath] == [.pro, .lifetime])
+        #expect(multi[keyPath: preferredKeyPath] == .lifetime)
     }
 }

@@ -98,6 +98,7 @@ struct SwiftUIConvenienceTests {
         }
 
         _ = EmptyView().purchaseErrorAlert(for: error)
+        _ = EmptyView().purchaseErrorAlert(for: .constant(nil as EntitlementPurchaseError?))
     }
 
     @Test("Purchase error alerts can bind to entitlement purchase results")
@@ -108,6 +109,7 @@ struct SwiftUIConvenienceTests {
         }
 
         _ = EmptyView().purchaseErrorAlert(for: result)
+        _ = EmptyView().purchaseErrorAlert(for: .constant(nil as EntitlementPurchaseResult?))
     }
 
     @Test("Views can install and manage entitlement authorities")

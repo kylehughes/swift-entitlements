@@ -61,8 +61,10 @@ extension EntitlementAuthority {
         confirmIn viewController: UIViewController,
         options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult {
-        await EntitlementPurchase.result { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await purchase(feature, confirmIn: viewController, options: options)
+        do {
+            return .success(try await purchase(feature, confirmIn: viewController, options: options))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -87,13 +89,12 @@ extension EntitlementAuthority {
         confirmIn viewController: UIViewController,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await EntitlementPurchase.purchase(
+        try await purchaseProduct(
             entitlement.preferredProductIdentifier,
-            with: self,
-            productName: entitlement.title
-        ) { product in
-            try await product.purchase(confirmIn: viewController, options: options)
-        }
+            productName: entitlement.title,
+            confirmIn: viewController,
+            options: options
+        )
     }
 
     /// Purchases the preferred product for an entitlement in a view controller and returns the outcome as an
@@ -118,8 +119,10 @@ extension EntitlementAuthority {
         confirmIn viewController: UIViewController,
         options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult {
-        await EntitlementPurchase.result { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await purchase(entitlement, confirmIn: viewController, options: options)
+        do {
+            return .success(try await purchase(entitlement, confirmIn: viewController, options: options))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -144,13 +147,12 @@ extension EntitlementAuthority {
         confirmIn viewController: UIViewController,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await EntitlementPurchase.purchase(
+        try await purchaseProduct(
             productIdentifier,
-            with: self,
-            productName: productIdentifier.id
-        ) { product in
-            try await product.purchase(confirmIn: viewController, options: options)
-        }
+            productName: productIdentifier.id,
+            confirmIn: viewController,
+            options: options
+        )
     }
 
     /// Purchases a specific product identifier in a view controller and returns the outcome as an
@@ -175,8 +177,10 @@ extension EntitlementAuthority {
         confirmIn viewController: UIViewController,
         options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult {
-        await EntitlementPurchase.result { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await purchase(productIdentifier, confirmIn: viewController, options: options)
+        do {
+            return .success(try await purchase(productIdentifier, confirmIn: viewController, options: options))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -232,8 +236,10 @@ extension EntitlementAuthority {
         confirmIn scene: some UIScene,
         options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult {
-        await EntitlementPurchase.result { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await purchase(feature, confirmIn: scene, options: options)
+        do {
+            return .success(try await purchase(feature, confirmIn: scene, options: options))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -258,13 +264,12 @@ extension EntitlementAuthority {
         confirmIn scene: some UIScene,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await EntitlementPurchase.purchase(
+        try await purchaseProduct(
             entitlement.preferredProductIdentifier,
-            with: self,
-            productName: entitlement.title
-        ) { product in
-            try await product.purchase(confirmIn: scene, options: options)
-        }
+            productName: entitlement.title,
+            confirmIn: scene,
+            options: options
+        )
     }
 
     /// Purchases the preferred product for an entitlement in a UIKit scene and returns the outcome as an
@@ -289,8 +294,10 @@ extension EntitlementAuthority {
         confirmIn scene: some UIScene,
         options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult {
-        await EntitlementPurchase.result { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await purchase(entitlement, confirmIn: scene, options: options)
+        do {
+            return .success(try await purchase(entitlement, confirmIn: scene, options: options))
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -315,13 +322,12 @@ extension EntitlementAuthority {
         confirmIn scene: some UIScene,
         options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await EntitlementPurchase.purchase(
+        try await purchaseProduct(
             productIdentifier,
-            with: self,
-            productName: productIdentifier.id
-        ) { product in
-            try await product.purchase(confirmIn: scene, options: options)
-        }
+            productName: productIdentifier.id,
+            confirmIn: scene,
+            options: options
+        )
     }
 
     /// Purchases a specific product identifier in a UIKit scene and returns the outcome as an
@@ -346,8 +352,40 @@ extension EntitlementAuthority {
         confirmIn scene: some UIScene,
         options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult {
-        await EntitlementPurchase.result { () async throws(EntitlementPurchaseError) -> Product.PurchaseResult in
-            try await purchase(productIdentifier, confirmIn: scene, options: options)
+        do {
+            return .success(try await purchase(productIdentifier, confirmIn: scene, options: options))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func purchaseProduct(
+        _ productIdentifier: Entitlement.ProductIdentifier,
+        productName: String,
+        confirmIn viewController: UIViewController,
+        options: Set<Product.PurchaseOption>
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
+        try await EntitlementPurchase.purchase(
+            productIdentifier,
+            with: self,
+            productName: productName
+        ) { product in
+            try await product.purchase(confirmIn: viewController, options: options)
+        }
+    }
+
+    private func purchaseProduct(
+        _ productIdentifier: Entitlement.ProductIdentifier,
+        productName: String,
+        confirmIn scene: UIScene,
+        options: Set<Product.PurchaseOption>
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
+        try await EntitlementPurchase.purchase(
+            productIdentifier,
+            with: self,
+            productName: productName
+        ) { product in
+            try await product.purchase(confirmIn: scene, options: options)
         }
     }
 }

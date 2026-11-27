@@ -15,7 +15,7 @@ extension View {
     /// - Parameter error: The binding to the current entitlement purchase error.
     public func purchaseErrorAlert(for error: Binding<EntitlementPurchaseError?>) -> some View {
         alert(
-            Text(verbatim: error.wrappedValue?.alertTitle ?? String.somethingWentWrongTitle),
+            Text(verbatim: error.wrappedValue?.alertTitle ?? ""),
             isPresented: error.isPresentingPurchaseError,
             presenting: error.wrappedValue
         ) { _ in
