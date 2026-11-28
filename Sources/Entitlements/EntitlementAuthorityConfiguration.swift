@@ -30,8 +30,8 @@ public struct EntitlementAuthorityConfiguration<Entitlement>: Sendable where Ent
     ///   storage on initialization.
     /// - Parameter storeCachedEntitlements: The closure called synchronously on the main actor after the authority
     ///   publishes a changed entitlement state, including transitioning from `.inProgress` or a failure to
-    ///   `.completed(.success(_))`. Purchase-attribution updates that leave entitlement state unchanged do not call
-    ///   this closure.
+    ///   `.completed(.success(_))`. Confirmation and provenance updates that leave entitlement state unchanged do not
+    ///   call this closure.
     /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure sampled once per refresh or transaction
     ///   event to decide whether to load `Transaction.currentEntitlements`. Defaults to `{ true }`. Returning `false`
     ///   skips StoreKit reconciliation while keeping cached access intact and still letting direct verified deliveries

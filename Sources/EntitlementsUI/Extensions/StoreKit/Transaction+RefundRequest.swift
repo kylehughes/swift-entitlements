@@ -14,9 +14,9 @@ import UIKit
 extension Transaction {
     /// Presents the system refund request sheet for the latest verified transaction of a typed product identifier.
     ///
-    /// Resolves `Transaction.verifiedLatest(for:)` and forwards its transaction ID to StoreKit's
-    /// `Transaction.beginRefundRequest(for:in:)`. Returns `nil` without presenting UI when no verified transaction
-    /// exists for the product.
+    /// Available on iOS, iPadOS, Mac Catalyst, and visionOS 26.0+. Resolves `Transaction.verifiedLatest(for:)` and
+    /// forwards its transaction ID to StoreKit's `Transaction.beginRefundRequest(for:in:)`. Returns `nil` without
+    /// presenting UI when no verified transaction exists for the product.
     ///
     /// - Parameter productIdentifier: The product identifier whose latest verified transaction should be refunded.
     /// - Parameter scene: The window scene in which StoreKit presents the refund request sheet.
@@ -48,9 +48,9 @@ import StoreKit
 extension Transaction {
     /// Presents the system refund request sheet for the latest verified transaction of a typed product identifier.
     ///
-    /// Resolves `Transaction.verifiedLatest(for:)` and forwards its transaction ID to StoreKit's
-    /// `Transaction.beginRefundRequest(for:in:)`. Returns `nil` without presenting UI when no verified transaction
-    /// exists for the product.
+    /// Available on native macOS 26.0+. Resolves `Transaction.verifiedLatest(for:)` and forwards its transaction ID to
+    /// StoreKit's `Transaction.beginRefundRequest(for:in:)`. Returns `nil` without presenting UI when no verified
+    /// transaction exists for the product.
     ///
     /// - Parameter productIdentifier: The product identifier whose latest verified transaction should be refunded.
     /// - Parameter viewController: The view controller in which StoreKit presents the refund request sheet.

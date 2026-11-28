@@ -18,9 +18,10 @@ extension EntitlementAuthority {
     /// app-owned cache when the active entitlement set changes, even while observation is stopped. Unverified
     /// transactions, `.pending`, and user cancellation (including a thrown `StoreKitError.userCancelled`) return their
     /// `Product.PurchaseResult` without granting access or throwing. Unloaded products throw
-    /// `EntitlementPurchaseError.productUnavailable(productName:)` with the preferred entitlement's `title`, and
-    /// thrown errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Neither failure
-    /// path updates authority state.
+    /// `EntitlementPurchaseError.productUnavailable(productName:)` with the preferred entitlement's `title`, and thrown
+    /// errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Marks the product as in
+    /// flight on `isPurchasing` and `isPurchasing(_:)` while awaiting StoreKit and processing the result; unloaded
+    /// products fail without toggling in-flight state, and neither failure path updates entitlement state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter window: The window in which StoreKit presents the purchase confirmation UI.
@@ -52,7 +53,9 @@ extension EntitlementAuthority {
     /// transactions, `.pending`, and user cancellation (including a thrown `StoreKitError.userCancelled`) return
     /// `.success` without granting access. Unloaded products return `.failure(.productUnavailable(productName:))` with
     /// the preferred entitlement's `title`, and thrown errors (other than `StoreKitError.userCancelled`) return
-    /// `.failure`. Neither failure path updates authority state.
+    /// `.failure`. Marks the product as in flight on `isPurchasing` and `isPurchasing(_:)` while awaiting StoreKit and
+    /// processing the result; unloaded products fail without toggling in-flight state, and neither failure path updates
+    /// entitlement state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter window: The window in which StoreKit presents the purchase confirmation UI.
@@ -81,8 +84,9 @@ extension EntitlementAuthority {
     /// stopped. Unverified transactions, `.pending`, and user cancellation (including a thrown
     /// `StoreKitError.userCancelled`) return their `Product.PurchaseResult` without granting access or throwing.
     /// Unloaded products throw `EntitlementPurchaseError.productUnavailable(productName:)` with `entitlement.title`,
-    /// and thrown errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Neither failure
-    /// path updates authority state.
+    /// and thrown errors (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Marks the
+    /// product as in flight on `isPurchasing` and `isPurchasing(_:)` while awaiting StoreKit and processing the result;
+    /// unloaded products fail without toggling in-flight state, and neither failure path updates entitlement state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter window: The window in which StoreKit presents the purchase confirmation UI.
@@ -114,7 +118,9 @@ extension EntitlementAuthority {
     /// stopped. Unverified transactions, `.pending`, and user cancellation (including a thrown
     /// `StoreKitError.userCancelled`) return `.success` without granting access. Unloaded products return
     /// `.failure(.productUnavailable(productName:))` with `entitlement.title`, and thrown errors (other than
-    /// `StoreKitError.userCancelled`) return `.failure`. Neither failure path updates authority state.
+    /// `StoreKitError.userCancelled`) return `.failure`. Marks the product as in flight on `isPurchasing` and
+    /// `isPurchasing(_:)` while awaiting StoreKit and processing the result; unloaded products fail without toggling
+    /// in-flight state, and neither failure path updates entitlement state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter window: The window in which StoreKit presents the purchase confirmation UI.
@@ -137,14 +143,15 @@ extension EntitlementAuthority {
 
     /// Purchases a specific product identifier in a window and returns StoreKit's purchase result.
     ///
-    /// Available on macOS 26.0+. Looks up `productIdentifier` in this authority. When StoreKit returns a result,
-    /// awaits `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
+    /// Available on macOS 26.0+. Looks up `productIdentifier` in this authority. When StoreKit returns a result, awaits
+    /// `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
     /// app-owned cache when the active entitlement set changes, even while observation is stopped. Unverified
     /// transactions, `.pending`, and user cancellation (including a thrown `StoreKitError.userCancelled`) return their
     /// `Product.PurchaseResult` without granting access or throwing. Unloaded products throw
     /// `EntitlementPurchaseError.productUnavailable(productName:)` with `productIdentifier.id`, and thrown errors
-    /// (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Neither failure path updates
-    /// authority state.
+    /// (other than `StoreKitError.userCancelled`) map to `EntitlementPurchaseError`. Marks the product as in flight on
+    /// `isPurchasing` and `isPurchasing(_:)` while awaiting StoreKit and processing the result; unloaded products fail
+    /// without toggling in-flight state, and neither failure path updates entitlement state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter window: The window in which StoreKit presents the purchase confirmation UI.
@@ -169,13 +176,15 @@ extension EntitlementAuthority {
 
     /// Purchases a specific product identifier in a window and returns the outcome as an `EntitlementPurchaseResult`.
     ///
-    /// Available on macOS 26.0+. Looks up `productIdentifier` in this authority. When StoreKit returns a result,
-    /// awaits `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
+    /// Available on macOS 26.0+. Looks up `productIdentifier` in this authority. When StoreKit returns a result, awaits
+    /// `process(_:)` before returning. A verified, eligible purchase updates access immediately and writes the
     /// app-owned cache when the active entitlement set changes, even while observation is stopped. Unverified
     /// transactions, `.pending`, and user cancellation (including a thrown `StoreKitError.userCancelled`) return
     /// `.success` without granting access. Unloaded products return `.failure(.productUnavailable(productName:))` with
-    /// `productIdentifier.id`, and thrown errors (other than `StoreKitError.userCancelled`) return `.failure`. Neither
-    /// failure path updates authority state.
+    /// `productIdentifier.id`, and thrown errors (other than `StoreKitError.userCancelled`) return `.failure`. Marks
+    /// the product as in flight on `isPurchasing` and `isPurchasing(_:)` while awaiting StoreKit and processing the
+    /// result; unloaded products fail without toggling in-flight state, and neither failure path updates entitlement
+    /// state.
     ///
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter window: The window in which StoreKit presents the purchase confirmation UI.

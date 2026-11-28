@@ -15,8 +15,8 @@ extension EntitlementAuthorityConfiguration {
     /// - Parameter loadEntitlements: The closure called synchronously during `EntitlementAuthority` initialization to
     ///   load cached entitlements from app storage. Return `nil` when no cached value exists yet.
     /// - Parameter storeEntitlements: The closure called synchronously on the main actor after the authority publishes
-    ///   a changed entitlement state. Purchase-attribution updates that leave entitlement state unchanged do not call
-    ///   this closure. `nil` clears the cache.
+    ///   a changed entitlement state. Confirmation and provenance updates that leave entitlement state unchanged do not
+    ///   call this closure. `nil` clears the cache.
     /// - Parameter shouldLoadCurrentEntitlementsFromStoreKit: The closure sampled once per refresh or transaction
     ///   event to decide whether to load `Transaction.currentEntitlements`. Defaults to `{ true }`. Returning `false`
     ///   skips StoreKit reconciliation while keeping cached access intact.

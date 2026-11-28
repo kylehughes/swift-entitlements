@@ -16,7 +16,8 @@ extension View {
     /// Forwards to StoreKit's `offerCodeRedemption(options:isPresented:onCompletion:)`. When redemption succeeds,
     /// awaits `entitlementAuthority.process(_:)` so entitlement state, provenance, and the app-owned cache update
     /// before invoking `onCompletion` with `.success`. Failures pass through to `onCompletion` without changing
-    /// authority state. Unavailable on tvOS and watchOS.
+    /// authority state. Available on iOS, iPadOS, macOS, Mac Catalyst, and visionOS 27.0+; unavailable on tvOS and
+    /// watchOS.
     ///
     /// - Parameter isPresented: The binding that controls whether the redemption sheet is visible.
     /// - Parameter options: Optional StoreKit redemption options forwarded unchanged to StoreKit. Defaults to an empty

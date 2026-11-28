@@ -5,7 +5,7 @@
 import Foundation
 import StoreKit
 
-/// Describes a purchase failure in terms suitable for SwiftUI and UIKit error presentation.
+/// Describes a purchase failure in terms suitable for SwiftUI, UIKit, and AppKit error presentation.
 public enum EntitlementPurchaseError {
     /// The requested entitlement-backed product is not loaded.
     ///

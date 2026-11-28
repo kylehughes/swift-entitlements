@@ -465,9 +465,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     /// Applies a StoreKit purchase result to the current entitlement state when the purchase completes successfully.
     ///
-    /// Receiving `.success` from StoreKit does not publish access on its own. Verified transactions delegate to
-    /// `process(_:)` (`VerificationResult<Transaction>`). Pending and user-cancelled results return without changing
-    /// state or reconciling.
+    /// Receiving `.success` from StoreKit does not publish access on its own. Any `.success` verification result
+    /// delegates to `process(_:)` (`VerificationResult<Transaction>`), including unverified transactions (which log
+    /// the error without granting access and still reconcile when `shouldLoadCurrentEntitlementsFromStoreKit` returns
+    /// `true`). Pending and user-cancelled results return without changing state or reconciling.
     ///
     /// - Parameter purchaseResult: The purchase result returned by StoreKit.
     public func process(_ purchaseResult: Product.PurchaseResult) async {
@@ -1721,8 +1722,9 @@ extension EntitlementAuthority {
     /// Creates a debug authority with no active entitlements.
     ///
     /// Bypasses `loadCachedEntitlements` on initialization without writing to the cache, starts with an empty loaded
-    /// product list and no purchases, and does not start StoreKit observation. Transactions or refreshes it later
-    /// processes update its state like any other authority.
+    /// product list, no purchase attribution (`hasPurchased(_:)` returns `false`), and `hasConfirmedEntitlements` set
+    /// to `false`, and does not start StoreKit observation. Transactions or refreshes it later processes update its
+    /// state like any other authority.
     ///
     /// - Parameter configuration: The app-specific configuration to keep on the authority.
     public static func locked(configuration: Configuration) -> EntitlementAuthority {
@@ -1732,9 +1734,10 @@ extension EntitlementAuthority {
     /// Creates a debug authority with the supplied entitlements active.
     ///
     /// Bypasses `loadCachedEntitlements` on initialization without writing to the cache, starts with an empty loaded
-    /// product list and no purchase attribution (`hasPurchased(_:)` returns `false`), and does not start StoreKit
-    /// observation. Transactions or refreshes the authority later processes update its state like any other authority,
-    /// and a completed reconciliation settles the supplied entitlements against current StoreKit state.
+    /// product list, no purchase attribution (`hasPurchased(_:)` returns `false`), and `hasConfirmedEntitlements` set
+    /// to `false`, and does not start StoreKit observation. Transactions or refreshes the authority later processes
+    /// update its state like any other authority, and a completed reconciliation settles the supplied entitlements
+    /// against current StoreKit state.
     ///
     /// - Parameter entitlements: The entitlements to make active.
     /// - Parameter configuration: The app-specific configuration to keep on the authority.
