@@ -137,4 +137,82 @@ struct EntitlementAuthorityConfigurationTests {
         #expect(authority.entitlements.completedEntitlements == [.lifetime])
         #expect(storedEntitlements == [[.pro, .lifetime], [.lifetime]])
     }
+
+    @Test("Ephemeral configuration defaults start in progress, enable StoreKit loading, and discard writes")
+    func ephemeralConfigurationDefaultsStartInProgressAndDiscardWrites() {
+        let configuration = EntitlementAuthority<TestEntitlement>.Configuration.ephemeral()
+
+        switch configuration.loadCachedEntitlements() {
+        case .inProgress:
+            break
+        case .completed:
+            Issue.record("Ephemeral configuration should start in progress.")
+        }
+
+        #expect(configuration.shouldLoadCurrentEntitlementsFromStoreKit())
+        configuration.storeCachedEntitlements(.completed(.success([.pro])))
+        configuration.storeCachedEntitlements(.inProgress)
+        configuration.storeCachedEntitlements(.completed(.failure(TestFailure())))
+        configuration.logDebug("Ignored by default ephemeral logger")
+    }
+
+    @Test("Ephemeral configuration delegates StoreKit policy, logging, and App Store sync to app closures")
+    func ephemeralConfigurationDelegatesToCustomClosures() async throws {
+        var didSyncPurchases = false
+        var loggedMessages: [String] = []
+
+        let configuration = EntitlementAuthority<TestEntitlement>.Configuration.ephemeral(
+            shouldLoadCurrentEntitlementsFromStoreKit: { false },
+            logDebug: { loggedMessages.append($0) },
+            syncPurchasesWithAppStore: { didSyncPurchases = true }
+        )
+
+        switch configuration.loadCachedEntitlements() {
+        case .inProgress:
+            break
+        case .completed:
+            Issue.record("Ephemeral configuration should start in progress.")
+        }
+
+        #expect(!configuration.shouldLoadCurrentEntitlementsFromStoreKit())
+        configuration.storeCachedEntitlements(.completed(.success([.lifetime])))
+        configuration.logDebug("Ephemeral log")
+        try await configuration.syncPurchasesWithAppStore()
+
+        #expect(didSyncPurchases)
+        #expect(loggedMessages == ["Ephemeral log"])
+    }
+
+    @Test("EntitlementAuthority convenience initializer starts in progress without observation or storage")
+    func convenienceInitializerStartsInProgressWithoutObservationOrStorage() async {
+        let authority = EntitlementAuthority<TestEntitlement>()
+
+        switch authority.entitlements {
+        case .inProgress:
+            break
+        case .completed:
+            Issue.record("Default authority should start with in-progress entitlements.")
+        }
+
+        switch authority.products {
+        case .inProgress:
+            break
+        case .completed:
+            Issue.record("Default authority should start with in-progress products.")
+        }
+
+        #expect(!authority.isStarted)
+        #expect(!authority.isObservingTransactionUpdates)
+        #expect(!authority.has(.pro))
+
+        await authority.processTransactionEvent(
+            .verified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
+            refreshingWith: transactionResults([
+                .verified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime),
+            ])
+        )
+
+        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.hasPurchased(.lifetime))
+    }
 }

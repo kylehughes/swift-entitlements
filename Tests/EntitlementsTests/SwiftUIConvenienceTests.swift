@@ -11,7 +11,7 @@ import Testing
 @MainActor
 @Suite("SwiftUI Conveniences")
 struct SwiftUIConvenienceTests {
-    @Test("Product views can be initialized from entitlements, features, and resolvers")
+    @Test("Product views can be initialized from entitlements, features, product identifiers, and resolvers")
     func productViewsCanBeInitializedFromEntitlementResolvers() {
         let resolver = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
         let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
@@ -20,9 +20,10 @@ struct SwiftUIConvenienceTests {
         _ = ProductView(for: feature)
         _ = ProductView(for: TestFeature.sync)
         _ = ProductView(for: TestEntitlement.pro)
+        _ = ProductView(for: TestProductIdentifier.yearly)
     }
 
-    @Test("Product views can use custom icons from entitlements, features, and resolvers")
+    @Test("Product views can use custom icons from entitlements, features, product identifiers, and resolvers")
     func productViewsCanUseCustomIconsFromResolvers() {
         let entitlement = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
         let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
@@ -78,6 +79,65 @@ struct SwiftUIConvenienceTests {
             Text("Icon")
         } placeholderIcon: {
             Text("Placeholder")
+        }
+        _ = ProductView(for: TestProductIdentifier.yearly) {
+            Text("Icon")
+        }
+        _ = ProductView(for: TestProductIdentifier.yearly, prefersPromotionalIcon: true) {
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: TestProductIdentifier.yearly) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+    }
+
+    @Test("Store views can be initialized from typed product identifier collections")
+    func storeViewsCanBeInitializedFromTypedProductIdentifiers() {
+        let identifiers: [TestProductIdentifier] = [.monthly, .yearly]
+
+        _ = StoreView(for: identifiers)
+        _ = StoreView(for: identifiers, prefersPromotionalIcon: true)
+        _ = StoreView(for: identifiers) { _ in
+            Text("Icon")
+        }
+        _ = StoreView(for: identifiers, prefersPromotionalIcon: true) { _ in
+            Text("Icon")
+        }
+        _ = StoreView(for: identifiers) { _, _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = StoreView(for: identifiers, prefersPromotionalIcon: true) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+    }
+
+    @Test("Subscription store views can be initialized from typed group IDs and product identifiers")
+    func subscriptionStoreViewsCanBeInitializedFromTypedIdentifiers() {
+        enum SubscriptionGroupID: String {
+            case pro = "com.example.entitlements.pro"
+        }
+
+        let identifiers: [TestProductIdentifier] = [.monthly, .yearly]
+
+        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro)
+        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro, visibleRelationships: .upgrade)
+        _ = SubscriptionStoreView(productIdentifiers: identifiers)
+        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro) {
+            Text("Marketing")
+        }
+        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro, visibleRelationships: .upgrade) {
+            Text("Marketing")
+        }
+        _ = SubscriptionStoreView(productIdentifiers: identifiers) {
+            Text("Marketing")
         }
     }
 
@@ -291,6 +351,62 @@ struct SwiftUIConvenienceTests {
         }
     }
 
+    @Test("PurchaseAction overloads accept explicit purchase options")
+    func purchaseActionOverloadsAcceptExplicitPurchaseOptions() async {
+        let authority = makeAuthority()
+        let purchase = EnvironmentValues().purchase
+        let featureResolver = makeResolver(for: TestFeature.export)
+        let entitlementResolver = makeResolver(for: TestEntitlement.pro)
+        let options: Set<Product.PurchaseOption> = [.simulatesAskToBuyInSandbox(true)]
+
+        let featureResolverResult: EntitlementPurchaseResult = await purchase(featureResolver, options: options)
+        expectProductUnavailable(featureResolverResult, productName: "Lifetime")
+
+        await expectThrowsProductUnavailable(productName: "Lifetime") {
+            try await purchase(featureResolver, options: options)
+        }
+
+        let entitlementResolverResult: EntitlementPurchaseResult = await purchase(entitlementResolver, options: options)
+        expectProductUnavailable(entitlementResolverResult, productName: "Pro")
+
+        await expectThrowsProductUnavailable(productName: "Pro") {
+            try await purchase(entitlementResolver, options: options)
+        }
+
+        let featureResult: EntitlementPurchaseResult = await purchase(
+            TestFeature.export,
+            with: authority,
+            options: options
+        )
+        expectProductUnavailable(featureResult, productName: "Lifetime")
+
+        await expectThrowsProductUnavailable(productName: "Lifetime") {
+            try await purchase(TestFeature.export, with: authority, options: options)
+        }
+
+        let entitlementResult: EntitlementPurchaseResult = await purchase(
+            TestEntitlement.pro,
+            with: authority,
+            options: options
+        )
+        expectProductUnavailable(entitlementResult, productName: "Pro")
+
+        await expectThrowsProductUnavailable(productName: "Pro") {
+            try await purchase(TestEntitlement.pro, with: authority, options: options)
+        }
+
+        let productIdentifierResult: EntitlementPurchaseResult = await purchase(
+            TestProductIdentifier.yearly,
+            with: authority,
+            options: options
+        )
+        expectProductUnavailable(productIdentifierResult, productName: "com.example.entitlements.yearly")
+
+        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
+            try await purchase(TestProductIdentifier.yearly, with: authority, options: options)
+        }
+    }
+
     #if !os(macOS) && !os(tvOS) && !os(watchOS)
     @Test("Views can present subscription management sheets for typed subscription group identifiers")
     func viewsCanPresentSubscriptionManagementSheetsForTypedSubscriptionGroupIdentifiers() {
@@ -308,6 +424,23 @@ struct SwiftUIConvenienceTests {
             isPresented: binding,
             subscriptionGroupID: SubscriptionGroupID.pro
         )
+    }
+    #endif
+
+    #if !os(tvOS) && !os(watchOS)
+    @Test("Views can present offer-code redemption sheets wired to an entitlement authority on OS 27+")
+    func viewsCanPresentOfferCodeRedemptionSheetsWithAuthority() {
+        let authority = makeAuthority()
+        var isPresented = false
+        let binding = Binding(
+            get: { isPresented },
+            set: { isPresented = $0 }
+        )
+
+        if #available(iOS 27.0, macOS 27.0, macCatalyst 27.0, visionOS 27.0, *) {
+            _ = EmptyView().offerCodeRedemption(isPresented: binding, with: authority)
+            _ = EmptyView().offerCodeRedemption(isPresented: binding, options: [], with: authority) { _ in }
+        }
     }
     #endif
 }

@@ -56,6 +56,18 @@ extension ProductView where Icon == EmptyView, PlaceholderIcon == EmptyView {
     public init<Feature, Entitlement>(for feature: Feature) where Feature: EntitlementFeature<Entitlement> {
         self.init(for: feature.entitlementRequirement.preferredEntitlement)
     }
+
+    /// Creates a product view for a typed product identifier.
+    ///
+    /// Displays the StoreKit product identified by `productIdentifier`. StoreKit runs purchases from `ProductView`
+    /// natively, so a started `EntitlementAuthority` picks them up through `Transaction.updates` unless a custom
+    /// `.onInAppPurchaseCompletion(perform:)` handler intercepts completion.
+    ///
+    /// - Parameter productIdentifier: The product identifier to display.
+    @inlinable
+    public init(for productIdentifier: some StoreProductIdentifier) {
+        self.init(id: productIdentifier.id)
+    }
 }
 
 extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
@@ -141,6 +153,26 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon
         )
+    }
+
+    /// Creates a product view for a typed product identifier with a custom icon.
+    ///
+    /// Displays the StoreKit product identified by `productIdentifier` with StoreKit's automatic placeholder icon
+    /// while loading. StoreKit runs purchases from `ProductView` natively, so a started `EntitlementAuthority` picks
+    /// them up through `Transaction.updates` unless a custom `.onInAppPurchaseCompletion(perform:)` handler intercepts
+    /// completion.
+    ///
+    /// - Parameter productIdentifier: The product identifier to display.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    /// - Parameter icon: The icon to display for the product.
+    @inlinable
+    public init(
+        for productIdentifier: some StoreProductIdentifier,
+        prefersPromotionalIcon: Bool = false,
+        @ViewBuilder icon: () -> Icon
+    ) {
+        self.init(id: productIdentifier.id, prefersPromotionalIcon: prefersPromotionalIcon, icon: icon)
     }
 }
 
@@ -319,6 +351,50 @@ extension ProductView {
     ) where Feature: EntitlementFeature<Entitlement> {
         self.init(
             for: feature.entitlementRequirement.preferredEntitlement,
+            prefersPromotionalIcon: prefersPromotionalIcon,
+            icon: icon,
+            placeholderIcon: placeholderIcon
+        )
+    }
+
+    /// Creates a product view for a typed product identifier with a phase-based icon and custom placeholder.
+    ///
+    /// Displays the StoreKit product identified by `productIdentifier`. StoreKit runs purchases from `ProductView`
+    /// natively, so a started `EntitlementAuthority` picks them up through `Transaction.updates` unless a custom
+    /// `.onInAppPurchaseCompletion(perform:)` handler intercepts completion.
+    ///
+    /// - Parameter productIdentifier: The product identifier to display.
+    /// - Parameter icon: The icon view builder called for each StoreKit product icon loading phase.
+    /// - Parameter placeholderIcon: The icon to display while product information loads.
+    @inlinable
+    public init(
+        for productIdentifier: some StoreProductIdentifier,
+        @ViewBuilder icon: @escaping (ProductIconPhase) -> Icon,
+        @ViewBuilder placeholderIcon: () -> PlaceholderIcon
+    ) {
+        self.init(id: productIdentifier.id, icon: icon, placeholderIcon: placeholderIcon)
+    }
+
+    /// Creates a product view for a typed product identifier with custom icon and placeholder views.
+    ///
+    /// Displays the StoreKit product identified by `productIdentifier`. StoreKit runs purchases from `ProductView`
+    /// natively, so a started `EntitlementAuthority` picks them up through `Transaction.updates` unless a custom
+    /// `.onInAppPurchaseCompletion(perform:)` handler intercepts completion.
+    ///
+    /// - Parameter productIdentifier: The product identifier to display.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    /// - Parameter icon: The icon to display for the product.
+    /// - Parameter placeholderIcon: The icon to display while product information loads.
+    @inlinable
+    public init(
+        for productIdentifier: some StoreProductIdentifier,
+        prefersPromotionalIcon: Bool = false,
+        @ViewBuilder icon: () -> Icon,
+        @ViewBuilder placeholderIcon: () -> PlaceholderIcon
+    ) {
+        self.init(
+            id: productIdentifier.id,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon,
             placeholderIcon: placeholderIcon

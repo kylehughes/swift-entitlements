@@ -285,6 +285,82 @@ struct EntitlementAuthorityProductLoadingTests {
 
         #expect(authority.products.isSuccess)
     }
+
+    @Test("Ordered multi-product lookup returns empty before load, after initial failure, and for unloaded identifiers")
+    func orderedMultiProductLookupReturnsEmptyWhenUnloaded() async {
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in throw TestFailure() })
+        )
+
+        #expect(authority.product(for: TestProductIdentifier.yearly) == nil)
+        #expect(authority.products(for: [TestProductIdentifier.yearly, .monthly, .lifetime]).isEmpty)
+        #expect(authority.products(for: Set([TestProductIdentifier.monthly])).isEmpty)
+        #expect(authority.products(for: [TestProductIdentifier]()).isEmpty)
+
+        await authority.refreshProducts()
+
+        #expect(authority.product(for: TestProductIdentifier.monthly) == nil)
+        #expect(authority.products(for: [TestProductIdentifier.monthly, .yearly]).isEmpty)
+    }
+
+    @Test("Product and multi-product lookups participate in products observation without spurious failure notifications")
+    func productLookupsParticipateInProductsObservation() async {
+        let state = Mutex((shouldFail: false, calls: 0))
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(loadProducts: { _ in
+                let shouldFail = state.withLock { current -> Bool in
+                    current.calls += 1
+                    return current.shouldFail
+                }
+                if shouldFail {
+                    throw TestFailure()
+                }
+                return []
+            })
+        )
+
+        let singleLookupChanged = Mutex(false)
+        withObservationTracking {
+            _ = authority.product(for: TestProductIdentifier.yearly)
+        } onChange: {
+            singleLookupChanged.withLock { $0 = true }
+        }
+
+        let multiLookupChanged = Mutex(false)
+        withObservationTracking {
+            _ = authority.products(for: [TestProductIdentifier.yearly, .monthly])
+        } onChange: {
+            multiLookupChanged.withLock { $0 = true }
+        }
+
+        await authority.refreshProducts()
+
+        #expect(singleLookupChanged.withLock { $0 })
+        #expect(multiLookupChanged.withLock { $0 })
+        #expect(authority.products(for: [TestProductIdentifier.yearly, .monthly]).isEmpty)
+
+        let singleChangedOnFailure = Mutex(false)
+        withObservationTracking {
+            _ = authority.product(for: TestProductIdentifier.yearly)
+        } onChange: {
+            singleChangedOnFailure.withLock { $0 = true }
+        }
+
+        let multiChangedOnFailure = Mutex(false)
+        withObservationTracking {
+            _ = authority.products(for: [TestProductIdentifier.yearly, .monthly])
+        } onChange: {
+            multiChangedOnFailure.withLock { $0 = true }
+        }
+
+        state.withLock { $0.shouldFail = true }
+        await authority.refreshProducts()
+
+        #expect(!singleChangedOnFailure.withLock { $0 })
+        #expect(!multiChangedOnFailure.withLock { $0 })
+    }
 }
 
 private struct NewerProductFailure: Error {

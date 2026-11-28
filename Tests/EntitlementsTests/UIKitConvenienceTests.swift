@@ -246,6 +246,21 @@ struct UIKitConvenienceTests {
         #expect(viewController.presentPurchaseError(for: .success(.pending), animated: false) == nil)
         #expect(viewController.presentPurchaseError(for: .success(.userCancelled), animated: false) == nil)
     }
+
+    @Test("Offer-code redemption sheet helper compiles for UIViewController on iOS 27+")
+    func offerCodeRedeemSheetHelperCompilesForViewController() {
+        if #available(iOS 27.0, *) {
+            let verifyOfferCode: @MainActor (
+                EntitlementAuthority<TestEntitlement>,
+                UIViewController,
+                Set<RedeemOption>
+            ) async throws -> VerificationResult<Transaction> = { authority, viewController, options in
+                _ = try await authority.presentOfferCodeRedeemSheet(from: viewController)
+                return try await authority.presentOfferCodeRedeemSheet(from: viewController, options: options)
+            }
+            _ = verifyOfferCode
+        }
+    }
 }
 
 #endif

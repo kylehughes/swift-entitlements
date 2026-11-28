@@ -128,6 +128,7 @@ struct TransactionFixture: EntitlementTransaction {
     var revocationDate: Date?
     /// Overrides the signing date, which otherwise follows the latest of the purchase and revocation dates.
     var signedDateOverride: Date?
+    var subscriptionGroupID: String? = nil
 
     var signedDate: Date {
         signedDateOverride ?? max(purchaseDate, revocationDate ?? purchaseDate)
@@ -136,12 +137,6 @@ struct TransactionFixture: EntitlementTransaction {
     func finish() async {
         await onFinish()
     }
-}
-
-extension Transaction.OwnershipType {
-    /// An ownership type the package must not count as a personal purchase, spelled by raw value so the test target
-    /// builds with SDKs that predate the `assigned` symbol.
-    static let assignedForTesting = Self(rawValue: "ASSIGNED")
 }
 
 @MainActor
@@ -350,6 +345,8 @@ struct TransactionCheckpoint: Error, CustomStringConvertible {
     var description: String { "transaction-checkpoint" }
 }
 
+typealias TestSubscriptionStatus = EntitlementSubscriptionStatus<TestEntitlement>
+typealias TestSubscriptionStatusUpdate = EntitlementSubscriptionStatusUpdate<TestEntitlement>
 typealias TestTransactionResult = EntitlementTransactionResult<TestEntitlement>
 
 func transactionResults(_ results: [TestTransactionResult]) -> AsyncStream<TestTransactionResult> {
@@ -377,6 +374,24 @@ func makeStoreBoundary<Entitlement: StoreEntitlement>(
         currentEntitlements: currentEntitlements,
         loadProducts: loadProducts,
         statusUpdates: statusUpdates,
+        transactionUpdates: transactionUpdates
+    )
+}
+
+func makeStoreBoundary<Entitlement: StoreEntitlement>(
+    currentEntitlements: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.EntitlementStream = {
+        AsyncStream { $0.finish() }
+    },
+    loadProducts: @escaping @Sendable (Set<String>) async throws -> [Product] = { _ in [] },
+    statusUpdates: @escaping @Sendable () -> GatedAsyncSequence<Void>,
+    transactionUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.TransactionUpdateStream = {
+        AsyncStream { $0.finish() }
+    }
+) -> EntitlementAuthority<Entitlement>.StoreBoundary {
+    .init(
+        currentEntitlements: currentEntitlements,
+        loadProducts: loadProducts,
+        statusUpdates: { statusUpdates().map { EntitlementSubscriptionStatusUpdate<Entitlement>(status: nil) } },
         transactionUpdates: transactionUpdates
     )
 }

@@ -200,7 +200,7 @@ struct EntitlementAuthorityEvidenceTests {
 
         await authority.processCurrentEntitlements(transactionResults([
             .verified(
-                TransactionFixture(ownershipType: .assignedForTesting, productID: TestProductIdentifier.lifetime.id),
+                TransactionFixture(ownershipType: .assigned, productID: TestProductIdentifier.lifetime.id),
                 mappedTo: .lifetime
             ),
         ]))
@@ -215,7 +215,7 @@ struct EntitlementAuthorityEvidenceTests {
         var personal = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
         var assigned = TransactionFixture(
             id: 2,
-            ownershipType: .assignedForTesting,
+            ownershipType: .assigned,
             productID: TestProductIdentifier.lifetime.id,
             purchaseDate: Date(timeIntervalSince1970: 200)
         )

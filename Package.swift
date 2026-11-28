@@ -5,7 +5,7 @@ import PackageDescription
 let package = Package(
     name: "Entitlements",
     defaultLocalization: "en",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    platforms: [.iOS(.v26), .macOS(.v26), .tvOS(.v26), .watchOS(.v26), .visionOS(.v26)],
     products: [
         .library(name: "Entitlements", targets: ["Entitlements"]),
         .library(name: "EntitlementsUI", targets: ["EntitlementsUI"]),

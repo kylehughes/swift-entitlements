@@ -6,6 +6,7 @@ import Entitlements
 import EntitlementsUI
 import Foundation
 @testable import HostApp
+import os
 import StoreKit
 import StoreKitTest
 import SwiftUI
@@ -546,6 +547,686 @@ struct StoreKitIntegrationTests {
             #expect(cachedSnapshots.last?.hostEntitlements == [])
         }
     }
+
+    @Test("Ordered multi-product lookup preserves caller order and retains loaded products across refresh failure")
+    @MainActor
+    func orderedMultiProductLookupPreservesCallerOrderAndSurvivesRefreshFailure() async throws {
+        try await withStoreKitSession { session in
+            let authority = makeHostAuthority()
+
+            #expect(authority.products(for: [HostProductIdentifier.yearly, .lifetime]).isEmpty)
+            #expect(authority.products(for: [HostProductIdentifier]()).isEmpty)
+
+            await authority.refreshProducts()
+
+            let requestedOrder: [HostProductIdentifier] = [.yearly, .season, .monthly, .lifetime]
+            let orderedProducts = authority.products(for: requestedOrder)
+            #expect(orderedProducts.map(\.id) == requestedOrder.map(\.id))
+            for (identifier, product) in zip(requestedOrder, orderedProducts) {
+                #expect(authority.product(for: identifier)?.id == product.id)
+            }
+
+            let subsetOrder: [HostProductIdentifier] = [.monthly, .yearly]
+            #expect(authority.products(for: subsetOrder).map(\.id) == subsetOrder.map(\.id))
+
+            let duplicateOrder: [HostProductIdentifier] = [.lifetime, .season, .lifetime]
+            #expect(authority.products(for: duplicateOrder).map(\.id) == duplicateOrder.map(\.id))
+
+            #expect(authority.products(for: [HostProductIdentifier]()).isEmpty)
+
+            try await withSimulatedError(
+                .generic(.networkError(URLError(.notConnectedToInternet))),
+                forAPI: .loadProducts,
+                in: session
+            ) {
+                await authority.refreshProducts()
+            }
+
+            #expect(authority.products(for: requestedOrder).map(\.id) == requestedOrder.map(\.id))
+        }
+    }
+
+    @Test("SwiftUI PurchaseAction forwards purchase options unmodified across all overloads")
+    @MainActor
+    func purchaseActionForwardsPurchaseOptionsAcrossOverloads() async throws {
+        try await withStoreKitSession { session in
+            let purchase = try await capturePurchaseAction()
+
+            let productToken = UUID()
+            let productAuthority = await makeLoadedHostAuthority(clearing: session)
+            let productResult = try await purchase(
+                HostProductIdentifier.lifetime,
+                with: productAuthority,
+                options: [.appAccountToken(productToken)]
+            )
+            let productTransaction = try await requireVerifiedAndFinished(
+                productResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(productTransaction.appAccountToken == productToken)
+
+            let productResultToken = UUID()
+            let productResultAuthority = await makeLoadedHostAuthority(clearing: session)
+            let nonThrowingProductResult: EntitlementPurchaseResult = await purchase(
+                HostProductIdentifier.lifetime,
+                with: productResultAuthority,
+                options: [.appAccountToken(productResultToken)]
+            )
+            let nonThrowingProductTransaction = try await requireVerifiedAndFinished(
+                nonThrowingProductResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(nonThrowingProductTransaction.appAccountToken == productResultToken)
+
+            let entitlementToken = UUID()
+            let entitlementAuthority = await makeLoadedHostAuthority(clearing: session)
+            let entitlementResult = try await purchase(
+                HostEntitlement.lifetime,
+                with: entitlementAuthority,
+                options: [.appAccountToken(entitlementToken)]
+            )
+            let entitlementTransaction = try await requireVerifiedAndFinished(
+                entitlementResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(entitlementTransaction.appAccountToken == entitlementToken)
+
+            let entitlementResultToken = UUID()
+            let entitlementResultAuthority = await makeLoadedHostAuthority(clearing: session)
+            let nonThrowingEntitlementResult: EntitlementPurchaseResult = await purchase(
+                HostEntitlement.lifetime,
+                with: entitlementResultAuthority,
+                options: [.appAccountToken(entitlementResultToken)]
+            )
+            let nonThrowingEntitlementTransaction = try await requireVerifiedAndFinished(
+                nonThrowingEntitlementResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(nonThrowingEntitlementTransaction.appAccountToken == entitlementResultToken)
+
+            let featureToken = UUID()
+            let featureAuthority = await makeLoadedHostAuthority(clearing: session)
+            let featureResult = try await purchase(
+                HostFeature.export,
+                with: featureAuthority,
+                options: [.appAccountToken(featureToken)]
+            )
+            let featureTransaction = try await requireVerifiedAndFinished(
+                featureResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(featureTransaction.appAccountToken == featureToken)
+
+            let featureResultToken = UUID()
+            let featureResultAuthority = await makeLoadedHostAuthority(clearing: session)
+            let nonThrowingFeatureResult: EntitlementPurchaseResult = await purchase(
+                HostFeature.export,
+                with: featureResultAuthority,
+                options: [.appAccountToken(featureResultToken)]
+            )
+            let nonThrowingFeatureTransaction = try await requireVerifiedAndFinished(
+                nonThrowingFeatureResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(nonThrowingFeatureTransaction.appAccountToken == featureResultToken)
+
+            let entitlementResolverToken = UUID()
+            let entitlementResolverAuthority = await makeLoadedHostAuthority(clearing: session)
+            let entitlementResolver = Entitled<HostEntitlement, HostEntitlement>.Resolver(
+                entitlementAuthority: entitlementResolverAuthority,
+                value: .lifetime
+            )
+            let entitlementResolverResult = try await purchase(
+                entitlementResolver,
+                options: [.appAccountToken(entitlementResolverToken)]
+            )
+            let entitlementResolverTransaction = try await requireVerifiedAndFinished(
+                entitlementResolverResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(entitlementResolverTransaction.appAccountToken == entitlementResolverToken)
+
+            let entitlementResolverResultToken = UUID()
+            let entitlementResolverResultAuthority = await makeLoadedHostAuthority(clearing: session)
+            let entitlementResultResolver = Entitled<HostEntitlement, HostEntitlement>.Resolver(
+                entitlementAuthority: entitlementResolverResultAuthority,
+                value: .lifetime
+            )
+            let nonThrowingEntitlementResolverResult: EntitlementPurchaseResult = await purchase(
+                entitlementResultResolver,
+                options: [.appAccountToken(entitlementResolverResultToken)]
+            )
+            let nonThrowingEntitlementResolverTransaction = try await requireVerifiedAndFinished(
+                nonThrowingEntitlementResolverResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(nonThrowingEntitlementResolverTransaction.appAccountToken == entitlementResolverResultToken)
+
+            let featureResolverToken = UUID()
+            let featureResolverAuthority = await makeLoadedHostAuthority(clearing: session)
+            let featureResolver = Entitled<HostFeature, HostEntitlement>.Resolver(
+                entitlementAuthority: featureResolverAuthority,
+                value: .export
+            )
+            let featureResolverResult = try await purchase(
+                featureResolver,
+                options: [.appAccountToken(featureResolverToken)]
+            )
+            let featureResolverTransaction = try await requireVerifiedAndFinished(
+                featureResolverResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(featureResolverTransaction.appAccountToken == featureResolverToken)
+
+            let featureResolverResultToken = UUID()
+            let featureResolverResultAuthority = await makeLoadedHostAuthority(clearing: session)
+            let featureResultResolver = Entitled<HostFeature, HostEntitlement>.Resolver(
+                entitlementAuthority: featureResolverResultAuthority,
+                value: .export
+            )
+            let nonThrowingFeatureResolverResult: EntitlementPurchaseResult = await purchase(
+                featureResultResolver,
+                options: [.appAccountToken(featureResolverResultToken)]
+            )
+            let nonThrowingFeatureResolverTransaction = try await requireVerifiedAndFinished(
+                nonThrowingFeatureResolverResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(nonThrowingFeatureResolverTransaction.appAccountToken == featureResolverResultToken)
+        }
+    }
+
+    @Test("hasConfirmedEntitlements starts false and transitions to true only after committed StoreKit reconciliation")
+    @MainActor
+    func hasConfirmedEntitlementsTransitionsOnReconciliationAcrossCachedAndEphemeralAuthorities() async throws {
+        try await withStoreKitSession { session in
+            let purchase = try await capturePurchaseAction()
+
+            var staleCacheWrites: [Set<HostEntitlement>?] = []
+            let cachedAuthority = EntitlementAuthority<HostEntitlement>(
+                configuration: .cached(
+                    loadEntitlements: { [.lifetime] },
+                    storeEntitlements: { staleCacheWrites.append($0) }
+                )
+            )
+            #expect(!cachedAuthority.hasConfirmedEntitlements)
+            #expect(cachedAuthority.has(.lifetime))
+
+            let confirmedWaiter = ObservationWaiter(authority: cachedAuthority) {
+                $0.hasConfirmedEntitlements
+            }
+            await cachedAuthority.refreshEntitlements()
+            try #require(await confirmedWaiter.wait())
+            #expect(cachedAuthority.hasConfirmedEntitlements)
+            #expect(!cachedAuthority.has(.lifetime))
+            #expect(staleCacheWrites.last == Set<HostEntitlement>())
+
+            var unchangedCacheWrites: [Set<HostEntitlement>?] = []
+            let emptyCachedAuthority = EntitlementAuthority<HostEntitlement>(
+                configuration: .cached(
+                    loadEntitlements: { [] },
+                    storeEntitlements: { unchangedCacheWrites.append($0) }
+                )
+            )
+            #expect(!emptyCachedAuthority.hasConfirmedEntitlements)
+            await emptyCachedAuthority.refreshEntitlements()
+            #expect(emptyCachedAuthority.hasConfirmedEntitlements)
+            #expect(unchangedCacheWrites.isEmpty)
+
+            let ephemeralAuthority = EntitlementAuthority<HostEntitlement>()
+            #expect(!ephemeralAuthority.hasConfirmedEntitlements)
+            #expect(ephemeralAuthority.entitlements.hostEntitlements == nil)
+            await ephemeralAuthority.refreshEntitlements()
+            #expect(ephemeralAuthority.hasConfirmedEntitlements)
+            #expect(ephemeralAuthority.entitlements.hostEntitlements == [])
+
+            let disabledAuthority = makeHostAuthority(shouldLoadCurrentEntitlementsFromStoreKit: { false })
+            await disabledAuthority.refreshProducts()
+            await disabledAuthority.refreshEntitlements()
+            #expect(!disabledAuthority.hasConfirmedEntitlements)
+            let disabledPurchase = try await purchase(HostEntitlement.lifetime, with: disabledAuthority)
+            try await requireVerifiedAndFinished(disabledPurchase, productID: HostProductIdentifier.lifetime.id)
+            #expect(disabledAuthority.has(.lifetime))
+            #expect(!disabledAuthority.hasConfirmedEntitlements)
+
+            let postPurchaseAuthority = await makeLoadedHostAuthority(clearing: session)
+            #expect(!postPurchaseAuthority.hasConfirmedEntitlements)
+            let postPurchaseResult = try await purchase(HostEntitlement.lifetime, with: postPurchaseAuthority)
+            try await requireVerifiedAndFinished(postPurchaseResult, productID: HostProductIdentifier.lifetime.id)
+            #expect(postPurchaseAuthority.has(.lifetime))
+            #expect(postPurchaseAuthority.hasConfirmedEntitlements)
+        }
+    }
+
+    @Test("Ownership and expiration provenance reflect cached, non-consumable, auto-renewable, and non-renewing purchases")
+    @MainActor
+    func ownershipAndExpirationProvenanceReflectLiveStoreKitPurchases() async throws {
+        try await withStoreKitSession { session in
+            let purchase = try await capturePurchaseAction()
+
+            let cachedAuthority = makeHostAuthority(cachedEntitlements: .completed(.success([.lifetime])))
+            #expect(cachedAuthority.has(.lifetime))
+            #expect(cachedAuthority.ownershipTypes(for: HostProductIdentifier.lifetime).isEmpty)
+            #expect(cachedAuthority.ownershipTypes(for: HostEntitlement.lifetime).isEmpty)
+            #expect(!cachedAuthority.hasAccess(from: .lifetime, ownership: .purchased))
+            #expect(!cachedAuthority.isFamilyShared(.lifetime))
+            #expect(cachedAuthority.expirationDate(for: .lifetime) == nil)
+
+            let cutoffDuration: TimeInterval = 3_600
+            let authority = makeHostAuthority(
+                nonRenewingSubscriptionExpirationDate: { $0.purchaseDate.addingTimeInterval(cutoffDuration) }
+            )
+            await authority.refreshProducts()
+
+            let lifetimeResult = try await purchase(HostProductIdentifier.lifetime, with: authority)
+            let lifetimeTransaction = try await requireVerifiedAndFinished(
+                lifetimeResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(authority.ownershipTypes(for: HostProductIdentifier.lifetime) == [.purchased])
+            #expect(authority.ownershipTypes(for: HostEntitlement.lifetime) == [.purchased])
+            #expect(authority.hasAccess(from: .lifetime, ownership: .purchased))
+            #expect(!authority.hasAccess(from: .lifetime, ownership: .familyShared))
+            #expect(!authority.isFamilyShared(.lifetime))
+            #expect(authority.expirationDate(for: .lifetime) == nil)
+
+            let monthlyResult = try await purchase(HostProductIdentifier.monthly, with: authority)
+            let monthlyTransaction = try await requireVerifiedAndFinished(
+                monthlyResult,
+                productID: HostProductIdentifier.monthly.id
+            )
+            let expectedMonthlyExpiration = try #require(monthlyTransaction.expirationDate)
+            let monthlyExpiration = try #require(authority.expirationDate(for: .monthly))
+            #expect(authority.ownershipTypes(for: HostProductIdentifier.monthly) == [.purchased])
+            #expect(authority.ownershipTypes(for: HostProductIdentifier.yearly).isEmpty)
+            #expect(authority.ownershipTypes(for: HostEntitlement.pro) == [.purchased])
+            #expect(authority.hasAccess(from: .monthly, ownership: .purchased))
+            #expect(!authority.hasAccess(from: .monthly, ownership: .familyShared))
+            #expect(!authority.hasAccess(from: .yearly, ownership: .purchased))
+            #expect(!authority.isFamilyShared(.pro))
+            #expect(monthlyExpiration == expectedMonthlyExpiration)
+            #expect(monthlyExpiration > monthlyTransaction.purchaseDate)
+            #expect(authority.expirationDate(for: .yearly) == nil)
+
+            let seasonResult = try await purchase(HostProductIdentifier.season, with: authority)
+            let seasonTransaction = try await requireVerifiedAndFinished(
+                seasonResult,
+                productID: HostProductIdentifier.season.id
+            )
+            let expectedSeasonCutoff = seasonTransaction.purchaseDate.addingTimeInterval(cutoffDuration)
+            let seasonExpiration = try #require(authority.expirationDate(for: .season))
+            #expect(authority.ownershipTypes(for: HostProductIdentifier.season) == [.purchased])
+            #expect(authority.ownershipTypes(for: HostEntitlement.season) == [.purchased])
+            #expect(authority.hasAccess(from: .season, ownership: .purchased))
+            #expect(!authority.isFamilyShared(.season))
+            #expect(seasonExpiration == expectedSeasonCutoff)
+            #expect(seasonExpiration > seasonTransaction.purchaseDate)
+
+            try #require(await waitForStoreEntitlement(lifetimeTransaction.productID, present: true))
+            try session.refundTransaction(identifier: UInt(lifetimeTransaction.id))
+            try #require(await waitForStoreEntitlement(lifetimeTransaction.productID, present: false))
+            await authority.refreshEntitlements()
+
+            #expect(authority.ownershipTypes(for: HostProductIdentifier.lifetime).isEmpty)
+            #expect(authority.ownershipTypes(for: HostEntitlement.lifetime).isEmpty)
+            #expect(!authority.hasAccess(from: .lifetime, ownership: .purchased))
+            #expect(!authority.isFamilyShared(.lifetime))
+            #expect(authority.expirationDate(for: .lifetime) == nil)
+            #expect(authority.ownershipTypes(for: HostProductIdentifier.monthly) == [.purchased])
+            #expect(authority.expirationDate(for: .monthly) == expectedMonthlyExpiration)
+            #expect(authority.ownershipTypes(for: HostProductIdentifier.season) == [.purchased])
+            #expect(authority.expirationDate(for: .season) == expectedSeasonCutoff)
+        }
+    }
+
+    @Test("In-flight purchase tracking enters during live purchase, resets on all outcomes, and never flickers for missing products")
+    @MainActor
+    func inFlightPurchaseTrackingTransitionsAndNeverFlickersForMissingProducts() async throws {
+        try await withStoreKitSession { session in
+            let purchase = try await capturePurchaseAction()
+
+            let unloadedAuthority = makeHostAuthority()
+            var unloadedObservationCount = 0
+            let unloadedObservation = unloadedAuthority.observeState { authority in
+                _ = authority.isPurchasing
+                _ = authority.isPurchasing(HostProductIdentifier.lifetime)
+                unloadedObservationCount += 1
+            }
+            defer { unloadedObservation.cancel() }
+            #expect(unloadedObservationCount == 1)
+
+            let missingResult: EntitlementPurchaseResult = await purchase(
+                HostEntitlement.lifetime,
+                with: unloadedAuthority
+            )
+            guard case .failure(.productUnavailable(productName: "Lifetime")) = missingResult else {
+                Issue.record("Expected productUnavailable for unloaded product, got \(missingResult).")
+                return
+            }
+            await #expect {
+                _ = try await purchase(HostProductIdentifier.lifetime, with: unloadedAuthority)
+            } throws: { error in
+                guard case .productUnavailable(productName: HostProductIdentifier.lifetime.id) = error
+                    as? EntitlementPurchaseError
+                else {
+                    return false
+                }
+                return true
+            }
+            #expect(unloadedObservationCount == 1)
+            #expect(!unloadedAuthority.isPurchasing)
+            #expect(!unloadedAuthority.isPurchasing(HostProductIdentifier.lifetime))
+
+            struct InFlightSnapshot {
+                let isPurchasingAny: Bool
+                let isPurchasingProduct: Bool
+                let isPurchasingEntitlement: Bool
+                let isPurchasingFeature: Bool
+                let isPurchasingUnrelatedProduct: Bool
+                let isPurchasingUnrelatedEntitlement: Bool
+            }
+
+            var capturedInFlight: InFlightSnapshot?
+            let authorityReference = AuthorityReference<HostEntitlement>()
+            let authority = makeHostAuthority(
+                shouldLoadCurrentEntitlementsFromStoreKit: {
+                    if let current = authorityReference.authority, current.isPurchasing {
+                        capturedInFlight = InFlightSnapshot(
+                            isPurchasingAny: current.isPurchasing,
+                            isPurchasingProduct: current.isPurchasing(HostProductIdentifier.lifetime),
+                            isPurchasingEntitlement: current.isPurchasing(HostEntitlement.lifetime),
+                            isPurchasingFeature: current.isPurchasing(HostFeature.export),
+                            isPurchasingUnrelatedProduct: current.isPurchasing(HostProductIdentifier.monthly),
+                            isPurchasingUnrelatedEntitlement: current.isPurchasing(HostEntitlement.pro)
+                        )
+                    }
+                    return true
+                }
+            )
+            authorityReference.authority = authority
+            await authority.refreshProducts()
+
+            let didNotifyStart = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking {
+                _ = authority.isPurchasing
+                _ = authority.isPurchasing(HostProductIdentifier.lifetime)
+            } onChange: {
+                didNotifyStart.withLock { $0 = true }
+            }
+
+            let successResult = try await purchase(HostEntitlement.lifetime, with: authority)
+            try await requireVerifiedAndFinished(successResult, productID: HostProductIdentifier.lifetime.id)
+
+            #expect(didNotifyStart.withLock { $0 })
+            let inFlight = try #require(capturedInFlight)
+            #expect(inFlight.isPurchasingAny)
+            #expect(inFlight.isPurchasingProduct)
+            #expect(inFlight.isPurchasingEntitlement)
+            #expect(inFlight.isPurchasingFeature)
+            #expect(!inFlight.isPurchasingUnrelatedProduct)
+            #expect(!inFlight.isPurchasingUnrelatedEntitlement)
+            #expect(!authority.isPurchasing)
+            #expect(!authority.isPurchasing(HostProductIdentifier.lifetime))
+            #expect(!authority.isPurchasing(HostEntitlement.lifetime))
+            #expect(!authority.isPurchasing(HostFeature.export))
+
+            session.clearTransactions()
+
+            let didNotifyCancelStart = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking {
+                _ = authority.isPurchasing
+            } onChange: {
+                didNotifyCancelStart.withLock { $0 = true }
+            }
+            try await withSimulatedError(.generic(.userCancelled), forAPI: .purchase, in: session) {
+                let cancelled = try await purchase(HostEntitlement.lifetime, with: authority)
+                if case .userCancelled = cancelled {
+                    // Expected
+                } else {
+                    Issue.record("Expected .userCancelled, got \(cancelled).")
+                }
+            }
+            #expect(didNotifyCancelStart.withLock { $0 })
+            #expect(!authority.isPurchasing)
+            #expect(!authority.isPurchasing(HostProductIdentifier.lifetime))
+
+            let didNotifyErrorStart = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking {
+                _ = authority.isPurchasing
+            } onChange: {
+                didNotifyErrorStart.withLock { $0 = true }
+            }
+            try await withSimulatedError(.purchase(.productUnavailable), forAPI: .purchase, in: session) {
+                let failure: EntitlementPurchaseResult = await purchase(HostEntitlement.lifetime, with: authority)
+                if case .failure(.storeKit(.purchase(.productUnavailable))) = failure {
+                    // Expected
+                } else {
+                    Issue.record("Expected simulated productUnavailable failure, got \(failure).")
+                }
+            }
+            #expect(didNotifyErrorStart.withLock { $0 })
+            #expect(!authority.isPurchasing)
+            #expect(!authority.isPurchasing(HostProductIdentifier.lifetime))
+
+            session.askToBuyEnabled = true
+            let pendingResult = try await purchase(HostEntitlement.lifetime, with: authority)
+            if case .pending = pendingResult {
+                // Expected
+            } else {
+                Issue.record("Expected .pending, got \(pendingResult).")
+            }
+            #expect(!authority.isPurchasing)
+            #expect(!authority.isPurchasing(HostProductIdentifier.lifetime))
+        }
+    }
+
+    @Test("Typed transaction lookups return verified transactions after purchase and nil before purchase or when unverified")
+    @MainActor
+    func typedTransactionLookupsReturnVerifiedTransactionsAfterPurchase() async throws {
+        try await withStoreKitSession { session in
+            let purchase = try await capturePurchaseAction()
+            let authority = makeHostAuthority()
+            await authority.refreshProducts()
+
+            #expect(await StoreKit.Transaction.latest(for: HostProductIdentifier.lifetime) == nil)
+            #expect(await StoreKit.Transaction.verifiedLatest(for: HostProductIdentifier.lifetime) == nil)
+            #expect(await authority.latestTransaction(for: HostProductIdentifier.lifetime) == nil)
+            #expect(await authority.latestTransaction(for: HostEntitlement.lifetime) == nil)
+            #expect(await authority.latestTransaction(for: HostEntitlement.pro) == nil)
+
+            let lifetimeResult = try await purchase(HostProductIdentifier.lifetime, with: authority)
+            let lifetimeTransaction = try await requireVerifiedAndFinished(
+                lifetimeResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            try #require(await waitForStoreEntitlement(HostProductIdentifier.lifetime.id, present: true))
+
+            let verifiedLatestLifetime = try #require(
+                await StoreKit.Transaction.verifiedLatest(for: HostProductIdentifier.lifetime)
+            )
+            #expect(verifiedLatestLifetime.id == lifetimeTransaction.id)
+            #expect(verifiedLatestLifetime.productID == HostProductIdentifier.lifetime.id)
+
+            let authorityLatestLifetime = try #require(
+                await authority.latestTransaction(for: HostProductIdentifier.lifetime)
+            )
+            #expect(authorityLatestLifetime.id == lifetimeTransaction.id)
+
+            let authorityEntitlementLifetime = try #require(
+                await authority.latestTransaction(for: HostEntitlement.lifetime)
+            )
+            #expect(authorityEntitlementLifetime.id == lifetimeTransaction.id)
+
+            var allLifetimeIDs: [UInt64] = []
+            for await result in StoreKit.Transaction.all(for: HostProductIdentifier.lifetime) {
+                if case let .verified(transaction) = result {
+                    allLifetimeIDs.append(transaction.id)
+                }
+            }
+            #expect(allLifetimeIDs.contains(lifetimeTransaction.id))
+
+            var currentLifetimeIDs: [UInt64] = []
+            for await result in StoreKit.Transaction.currentEntitlements(for: HostProductIdentifier.lifetime) {
+                if case let .verified(transaction) = result {
+                    currentLifetimeIDs.append(transaction.id)
+                }
+            }
+            #expect(currentLifetimeIDs.contains(lifetimeTransaction.id))
+
+            let monthlyResult = try await purchase(HostProductIdentifier.monthly, with: authority)
+            let monthlyTransaction = try await requireVerifiedAndFinished(
+                monthlyResult,
+                productID: HostProductIdentifier.monthly.id
+            )
+            let authorityLatestMonthly = try #require(
+                await authority.latestTransaction(for: HostProductIdentifier.monthly)
+            )
+            #expect(authorityLatestMonthly.id == monthlyTransaction.id)
+            #expect(await authority.latestTransaction(for: HostEntitlement.pro) == nil)
+
+            let yearlyResult = try await purchase(HostProductIdentifier.yearly, with: authority)
+            let yearlyTransaction = try await requireVerifiedAndFinished(
+                yearlyResult,
+                productID: HostProductIdentifier.yearly.id
+            )
+            let authorityLatestPro = try #require(await authority.latestTransaction(for: HostEntitlement.pro))
+            #expect(authorityLatestPro.id == yearlyTransaction.id)
+
+            try await withSimulatedError(.verification(.invalidSignature), forAPI: .verification, in: session) {
+                let seasonPurchase = try await purchase(HostProductIdentifier.season, with: authority)
+                if case .success(.unverified) = seasonPurchase {
+                    // Expected
+                } else {
+                    Issue.record("Expected unverified season purchase under simulated error, got \(seasonPurchase).")
+                }
+                let rawLatest = try #require(await StoreKit.Transaction.latest(for: HostProductIdentifier.season))
+                if case .unverified = rawLatest {
+                    // Expected
+                } else {
+                    Issue.record("Expected unverified latest transaction under simulated error, got \(rawLatest).")
+                }
+                #expect(await StoreKit.Transaction.verifiedLatest(for: HostProductIdentifier.season) == nil)
+                #expect(await authority.latestTransaction(for: HostProductIdentifier.season) == nil)
+                #expect(await authority.latestTransaction(for: HostEntitlement.season) == nil)
+            }
+        }
+    }
+
+    @Test("EntitlementCapability evaluation and ephemeral authorities work end-to-end against live StoreKit")
+    @MainActor
+    func capabilityEvaluationAndEphemeralAuthoritiesWorkEndToEnd() async throws {
+        try await withStoreKitSession { session in
+            let purchase = try await capturePurchaseAction()
+
+            let defaultAuthority = EntitlementAuthority<HostEntitlement>()
+            #expect(defaultAuthority.entitlements.hostEntitlements == nil)
+            #expect(!defaultAuthority.hasConfirmedEntitlements)
+            #expect(defaultAuthority.value(for: HostQuotaCapability.exportLimit) == 10)
+            #expect(defaultAuthority.value(for: HostBetaQuotaCapability.exportLimit) == 10)
+            #expect(defaultAuthority.value(for: HostBetaQuotaCapability.exportLimit, given: true) == 500)
+
+            await defaultAuthority.start()
+            defer { defaultAuthority.stop() }
+            #expect(defaultAuthority.isStarted)
+            #expect(defaultAuthority.hasConfirmedEntitlements)
+            #expect(defaultAuthority.entitlements.hostEntitlements == [])
+            #expect(defaultAuthority.product(for: HostProductIdentifier.lifetime)?.id == HostProductIdentifier.lifetime.id)
+            #expect(defaultAuthority.value(for: HostQuotaCapability.exportLimit) == 10)
+
+            let monthlyResult = try await purchase(HostProductIdentifier.monthly, with: defaultAuthority)
+            try await requireVerifiedAndFinished(monthlyResult, productID: HostProductIdentifier.monthly.id)
+            #expect(defaultAuthority.has(.pro))
+            #expect(defaultAuthority.value(for: HostQuotaCapability.exportLimit) == 1_000)
+
+            let lifetimeResult = try await purchase(HostProductIdentifier.lifetime, with: defaultAuthority)
+            let lifetimeTransaction = try await requireVerifiedAndFinished(
+                lifetimeResult,
+                productID: HostProductIdentifier.lifetime.id
+            )
+            #expect(defaultAuthority.has(.lifetime))
+            #expect(defaultAuthority.value(for: HostQuotaCapability.exportLimit) == 10_000)
+            #expect(defaultAuthority.value(for: HostBetaQuotaCapability.exportLimit, given: false) == 10_000)
+            #expect(defaultAuthority.value(for: HostBetaQuotaCapability.exportLimit, given: true) == 10_000)
+
+            try #require(await waitForStoreEntitlement(lifetimeTransaction.productID, present: true))
+            let refundWaiter = ObservationWaiter(authority: defaultAuthority) {
+                $0.value(for: HostQuotaCapability.exportLimit) == 1_000
+            }
+            try session.refundTransaction(identifier: UInt(lifetimeTransaction.id))
+            try #require(await waitForStoreEntitlement(lifetimeTransaction.productID, present: false))
+            await defaultAuthority.refreshEntitlements()
+            try #require(await refundWaiter.wait())
+            #expect(defaultAuthority.value(for: HostQuotaCapability.exportLimit) == 1_000)
+
+            defaultAuthority.stop()
+            session.clearTransactions()
+
+            let ephemeralAuthority = EntitlementAuthority<HostEntitlement>(
+                configuration: .ephemeral(
+                    nonRenewingSubscriptionExpirationDate: { $0.purchaseDate.addingTimeInterval(3_600) }
+                )
+            )
+            #expect(ephemeralAuthority.entitlements.hostEntitlements == nil)
+            #expect(!ephemeralAuthority.hasConfirmedEntitlements)
+            #expect(ephemeralAuthority.value(for: HostQuotaCapability.exportLimit) == 10)
+
+            await ephemeralAuthority.refreshProducts()
+            let seasonResult = try await purchase(HostProductIdentifier.season, with: ephemeralAuthority)
+            try await requireVerifiedAndFinished(seasonResult, productID: HostProductIdentifier.season.id)
+            #expect(ephemeralAuthority.has(.season))
+            #expect(ephemeralAuthority.hasConfirmedEntitlements)
+            #expect(ephemeralAuthority.value(for: HostQuotaCapability.exportLimit) == 100)
+            #expect(ephemeralAuthority.expirationDate(for: .season) != nil)
+        }
+    }
+
+    @Test("Started authority passively records live subscription status updates when StoreKit emits them")
+    @MainActor
+    func startedAuthorityObservesLiveSubscriptionStatusUpdates() async throws {
+        try await withStoreKitSession { session in
+            let purchase = try await capturePurchaseAction()
+            let authority = makeHostAuthority()
+            #expect(authority.subscriptionStatuses.isEmpty)
+            #expect(authority.subscriptionStatus(for: HostProductIdentifier.monthly) == nil)
+            #expect(authority.subscriptionStatus(for: HostEntitlement.pro) == nil)
+
+            await authority.start()
+            defer { authority.stop() }
+
+            let subscribedStatusWaiter = ObservationWaiter(authority: authority) {
+                $0.subscriptionStatus(for: HostProductIdentifier.monthly) != nil
+            }
+            let purchaseResult = try await purchase(HostProductIdentifier.monthly, with: authority)
+            let transaction = try await requireVerifiedAndFinished(
+                purchaseResult,
+                productID: HostProductIdentifier.monthly.id
+            )
+            try #require(await waitForStoreEntitlement(HostProductIdentifier.monthly.id, present: true))
+
+            try #require(await subscribedStatusWaiter.wait())
+            let status = try #require(authority.subscriptionStatus(for: HostProductIdentifier.monthly))
+            #expect(status.productIdentifier == .monthly)
+            #expect(status.entitlement == .pro)
+            #expect(status.state == .subscribed)
+            #expect(status.willAutoRenew == true)
+            #expect(status.autoRenewPreference == .monthly)
+            #expect(!status.isInBillingGracePeriod)
+            #expect(!status.isPendingRenewalChange)
+            #expect(authority.subscriptionStatus(for: HostEntitlement.pro) == status)
+
+            let autoRenewOffWaiter = ObservationWaiter(authority: authority) {
+                $0.subscriptionStatus(for: HostProductIdentifier.monthly)?.willAutoRenew == false
+            }
+            try session.disableAutoRenewForTransaction(identifier: UInt(transaction.id))
+            try #require(await autoRenewOffWaiter.wait())
+            let updatedStatus = try #require(authority.subscriptionStatus(for: HostProductIdentifier.monthly))
+            #expect(updatedStatus.willAutoRenew == false)
+            #expect(updatedStatus.state == .subscribed)
+            #expect(!updatedStatus.isInBillingGracePeriod)
+            #expect(!updatedStatus.isPendingRenewalChange)
+            #expect(authority.subscriptionStatus(for: HostEntitlement.pro) == updatedStatus)
+        }
+    }
 }
 
 let unmappedHostProductID = "com.example.entitlements.host.unmapped"
@@ -603,6 +1284,42 @@ enum HostFeature: EntitlementFeature {
         case .export: .init(preferredEntitlement: .lifetime, entitlements: [.pro])
         case .sync: .init(.pro)
         }
+    }
+}
+
+enum HostQuotaCapability: EntitlementCapability {
+    typealias Entitlement = HostEntitlement
+
+    case exportLimit
+
+    func value(for entitlements: Set<HostEntitlement>) -> Int {
+        if entitlements.contains(.lifetime) {
+            return 10_000
+        }
+        if entitlements.contains(.pro) {
+            return 1_000
+        }
+        if entitlements.contains(.season) {
+            return 100
+        }
+        return 10
+    }
+}
+
+enum HostBetaQuotaCapability: EntitlementCapability {
+    typealias Entitlement = HostEntitlement
+
+    case exportLimit
+
+    func value(for entitlements: Set<HostEntitlement>) -> Int {
+        value(for: entitlements, given: false)
+    }
+
+    func value(for entitlements: Set<HostEntitlement>, given isBetaTester: Bool) -> Int {
+        if entitlements.contains(.lifetime) {
+            return 10_000
+        }
+        return isBetaTester ? 500 : 10
     }
 }
 
@@ -694,6 +1411,11 @@ func withSimulatedError<API: FailableStoreKitAPI>(
 func capturePurchaseAction() async throws -> PurchaseAction {
     try #require(await waitForState(true) { StoreKitHostApp.purchaseAction != nil })
     return try #require(StoreKitHostApp.purchaseAction)
+}
+
+@MainActor
+final class AuthorityReference<Entitlement: StoreEntitlement> {
+    weak var authority: EntitlementAuthority<Entitlement>?
 }
 
 @MainActor

@@ -12,11 +12,11 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
-      - name: Select Xcode 26.4.1
-        run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
+      - name: Verify Xcode version
+        run: xcodebuild -version
       - name: Build
         run: swift build
       - name: Test (macOS)

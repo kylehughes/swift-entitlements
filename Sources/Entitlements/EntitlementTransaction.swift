@@ -45,6 +45,9 @@ package protocol EntitlementTransaction: Sendable {
     /// A refund or refund reversal re-signs a transaction without changing its identifier or purchase date.
     var signedDate: Date { get }
 
+    /// The subscription group identifier for auto-renewable subscriptions, or `nil` for other product types.
+    var subscriptionGroupID: String? { get }
+
     /// Tells the App Store the transaction's content has been delivered.
     func finish() async
 }

@@ -8,31 +8,35 @@ repository. `AGENTS.md` is a symlink to this file, so update `CLAUDE.md` when ch
 ### Repository
 
 This is the Swift Package Manager repository for `Entitlements`, a small StoreKit entitlement library. It contains the
-core entitlement model, SwiftUI and UIKit conveniences, localized UI strings, and Swift Testing coverage.
+core entitlement model, SwiftUI, UIKit, and AppKit conveniences, localized UI strings, and Swift Testing coverage.
 
 ### Project
 
 - **Package Name**: `Entitlements`
 - **Swift Version**: 6.3
-- **Minimum Platforms**: iOS 26.0, macOS 26.0
-- **IDE**: Xcode 26.4 (CI uses Xcode 26.4.1)
+- **Minimum Platforms**: iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0
+- **IDE**: Xcode 27 (CI runs on GitHub's `xcode-27` runner)
 - **Shell**: zsh
 - **Test Framework**: Swift Testing
 
 ### Product
 
 Entitlements provides a type-safe layer between StoreKit transactions and app feature access. Apps define product
-identifier, entitlement, and feature types. The package loads StoreKit products, resolves transactions, observes
-updates, caches launch state through app-owned closures, and exposes entitlement state to SwiftUI, UIKit, AppKit, and
-`@Observable` consumers.
+identifier, entitlement, feature, and capability types. The package loads StoreKit products, resolves transactions,
+observes updates, caches launch state through app-owned closures, and exposes entitlement state to SwiftUI, UIKit,
+AppKit, and `@Observable` consumers.
 
 ### Dependencies
 
-- **StoreKit**: Product loading, purchases, transaction updates, and restore/sync behavior.
-- **SwiftUI**: `EntitlementsUI` property wrappers, modifiers, purchase helpers, and `ProductView` conveniences.
-- **UIKit**: `EntitlementsUI` iOS/iPadOS (non-Catalyst) purchase, localized alert, and subscription management helpers.
-- **Observation**: `EntitlementAuthority` is `@Observable`. UIKit observes authority reads automatically in iOS 26 update
-  passes such as `updateProperties()` and `updateContentUnavailableConfiguration(using:)`.
+- **StoreKit**: Product loading, purchases, transaction updates, subscription status updates, and restore/sync behavior.
+- **SwiftUI**: `EntitlementsUI` property wrappers, modifiers, purchase helpers, and `ProductView`, `StoreView`, and
+  `SubscriptionStoreView` conveniences.
+- **UIKit**: `EntitlementsUI` iOS/iPadOS (non-Catalyst) purchase, localized alert, and subscription management helpers,
+  plus iOS/visionOS `UIWindowScene` refund request helpers.
+- **AppKit**: `EntitlementsUI` native macOS purchase, localized `NSAlert`, and `NSViewController` refund request
+  helpers.
+- **Observation**: `EntitlementAuthority` is `@Observable`. UIKit observes authority reads automatically in iOS 26
+  update passes such as `updateProperties()` and `updateContentUnavailableConfiguration(using:)`.
 - **AsyncResult**: Loading state for entitlements and products.
 
 ## Responsibilities
@@ -41,12 +45,21 @@ Reduce cognitive load and keep the public surface app-shaped. The package exists
 entitlements rather than raw StoreKit product strings.
 
 Prefer type-system constraints over runtime checks. `StoreProductIdentifier`, `StoreEntitlement`,
-`EntitlementFeature`, and `EntitlementRequirement` should make invalid or drifting product and feature relationships
-difficult to represent.
+`EntitlementFeature`, `EntitlementCapability`, and `EntitlementRequirement` should make invalid or drifting product and
+feature relationships difficult to represent.
 
 Keep StoreKit policy app-owned. This package must not choose persistence, logging, subscription grouping strategy,
-receipt validation, server policy, or product configuration. Expose hooks and stable semantics, and leave app decisions to
-the app.
+receipt validation, server policy, or product configuration. Expose hooks and stable semantics, and leave app decisions
+to the app.
+
+The following are intentionally excluded by design:
+
+- **Built-in persistence**: Apps own cache storage via `.cached(...)` or opt out with `.ephemeral(...)` /
+  `EntitlementAuthority()`.
+- **Stock paywall UI**: `EntitlementsUI` provides thin typed wrappers over StoreKit's native views and purchase actions,
+  not opinionated paywall screens.
+- **Consumables**: `Transaction.currentEntitlements` never surfaces consumables; `EntitlementAuthority` skips them
+  without granting or finishing them.
 
 ## Repository Structure
 
@@ -75,43 +88,71 @@ AppKit. The target exposes these main types.
 - `StoreEntitlement`: Domain-specific access granted by StoreKit transactions.
 - `EntitlementRequirement`: A checked relationship between unlocking entitlements and the preferred purchase option.
 - `EntitlementFeature`: Feature-level access expressed in terms of entitlements, with optional non-StoreKit conditions.
+- `EntitlementCapability`: Valued capability (such as a quota, limit, or tier) derived from active StoreKit
+  entitlements, with an optional `AlternativeCondition`, evaluated via `EntitlementAuthority.value(for:)` and
+  `value(for:given:)`.
+- `EntitlementSubscriptionStatus`: Passively observed subscription renewal snapshot tracked per subscription group and
+  ownership type (projected by product identifier), exposing `ownershipType`, `subscriptionGroupID`,
+  `isInBillingGracePeriod`, `isPendingRenewalChange`, and typed `autoRenewPreference` (for `String`-backed
+  `RawRepresentable` product identifiers).
 - `EntitlementAuthority`: A `@MainActor`, `@Observable` runtime authority for products, entitlements, lifecycle, and
-  transaction processing. `hasPurchased(_:)` reports which of the person's own purchases (`.purchased` ownership)
-  currently grant access, derived from the same per-product support that drives entitlements.
+  transaction processing. Provides `EntitlementAuthority()` convenience init (ephemeral), O(1) `product(for:)` and
+  ordered `products(for:)` lookups, `hasConfirmedEntitlements`, provenance queries (`hasPurchased(_:)`,
+  `ownershipTypes(for:)`, `hasAccess(from:ownership:)`, `isFamilyShared(_:)`, `expirationDate(for:)`), passive
+  `subscriptionStatuses` / `subscriptionStatus(for:)`, in-flight purchase tracking (`isPurchasing`,
+  `isPurchasing(_:)`), and `latestTransaction(for:)`.
 - `EntitlementAuthorityConfiguration`: App-owned closures for caching, logging, StoreKit loading policy, App Store sync,
-  and non-renewing subscription cutoffs. `EntitlementAuthorityConfiguration.cached(...)` is a factory for apps that
-  cache entitlements as an optional `Set`.
+  and non-renewing subscription cutoffs. Provides `.cached(...)` for optional `Set` caches and `.ephemeral(...)` for
+  zero-persistence setups.
+- `Transaction` extensions: Typed `Transaction.all(for:)`, `Transaction.currentEntitlements(for:)`,
+  `Transaction.latest(for:)`, and `Transaction.verifiedLatest(for:)`.
 - `EntitlementAuthorityObservation`: A cancellable manual Observation bridge for non-SwiftUI consumers.
 
 ### EntitlementsUI
 
-`EntitlementsUI` builds on the core target and may import SwiftUI, StoreKit UI APIs, and UIKit (under
-`#if os(iOS) && !targetEnvironment(macCatalyst)`). Keep UI conveniences thin. They should translate typed package values
-into native StoreKit, SwiftUI, and UIKit APIs without adding app policy. The target exposes these main surfaces.
+`EntitlementsUI` builds on the core target and may import SwiftUI, StoreKit UI APIs, UIKit (under
+`#if os(iOS) && !targetEnvironment(macCatalyst)`, or `#if os(iOS) || os(visionOS)` for
+`Transaction.beginRefundRequest`), and AppKit (under `#if os(macOS)`). Keep UI conveniences thin. They should translate
+typed package values into native StoreKit, SwiftUI, UIKit, and AppKit APIs without adding app policy. The target
+exposes these main surfaces.
 
 - `@EntitledFeature`: Resolves features from the SwiftUI environment.
 - `@Entitled`: Resolves entitlements or features from the SwiftUI environment and provides the low-level generic
   resolver.
+- `@EntitledCapability`: Resolves valued `EntitlementCapability` types from the SwiftUI environment.
 - `View.entitlementAuthority(_:)`: Installs an authority and starts and stops it with the view's lifecycle.
 - `View.previewEntitlementAuthority(...)`: `#if DEBUG` modifiers that install a preview, locked, or unlocked authority
   without starting StoreKit observation.
 - `View.animation(onPurchaseOf:)`: Animates entitlement state changes for an `@EntitledFeature` or `@Entitled` resolver.
 - `View.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)`: Presents the system subscription management sheet
-  for a typed subscription group identifier. Compiles for iOS, iPadOS, and Mac Catalyst, and is unavailable on native
-  macOS, tvOS, and watchOS despite the package's macOS 26 minimum.
-- `ProductView(for:)`: Typed StoreKit product view initializers for entitlements, features, and resolvers.
-- `PurchaseAction` extensions: Typed SwiftUI purchase helpers that process purchase results through the authority via
-  the shared internal `EntitlementPurchase` executor.
-- `EntitlementAuthority.purchase(_:confirmIn:options:)`: Scene- and view-controller-aware typed UIKit purchase helpers
-  (iOS/iPadOS non-Catalyst) sharing `EntitlementPurchase` with `PurchaseAction`.
+  for a typed subscription group identifier. Compiles for iOS, iPadOS, Mac Catalyst, and visionOS, and is unavailable on
+  native macOS, tvOS, and watchOS.
+- `ProductView(for:)`: Typed StoreKit product view initializers for entitlements, features, resolvers, and product
+  identifiers.
+- `StoreView(for:)`: Typed StoreKit store view initializers for collections of `StoreProductIdentifier`.
+- `SubscriptionStoreView(groupID:visibleRelationships:)` / `SubscriptionStoreView(productIdentifiers:)`: Typed StoreKit
+  subscription store view initializers (with optional `marketingContent:`).
+- `PurchaseAction` extensions: Typed SwiftUI purchase helpers (all 10 overloads accept `options:`) across all five
+  platforms (including visionOS), processing purchase results and tracking `isPurchasing` through the shared internal
+  `EntitlementPurchase` executor.
+- `EntitlementAuthority.purchase(_:confirmIn:options:)`: Typed purchase helpers sharing `EntitlementPurchase` with
+  `PurchaseAction`: `UIViewController` and `some UIScene` on iOS/iPadOS (non-Catalyst), and `NSWindow` on native macOS.
 - `EntitlementPurchaseError` / `EntitlementPurchaseResult` (with `Result.error` for
-  `Failure == EntitlementPurchaseError`): Typed purchase failure and result types for the SwiftUI and UIKit purchase
-  helpers.
+  `Failure == EntitlementPurchaseError`): Typed purchase failure and result types for the SwiftUI, UIKit, and AppKit
+  purchase helpers.
 - `View.purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
 - `UIAlertController.purchaseError(...)` / `UIViewController.presentPurchaseError(...)`: Localized UIKit alert builders
   and presentation helpers (iOS/iPadOS non-Catalyst) backed by `Localizable.xcstrings`.
+- `NSAlert.purchaseError(...)`: Localized AppKit alert builders (native macOS) backed by `Localizable.xcstrings`.
 - `AppStore.showManageSubscriptions(in:subscriptionGroupID:)`: Typed `UIWindowScene` subscription management helper
   (iOS/iPadOS non-Catalyst).
+- `Transaction.beginRefundRequest(for:in:)`: Typed refund request helper taking a `UIWindowScene` on iOS/visionOS or an
+  `NSViewController` on native macOS, returning `nil` without presenting UI when no verified transaction exists.
+- `View.offerCodeRedemption(isPresented:options:with:onCompletion:)` /
+  `EntitlementAuthority.presentOfferCodeRedeemSheet(from:options:)`: `@available(iOS 27.0, macOS 27.0, macCatalyst 27.0, visionOS 27.0, *)`
+  offer-code redemption helpers (taking `UIViewController` on iOS/Mac Catalyst/visionOS or `NSWindow` on native macOS)
+  that forward to StoreKit's OS 27 APIs and await `EntitlementAuthority.process(_:)` on the redeemed
+  `VerificationResult<Transaction>`.
 
 ### Tests
 
@@ -161,7 +202,8 @@ xcodebuild test \
 ```
 
 Runs the package unit tests on the iOS Simulator, including iOS-only SwiftUI and UIKit APIs such as
-`manageSubscriptionsSheet`, `EntitlementAuthority.purchase(_:confirmIn:options:)`, and `UIAlertController.purchaseError`.
+`manageSubscriptionsSheet`, `EntitlementAuthority.purchase(_:confirmIn:options:)`, and
+`UIAlertController.purchaseError`.
 
 ```sh
 xcodebuild test \
@@ -184,7 +226,7 @@ transaction processing, or UIKit integration.
 
 Use `git diff --check` before committing documentation or source edits.
 
-CI runs on `macos-26` with Xcode 26.4.1 for pushes to `main` and every pull request through `.github/workflows/ci.yml`.
+CI runs on GitHub's `xcode-27` runner for pushes to `main` and every pull request through `.github/workflows/ci.yml`.
 It runs `swift build`, `swift test --enable-code-coverage`, `swift test -c release`, the `Entitlements-Package` scheme
 on iOS Simulator with `-enableCodeCoverage YES`, and the `StoreKitHost` scheme on iOS Simulator with
 `-parallel-testing-enabled NO`.
@@ -221,10 +263,13 @@ the unlocking set.
 
 ### Observation
 
-`EntitlementAuthority` is `@Observable` and `@MainActor`. It commits `entitlements` and `hasPurchased(_:)` together
-from one snapshot so observers never see a mixed state, while tracking Observation changes on separate key paths so
-attribution-only updates do not invalidate entitlement-only observers (and vice versa) and observers reading both fire
-once when both change.
+`EntitlementAuthority` is `@Observable` and `@MainActor`. It commits `entitlements`, `hasConfirmedEntitlements`,
+`hasPurchased(_:)`, product ownership (`ownershipTypes(for productIdentifier:)`, `hasAccess(from:ownership:)`),
+entitlement ownership (`ownershipTypes(for entitlement:)`, `isFamilyShared(_:)`), and product expiration
+(`expirationDate(for:)`) together from one snapshot so observers never see a mixed state, while tracking Observation
+changes on separate key paths so updates to one domain do not invalidate observers of another and observers reading
+multiple domains fire once when several change. `subscriptionStatuses` and `isPurchasing` / `isPurchasing(_:)` each
+participate in Observation on their own independent key paths.
 
 For UIKit on iOS 26 and later, prefer native update passes by reading authority state from
 `UIView.updateProperties()`, `UIViewController.updateProperties()`, `updateContentUnavailableConfiguration(using:)`, or
@@ -248,8 +293,8 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
   finish them.
 - Track purchase support per product identifier and ownership type. Revocation withdraws only the affected purchase
   source's support, preserving access from other products or ownership types. Defer removals until reconciliation when
-  StoreKit loading is enabled. `hasPurchased(_:)` counts only `.purchased` ownership. Never reference `.assigned`
-  directly, since CI's Xcode 26.4.1 SDK predates it.
+  StoreKit loading is enabled. `hasPurchased(_:)` counts only `.purchased` ownership (not `.familyShared` or
+  `.assigned`).
 - Order distinct purchases by `purchaseDate` and revisions of one transaction by `signedDate`. Keep the latest accepted
   evidence for each source, including explicit withdrawals and omission by a completed reconciliation, so an older or
   equal replay never undoes a refund or restores omitted evidence. Only a verified `Transaction.currentEntitlements`
@@ -283,30 +328,37 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
   so an older load completing late never replaces a newer applied result, while a cancelled or unfinished newer load
   does not block an older one.
 - While started, the authority observes `Transaction.updates` and `Product.SubscriptionInfo.Status.updates`. Status
-  changes, such as a billing grace period ending, trigger reconciliation inside the observer task. Cancelling the task
-  awaiting `start()` cancels its initial refreshes while both observers keep running until `stop()` is called or the
-  authority is deallocated. `stop()` cancels both observer tasks (including any reconciliation running inside them)
-  without cancelling caller-initiated refreshes or already-begun startup refreshes, and a reentrant `stop()` before
-  startup refreshes begin skips them.
-- Failed or in-progress entitlement state is not entitled.
+  changes, such as a billing grace period ending, passively populate `subscriptionStatuses` (keyed by product identifier
+  with zero extra StoreKit IPC calls) and trigger reconciliation inside the observer task. Cancelling the task awaiting
+  `start()` cancels its initial refreshes while both observers keep running until `stop()` is called or the authority is
+  deallocated. `stop()` cancels both observer tasks (including any reconciliation running inside them) without
+  cancelling caller-initiated refreshes or already-begun startup refreshes, and a reentrant `stop()` before startup
+  refreshes begin skips them.
+- `hasConfirmedEntitlements` starts `false` and transitions to `true` only when a StoreKit reconciliation commits a
+  completed snapshot, without triggering `storeCachedEntitlements` when the entitlement set is unchanged.
+- `expirationDate(for:)` reports the transaction's `expirationDate` for auto-renewable subscriptions (even during
+  billing grace, completely separate from non-renewing cutoff enforcement) and the app-supplied cutoff for non-renewing
+  subscriptions.
+- Failed or in-progress entitlement state is not entitled (and evaluates capabilities with an empty entitlement set).
 - Debug `locked` and `unlocked` authorities stay behind `#if DEBUG`.
 
 ### SwiftUI
 
-Install exactly one matching `EntitlementAuthority` in the SwiftUI environment before reading `@Entitled` or
-`@EntitledFeature`.
+Install exactly one matching `EntitlementAuthority` in the SwiftUI environment before reading `@Entitled`,
+`@EntitledFeature`, or `@EntitledCapability`.
 
 Use `.entitlementAuthority(authority)` when a view owns lifecycle. It starts the authority when the view appears and
 stops it when the view disappears. A visible authority replacement stops the old authority before starting the new one
-without replacing the content's identity. Give each authority exactly one lifecycle owner. Use `.environment(authority)`
-only when lifecycle is managed somewhere else. Use `.previewEntitlementAuthority(...)` in previews so StoreKit observation
-never starts outside a running app.
+without replacing the content's identity. Give each authority exactly one lifecycle owner. Use `.environment(authority)` only when lifecycle is managed somewhere else. Use `.previewEntitlementAuthority(...)`
+in previews so StoreKit observation never starts outside a running app.
 
 Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep UIKit conveniences in
-`Sources/EntitlementsUI/Extensions/UIKit/` gated with `#if os(iOS) && !targetEnvironment(macCatalyst)`. Keep StoreKit
-helpers in `Sources/EntitlementsUI/Extensions/StoreKit/`, gating UIKit-dependent helpers with the same
-`#if os(iOS) && !targetEnvironment(macCatalyst)` guard. Standard library conveniences (such as `Result+Error.swift`) live
-in `Sources/EntitlementsUI/Extensions/Standard Library/`.
+`Sources/EntitlementsUI/Extensions/UIKit/` gated with `#if os(iOS) && !targetEnvironment(macCatalyst)`. Keep AppKit
+conveniences in `Sources/EntitlementsUI/Extensions/AppKit/` gated with `#if os(macOS)`. Keep StoreKit helpers in
+`Sources/EntitlementsUI/Extensions/StoreKit/`, gating platform-specific helpers with
+`#if os(iOS) && !targetEnvironment(macCatalyst)`, `#if os(iOS) || os(visionOS)`, or `#if os(macOS)` as required by
+StoreKit. Standard library conveniences (such as `Result+Error.swift`) live in
+`Sources/EntitlementsUI/Extensions/Standard Library/`.
 
 ### Localization
 

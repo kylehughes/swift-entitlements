@@ -17,9 +17,22 @@ enum EntitlementPurchase {
             throw .productUnavailable(productName: productName)
         }
         return try await perform(
-            { try await purchase(product) },
+            for: productIdentifier,
+            with: entitlementAuthority,
+            perform: { try await purchase(product) },
             processingWith: { await entitlementAuthority.process($0) }
         )
+    }
+
+    static func perform<Entitlement>(
+        for productIdentifier: Entitlement.ProductIdentifier,
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        perform purchase: () async throws -> Product.PurchaseResult,
+        processingWith process: (Product.PurchaseResult) async -> Void
+    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
+        entitlementAuthority.beginPurchase(for: productIdentifier.id)
+        defer { entitlementAuthority.endPurchase(for: productIdentifier.id) }
+        return try await perform(purchase, processingWith: process)
     }
 
     static func perform(

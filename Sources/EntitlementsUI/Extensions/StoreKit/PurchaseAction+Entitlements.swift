@@ -20,14 +20,16 @@ extension PurchaseAction {
     /// updates authority state.
     ///
     /// - Parameter resolver: The feature resolver whose preferred entitlement and authority back the purchase.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
     ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func callAsFunction<Value, Entitlement>(
-        _ resolver: Entitled<Value, Entitlement>.Resolver
+        _ resolver: Entitled<Value, Entitlement>.Resolver,
+        options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult where Value: EntitlementFeature<Entitlement> {
         do {
-            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
+            return .success(try await self(resolver.value, with: resolver.entitlementAuthority, options: options))
         } catch {
             return .failure(error)
         }
@@ -47,14 +49,16 @@ extension PurchaseAction {
     /// path updates authority state.
     ///
     /// - Parameter resolver: The feature resolver whose preferred entitlement and authority back the purchase.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in the authority or the purchase throws an
     ///   error other than `StoreKitError.userCancelled`.
     public func callAsFunction<Value, Entitlement>(
-        _ resolver: Entitled<Value, Entitlement>.Resolver
+        _ resolver: Entitled<Value, Entitlement>.Resolver,
+        options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Value: EntitlementFeature<Entitlement> {
-        try await self(resolver.value, with: resolver.entitlementAuthority)
+        try await self(resolver.value, with: resolver.entitlementAuthority, options: options)
     }
 
     /// Purchases the preferred product for an entitlement resolver and returns the outcome as an
@@ -69,14 +73,16 @@ extension PurchaseAction {
     /// `StoreKitError.userCancelled`) return `.failure`. Neither failure path updates authority state.
     ///
     /// - Parameter resolver: The entitlement resolver whose preferred product and authority back the purchase.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
     ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     public func callAsFunction<Entitlement>(
-        _ resolver: Entitled<Entitlement, Entitlement>.Resolver
+        _ resolver: Entitled<Entitlement, Entitlement>.Resolver,
+        options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
         do {
-            return .success(try await self(resolver.value, with: resolver.entitlementAuthority))
+            return .success(try await self(resolver.value, with: resolver.entitlementAuthority, options: options))
         } catch {
             return .failure(error)
         }
@@ -94,14 +100,16 @@ extension PurchaseAction {
     /// Neither failure path updates authority state.
     ///
     /// - Parameter resolver: The entitlement resolver whose preferred product and authority back the purchase.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in the authority or the purchase throws an
     ///   error other than `StoreKitError.userCancelled`.
     public func callAsFunction<Entitlement>(
-        _ resolver: Entitled<Entitlement, Entitlement>.Resolver
+        _ resolver: Entitled<Entitlement, Entitlement>.Resolver,
+        options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
-        try await self(resolver.value, with: resolver.entitlementAuthority)
+        try await self(resolver.value, with: resolver.entitlementAuthority, options: options)
     }
 
     /// Purchases the preferred product for a feature's preferred entitlement and returns the outcome as an
@@ -119,16 +127,18 @@ extension PurchaseAction {
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
     ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
         _ feature: some EntitlementFeature<Entitlement>,
-        with entitlementAuthority: EntitlementAuthority<Entitlement>
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult {
         do {
-            return .success(try await self(feature, with: entitlementAuthority))
+            return .success(try await self(feature, with: entitlementAuthority, options: options))
         } catch {
             return .failure(error)
         }
@@ -149,6 +159,7 @@ extension PurchaseAction {
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in `entitlementAuthority` or the purchase
@@ -156,9 +167,14 @@ extension PurchaseAction {
     @inlinable
     public func callAsFunction<Entitlement>(
         _ feature: some EntitlementFeature<Entitlement>,
-        with entitlementAuthority: EntitlementAuthority<Entitlement>
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult {
-        try await self(feature.entitlementRequirement.preferredEntitlement, with: entitlementAuthority)
+        try await self(
+            feature.entitlementRequirement.preferredEntitlement,
+            with: entitlementAuthority,
+            options: options
+        )
     }
 
     /// Purchases the preferred product for an entitlement and returns the outcome as an `EntitlementPurchaseResult`.
@@ -174,16 +190,18 @@ extension PurchaseAction {
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
     ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
         _ entitlement: Entitlement,
-        with entitlementAuthority: EntitlementAuthority<Entitlement>
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
         do {
-            return .success(try await self(entitlement, with: entitlementAuthority))
+            return .success(try await self(entitlement, with: entitlementAuthority, options: options))
         } catch {
             return .failure(error)
         }
@@ -203,6 +221,7 @@ extension PurchaseAction {
     /// - Parameter entitlement: The entitlement whose preferred product is purchased.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in `entitlementAuthority` or the purchase
@@ -210,12 +229,14 @@ extension PurchaseAction {
     @inlinable
     public func callAsFunction<Entitlement>(
         _ entitlement: Entitlement,
-        with entitlementAuthority: EntitlementAuthority<Entitlement>
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         try await purchaseProduct(
             entitlement.preferredProductIdentifier,
             with: entitlementAuthority,
-            productName: entitlement.title
+            productName: entitlement.title,
+            options: options
         )
     }
 
@@ -232,16 +253,18 @@ extension PurchaseAction {
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: `.success` with StoreKit's `Product.PurchaseResult` (including unverified transactions, `.pending`,
     ///   and `.userCancelled`), or `.failure` with the mapped `EntitlementPurchaseError`.
     @_disfavoredOverload
     @inlinable
     public func callAsFunction<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,
-        with entitlementAuthority: EntitlementAuthority<Entitlement>
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        options: Set<Product.PurchaseOption> = []
     ) async -> EntitlementPurchaseResult where Entitlement: StoreEntitlement {
         do {
-            return .success(try await self(productIdentifier, with: entitlementAuthority))
+            return .success(try await self(productIdentifier, with: entitlementAuthority, options: options))
         } catch {
             return .failure(error)
         }
@@ -261,6 +284,7 @@ extension PurchaseAction {
     /// - Parameter productIdentifier: The product identifier to purchase.
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` to use for product lookup and purchase result
     ///   processing.
+    /// - Parameter options: StoreKit purchase options to forward to `PurchaseAction`. Defaults to an empty set.
     /// - Returns: The `Product.PurchaseResult` returned by StoreKit, or `.userCancelled` when StoreKit throws
     ///   `StoreKitError.userCancelled`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded in `entitlementAuthority` or the purchase
@@ -268,12 +292,14 @@ extension PurchaseAction {
     @inlinable
     public func callAsFunction<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,
-        with entitlementAuthority: EntitlementAuthority<Entitlement>
+        with entitlementAuthority: EntitlementAuthority<Entitlement>,
+        options: Set<Product.PurchaseOption> = []
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         try await purchaseProduct(
             productIdentifier,
             with: entitlementAuthority,
-            productName: productIdentifier.id
+            productName: productIdentifier.id,
+            options: options
         )
     }
 
@@ -281,14 +307,15 @@ extension PurchaseAction {
     func purchaseProduct<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,
         with entitlementAuthority: EntitlementAuthority<Entitlement>,
-        productName: String
+        productName: String,
+        options: Set<Product.PurchaseOption>
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         try await EntitlementPurchase.purchase(
             productIdentifier,
             with: entitlementAuthority,
             productName: productName
         ) { product in
-            try await self(product)
+            try await self(product, options: options)
         }
     }
 }

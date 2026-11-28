@@ -94,6 +94,7 @@ private struct NonRenewingSubscriptionTransaction<Base: EntitlementTransaction>:
     var purchaseDate: Date { base.purchaseDate }
     var revocationDate: Date? { base.revocationDate }
     var signedDate: Date { base.signedDate }
+    var subscriptionGroupID: String? { base.subscriptionGroupID }
 
     func finish() async {
         await base.finish()
