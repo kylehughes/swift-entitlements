@@ -230,10 +230,12 @@ transaction processing, or UIKit integration.
 
 Use `git diff --check` before committing documentation or source edits.
 
-CI runs on GitHub's `xcode-27` runner for pushes to `main` and every pull request through `.github/workflows/ci.yml`.
-It runs `swift build`, `swift test --enable-code-coverage`, `swift test -c release`, the `Entitlements-Package` scheme
-on iOS Simulator with `-enableCodeCoverage YES`, and the `StoreKitHost` scheme on iOS Simulator with
-`-parallel-testing-enabled NO`.
+CI runs on GitHub's `xcode-27` runner (selecting Xcode 27.2) for pushes to `main` and every pull request through
+`.github/workflows/ci.yml`. It runs `swift build`, `swift test --enable-code-coverage`, `swift test -c release`, the
+`Entitlements-Package` scheme on iOS Simulator with `-enableCodeCoverage YES`, and the `StoreKitHost` scheme on iOS
+Simulator with `-parallel-testing-enabled NO` (building once with `build-for-testing`, seeding `storekitd`'s Octane
+configuration on the fresh simulator via a single product-load test, then running the full suite with
+`test-without-building`).
 
 ## Programming
 

@@ -33,10 +33,23 @@ jobs:
           -enableCodeCoverage YES
           SWIFT_SUPPRESS_WARNINGS=NO
       - name: Test (StoreKit Host, iOS Simulator)
-        run: >-
-          xcodebuild test
-          -project Tests/StoreKitHost/StoreKitHost.xcodeproj
-          -scheme StoreKitHost
-          -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
-          -parallel-testing-enabled NO
-          SWIFT_SUPPRESS_WARNINGS=NO
+        run: |
+          xcodebuild build-for-testing \
+            -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
+            -scheme StoreKitHost \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            SWIFT_SUPPRESS_WARNINGS=NO
+          # On a fresh iOS 27 simulator, SKTestSession.init(contentsOf:) opens StoreKitServiceConnection
+          # before saving the Octane config, so storekitd caches Sandbox for _processPayment on launch 1.
+          # Running one product-load test first persists the Octane config so the full suite connects in XcodeTest.
+          xcodebuild test-without-building \
+            -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
+            -scheme StoreKitHost \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -parallel-testing-enabled NO \
+            -only-testing:'HostTests/StoreKitIntegrationTests/loadProductsAndLookupOverloads()'
+          xcodebuild test-without-building \
+            -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
+            -scheme StoreKitHost \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -parallel-testing-enabled NO
