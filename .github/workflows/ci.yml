@@ -15,8 +15,10 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
-      - name: Verify Xcode version
-        run: xcodebuild -version
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
       - name: Build
         run: swift build
       - name: Test (macOS)
