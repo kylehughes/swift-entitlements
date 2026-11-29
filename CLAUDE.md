@@ -143,6 +143,10 @@ policy. The target exposes these main surfaces.
 - `EntitlementPurchaseError` / `EntitlementPurchaseResult` (with `Result.error` for
   `Failure == EntitlementPurchaseError`): Typed purchase failure and result types for the SwiftUI, UIKit, and AppKit
   purchase helpers.
+- `View.onInAppPurchaseCompletion(with:presentsErrorAlert:onCompletion:)` /
+  `View.onInAppPurchaseCompletion(for:presentsErrorAlert:onCompletion:)`: Wires descendant `ProductView`, `StoreView`,
+  and `SubscriptionStoreView` purchases directly to `EntitlementAuthority.process(_:)` and presents
+  `.purchaseErrorAlert(for:)` on failure by default.
 - `View.purchaseErrorAlert(for:)`: Localized SwiftUI error presentation for purchase failures.
 - `UIAlertController.purchaseError(...)` / `UIViewController.presentPurchaseError(...)`: Localized UIKit alert builders
   and presentation helpers (iOS/iPadOS non-Catalyst) backed by `Localizable.xcstrings`.

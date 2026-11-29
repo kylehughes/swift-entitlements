@@ -398,6 +398,106 @@ struct EntitlementsUITests {
             #expect(!didInvokePurchase)
         }
     }
+
+    @Test("StoreKit view completion helper forwards non-success outcomes without errors", arguments: NonSuccessPurchaseOutcome.allCases)
+    func storeKitViewCompletionHelperForwardsNonSuccessOutcomes(outcome: NonSuccessPurchaseOutcome) async {
+        var processedResult: Product.PurchaseResult?
+
+        let result = await EntitlementPurchase.process(.success(outcome.purchaseResult)) { purchaseResult in
+            processedResult = purchaseResult
+        }
+
+        #expect(outcome.matches(processedResult))
+        guard case let .success(purchaseResult) = result else {
+            Issue.record("Expected .success, got \(result).")
+            return
+        }
+        #expect(outcome.matches(purchaseResult))
+    }
+
+    @Test("StoreKit view completion helper normalizes StoreKitError.userCancelled without processing")
+    func storeKitViewCompletionHelperNormalizesUserCancelled() async {
+        var didProcess = false
+
+        let result = await EntitlementPurchase.process(.failure(StoreKitError.userCancelled)) { _ in
+            didProcess = true
+        }
+
+        #expect(!didProcess)
+        guard case .success(.userCancelled) = result else {
+            Issue.record("Expected .success(.userCancelled), got \(result).")
+            return
+        }
+    }
+
+    @Test(
+        "StoreKit view completion helper maps Product.PurchaseError failures without processing",
+        arguments: [
+            Product.PurchaseError.invalidQuantity,
+            .productUnavailable,
+            .purchaseNotAllowed,
+            .ineligibleForOffer,
+            .invalidOfferIdentifier,
+            .invalidOfferPrice,
+            .invalidOfferSignature,
+            .missingOfferParameters,
+        ]
+    )
+    func storeKitViewCompletionHelperMapsProductPurchaseErrors(expectedError: Product.PurchaseError) async {
+        var didProcess = false
+
+        let result = await EntitlementPurchase.process(.failure(expectedError)) { _ in
+            didProcess = true
+        }
+
+        #expect(!didProcess)
+        guard case let .failure(.storeKit(.purchase(actualError))) = result else {
+            Issue.record("Expected .failure(.storeKit(.purchase)), got \(result).")
+            return
+        }
+        #expect(actualError == expectedError)
+    }
+
+    @Test(
+        "StoreKit view completion helper maps StoreKitError failures without processing",
+        arguments: ExpectedStoreKitError.allCases
+    )
+    func storeKitViewCompletionHelperMapsStoreKitErrors(expectedError: ExpectedStoreKitError) async {
+        var didProcess = false
+
+        let result = await EntitlementPurchase.process(.failure(expectedError.storeKitError)) { _ in
+            didProcess = true
+        }
+
+        #expect(!didProcess)
+        guard case let .failure(.storeKit(.store(actualError))) = result else {
+            Issue.record("Expected .failure(.storeKit(.store)), got \(result).")
+            return
+        }
+        #expect(expectedError.matches(actualError))
+    }
+
+    @Test("StoreKit view completion helper maps unrecognized errors to unknown without processing")
+    func storeKitViewCompletionHelperMapsUnrecognizedErrors() async throws {
+        struct UnrecognizedViewPurchaseError: Error, Equatable {
+            let code: Int
+        }
+
+        let expectedError = UnrecognizedViewPurchaseError(code: 7)
+        var didProcess = false
+
+        let result = await EntitlementPurchase.process(.failure(expectedError)) { _ in
+            didProcess = true
+        }
+
+        #expect(!didProcess)
+        guard case let .failure(.unknown(wrappedError)) = result else {
+            Issue.record("Expected .failure(.unknown), got \(result).")
+            return
+        }
+        let actualError = try #require(wrappedError as? UnrecognizedViewPurchaseError)
+        #expect(actualError == expectedError)
+    }
 }
 
 enum NonSuccessPurchaseOutcome: CaseIterable, Sendable {

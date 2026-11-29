@@ -35,6 +35,21 @@ enum EntitlementPurchase {
         return try await perform(purchase, processingWith: process)
     }
 
+    static func process(
+        _ result: Result<Product.PurchaseResult, any Error>,
+        processingWith process: (Product.PurchaseResult) async -> Void
+    ) async -> EntitlementPurchaseResult {
+        do {
+            let purchaseResult = try await perform(
+                { try result.get() },
+                processingWith: process
+            )
+            return .success(purchaseResult)
+        } catch {
+            return .failure(error)
+        }
+    }
+
     static func perform(
         _ purchase: () async throws -> Product.PurchaseResult,
         processingWith process: (Product.PurchaseResult) async -> Void

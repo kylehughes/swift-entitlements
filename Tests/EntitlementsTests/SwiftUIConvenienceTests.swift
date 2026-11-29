@@ -172,6 +172,16 @@ struct SwiftUIConvenienceTests {
         _ = EmptyView().purchaseErrorAlert(for: .constant(nil as EntitlementPurchaseResult?))
     }
 
+    @Test("Views can process StoreKit merchandising view purchase completions with an authority")
+    func viewsCanProcessInAppPurchaseCompletionsWithAuthority() {
+        let authority = makeAuthority()
+
+        _ = EmptyView().onInAppPurchaseCompletion(with: authority)
+        _ = EmptyView().onInAppPurchaseCompletion(with: authority, presentsErrorAlert: false) { _, _ in }
+        _ = EmptyView().onInAppPurchaseCompletion(for: TestEntitlement.self)
+        _ = EmptyView().onInAppPurchaseCompletion(for: TestEntitlement.self, presentsErrorAlert: false) { _, _ in }
+    }
+
     @Test("Views can install and manage entitlement authorities")
     func viewsCanInstallAndManageEntitlementAuthorities() {
         let authority = makeAuthority()

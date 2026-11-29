@@ -322,7 +322,7 @@ In SwiftUI, handle purchases with either StoreKit's native merchandising views (
 - `StoreView(for:)` accepts any collection of `StoreProductIdentifier` (with icon, `prefersPromotionalIcon`, `placeholderIcon`, and `ProductIconPhase` overloads).
 - `SubscriptionStoreView(groupID:visibleRelationships:)` accepts a `String`-backed `RawRepresentable` subscription group identifier, and `SubscriptionStoreView(productIdentifiers:)` accepts a collection of `StoreProductIdentifier` (both with optional `marketingContent:`).
 
-By default, StoreKit shows its own failure alerts and delivers completed purchases from these views to your started authority through `Transaction.updates`. If you attach a custom `.onInAppPurchaseCompletion(perform:)` handler, StoreKit stops doing both, so your closure owns error presentation and must forward successful `Product.PurchaseResult` values to `await entitlementAuthority.process(_:)`. This example reuses `AppFeature` from [Quick start](#quick-start).
+Attach `.onInAppPurchaseCompletion(for:)` (using the environment authority) or `.onInAppPurchaseCompletion(with:)` to a container that stays mounted across entitlement changes so completed purchases from `ProductView`, `StoreView`, and `SubscriptionStoreView` are forwarded straight to `entitlementAuthority.process(_:)` without waiting for `Transaction.updates`. Because installing an `onInAppPurchaseCompletion` handler suppresses StoreKit's built-in failure alert, the modifier also presents `.purchaseErrorAlert(for:)` by default (pass `presentsErrorAlert: false` to handle failures yourself in `onCompletion`). This example reuses `AppEntitlement` and `AppFeature` from [Quick start](#quick-start).
 
 ```swift
 import EntitlementsUI
@@ -338,6 +338,7 @@ struct UpgradeSheet: View {
             Image(systemName: "shippingbox")
         }
         .animation(onPurchaseOf: export)
+        .onInAppPurchaseCompletion(for: AppEntitlement.self)
     }
 }
 ```
@@ -524,7 +525,7 @@ if !ProcessInfo.processInfo.isiOSAppOnMac,
 
 StoreKit's merchandising views (`ProductView`, `StoreView`, `SubscriptionStoreView`) are SwiftUI-only. Host `ProductView(for:)` in UIKit via `UIHostingController` (setting `sizingOptions = [.intrinsicContentSize]` for Auto Layout cards, `sizingOptions = [.preferredContentSize]` for self-sizing sheets and popovers, or leaving the default for fixed sheet detents such as `.medium()`) or via `UIHostingConfiguration` inside cells. Pass `.environment(entitlementAuthority)`, never `.entitlementAuthority(entitlementAuthority)`, so the UIKit app keeps single lifecycle ownership.
 
-By default (or with `.onInAppPurchaseCompletion(perform: nil)`), StoreKit emits completed purchases through `Transaction.updates` for your started authority and shows its own failure alert. Installing a custom non-`nil` `.onInAppPurchaseCompletion(perform:)` handler overrides both, so your closure owns error presentation and must forward successful `Product.PurchaseResult` values to `await entitlementAuthority.process(purchaseResult)`.
+Attach `.onInAppPurchaseCompletion(with: entitlementAuthority)` to the hosted view so completed `ProductView` purchases forward straight to `entitlementAuthority.process(_:)` and present localized error alerts automatically, instead of waiting for `Transaction.updates`. Pass `presentsErrorAlert: false` and an `onCompletion` closure if you prefer custom error presentation.
 
 See [`PaywallPresenterExample.swift`](Tests/StoreKitHost/HostTests/PaywallPresenterExample.swift) for a complete, tested UIKit paywall presenter that hosts `ProductView(for:)` in a sheet and dismisses it automatically through `observeState(_:)` when an entitlement grant arrives.
 

@@ -73,6 +73,7 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         let sheet = DismissTrackingHostingController(
             rootView: ProductView(for: feature)
                 .padding()
+                .onInAppPurchaseCompletion(with: authority)
                 .environment(authority)
         )
         if let sheetPresentation = sheet.sheetPresentationController {
