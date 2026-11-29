@@ -577,15 +577,21 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         for entitlement: Entitlement
     ) -> EntitlementSubscriptionStatus<Entitlement>? {
         let preferredProductIdentifier = entitlement.preferredProductIdentifier
-        return subscriptionStatuses.values
-            .filter { $0.entitlement == entitlement }
-            .min { lhs, rhs in
-                Self.isHigherPrioritySubscriptionStatus(
-                    lhs,
-                    than: rhs,
+        var best: EntitlementSubscriptionStatus<Entitlement>?
+        for status in subscriptionStatuses.values where status.entitlement == entitlement {
+            if let currentBest = best {
+                if Self.isHigherPrioritySubscriptionStatus(
+                    status,
+                    than: currentBest,
                     preferredProductIdentifier: preferredProductIdentifier
-                )
+                ) {
+                    best = status
+                }
+            } else {
+                best = status
             }
+        }
+        return best
     }
 
     /// Reloads current StoreKit entitlements and publishes the completed snapshot in one update.
@@ -1029,15 +1035,15 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     private func startStatusObservation<Updates>(
         _ updates: Updates
     ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
-        Updates.Element == EntitlementSubscriptionStatusUpdate<Entitlement>, Updates.Failure == Never {
+        Updates.Element == EntitlementSubscriptionStatus<Entitlement>?, Updates.Failure == Never {
         Task {
             [weak self] in
             // Billing grace and billing retry transitions surface as status changes, not as new transactions.
-            for await update in updates {
+            for await status in updates {
                 guard !Task.isCancelled, let self else {
                     return
                 }
-                if let status = update.status {
+                if let status {
                     let key = SubscriptionStatusKey(status)
                     if subscriptionStatusRecords[key] != status {
                         subscriptionStatusRecords[key] = status
@@ -1070,7 +1076,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     }
 
     private static func indexProducts(_ products: [Product]) -> [String: Product] {
-        Dictionary(products.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var indexed: [String: Product] = [:]
+        indexed.reserveCapacity(products.count)
+        for product in products where indexed[product.id] == nil {
+            indexed[product.id] = product
+        }
+        return indexed
     }
 
     private static func publishedSubscriptionStatuses(
@@ -1185,17 +1196,17 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         let entitlementOwnershipsChanged = storedAccess.entitlementOwnerships != updated.entitlementOwnerships
         let expirationsChanged = storedAccess.productExpirations != updated.productExpirations
 
-        var mutations: [AccessMutation] = []
-        if entitlementsChanged { mutations.append(.entitlements) }
-        if confirmationChanged { mutations.append(.hasConfirmedEntitlements) }
-        if purchasesChanged { mutations.append(.purchasedProductIDs) }
-        if productOwnershipsChanged { mutations.append(.productOwnerships) }
-        if entitlementOwnershipsChanged { mutations.append(.entitlementOwnerships) }
-        if expirationsChanged { mutations.append(.productExpirations) }
+        var mutations = AccessMutations()
+        if entitlementsChanged { mutations.insert(.entitlements) }
+        if confirmationChanged { mutations.insert(.hasConfirmedEntitlements) }
+        if purchasesChanged { mutations.insert(.purchasedProductIDs) }
+        if productOwnershipsChanged { mutations.insert(.productOwnerships) }
+        if entitlementOwnershipsChanged { mutations.insert(.entitlementOwnerships) }
+        if expirationsChanged { mutations.insert(.productExpirations) }
         guard !mutations.isEmpty else {
             return
         }
-        withAccessMutations(mutations[...]) {
+        withAccessMutations(mutations) {
             storedAccess = updated
         }
         if entitlementsChanged {
@@ -1204,39 +1215,35 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     }
 
     private func withAccessMutations(
-        _ mutations: ArraySlice<AccessMutation>,
+        _ mutations: AccessMutations,
         _ body: () -> Void
     ) {
-        guard let first = mutations.first else {
-            body()
-            return
-        }
-        let remaining = mutations.dropFirst()
-        switch first {
-        case .entitlements:
+        if mutations.contains(.entitlements) {
             withMutation(keyPath: keyPaths.entitlements) {
-                withAccessMutations(remaining, body)
+                withAccessMutations(mutations.subtracting(.entitlements), body)
             }
-        case .entitlementOwnerships:
-            withMutation(keyPath: keyPaths.entitlementOwnerships) {
-                withAccessMutations(remaining, body)
-            }
-        case .hasConfirmedEntitlements:
+        } else if mutations.contains(.hasConfirmedEntitlements) {
             withMutation(keyPath: keyPaths.hasConfirmedEntitlements) {
-                withAccessMutations(remaining, body)
+                withAccessMutations(mutations.subtracting(.hasConfirmedEntitlements), body)
             }
-        case .productExpirations:
-            withMutation(keyPath: keyPaths.productExpirations) {
-                withAccessMutations(remaining, body)
-            }
-        case .productOwnerships:
-            withMutation(keyPath: keyPaths.productOwnerships) {
-                withAccessMutations(remaining, body)
-            }
-        case .purchasedProductIDs:
+        } else if mutations.contains(.purchasedProductIDs) {
             withMutation(keyPath: keyPaths.purchasedProductIDs) {
-                withAccessMutations(remaining, body)
+                withAccessMutations(mutations.subtracting(.purchasedProductIDs), body)
             }
+        } else if mutations.contains(.productOwnerships) {
+            withMutation(keyPath: keyPaths.productOwnerships) {
+                withAccessMutations(mutations.subtracting(.productOwnerships), body)
+            }
+        } else if mutations.contains(.entitlementOwnerships) {
+            withMutation(keyPath: keyPaths.entitlementOwnerships) {
+                withAccessMutations(mutations.subtracting(.entitlementOwnerships), body)
+            }
+        } else if mutations.contains(.productExpirations) {
+            withMutation(keyPath: keyPaths.productExpirations) {
+                withAccessMutations(mutations.subtracting(.productExpirations), body)
+            }
+        } else {
+            body()
         }
     }
 
@@ -1387,15 +1394,15 @@ extension EntitlementAuthority {
     }
 }
 
-extension EntitlementAuthority {
-    private enum AccessMutation {
-        case entitlements
-        case entitlementOwnerships
-        case hasConfirmedEntitlements
-        case productExpirations
-        case productOwnerships
-        case purchasedProductIDs
-    }
+private struct AccessMutations: OptionSet {
+    static let entitlements = Self(rawValue: 1 << 0)
+    static let hasConfirmedEntitlements = Self(rawValue: 1 << 1)
+    static let purchasedProductIDs = Self(rawValue: 1 << 2)
+    static let productOwnerships = Self(rawValue: 1 << 3)
+    static let entitlementOwnerships = Self(rawValue: 1 << 4)
+    static let productExpirations = Self(rawValue: 1 << 5)
+
+    let rawValue: UInt8
 }
 
 extension EntitlementAuthority {
@@ -1662,7 +1669,7 @@ extension EntitlementAuthority {
     package struct StoreBoundary: Sendable {
         package typealias EntitlementStream = any AsyncSequence<EntitlementTransactionResult<Entitlement>, Never>
             & Sendable
-        package typealias StatusStream = any AsyncSequence<EntitlementSubscriptionStatusUpdate<Entitlement>, Never>
+        package typealias StatusStream = any AsyncSequence<EntitlementSubscriptionStatus<Entitlement>?, Never>
             & Sendable
         package typealias TransactionUpdateStream = any AsyncSequence<
             @Sendable () -> EntitlementTransactionResult<Entitlement>, Never
@@ -1700,7 +1707,7 @@ extension EntitlementAuthority {
             return Self(
                 currentEntitlements: { Transaction.currentEntitlements.map(map) },
                 loadProducts: { try await Product.products(for: $0) },
-                statusUpdates: { Product.SubscriptionInfo.Status.updates.map(EntitlementSubscriptionStatusUpdate.init) },
+                statusUpdates: { Product.SubscriptionInfo.Status.updates.map(EntitlementSubscriptionStatus.init) },
                 // Defer mapping until after the observer task verifies cancellation and ownership.
                 transactionUpdates: { Transaction.updates.map { result in { map(result) } } }
             )

@@ -346,7 +346,6 @@ struct TransactionCheckpoint: Error, CustomStringConvertible {
 }
 
 typealias TestSubscriptionStatus = EntitlementSubscriptionStatus<TestEntitlement>
-typealias TestSubscriptionStatusUpdate = EntitlementSubscriptionStatusUpdate<TestEntitlement>
 typealias TestTransactionResult = EntitlementTransactionResult<TestEntitlement>
 
 func transactionResults(_ results: [TestTransactionResult]) -> AsyncStream<TestTransactionResult> {
@@ -391,7 +390,7 @@ func makeStoreBoundary<Entitlement: StoreEntitlement>(
     .init(
         currentEntitlements: currentEntitlements,
         loadProducts: loadProducts,
-        statusUpdates: { statusUpdates().map { EntitlementSubscriptionStatusUpdate<Entitlement>(status: nil) } },
+        statusUpdates: { statusUpdates().map { nil as EntitlementSubscriptionStatus<Entitlement>? } },
         transactionUpdates: transactionUpdates
     )
 }

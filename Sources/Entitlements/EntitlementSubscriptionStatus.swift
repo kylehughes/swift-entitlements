@@ -151,53 +151,45 @@ where Entitlement.ProductIdentifier: RawRepresentable, Entitlement.ProductIdenti
     }
 }
 
-/// A subscription status update delivered through the StoreKit boundary.
-package struct EntitlementSubscriptionStatusUpdate<Entitlement>: Sendable where Entitlement: StoreEntitlement {
-    /// Verified renewal details extracted from `Product.SubscriptionInfo.RenewalInfo` for testability.
-    package struct RenewalInfoSnapshot: Sendable {
-        package let autoRenewPreference: String?
-        package let expirationReason: Product.SubscriptionInfo.RenewalInfo.ExpirationReason?
-        package let gracePeriodExpirationDate: Date?
-        package let isInBillingRetry: Bool
-        package let renewalDate: Date?
-        package let willAutoRenew: Bool
+/// Verified renewal details extracted from `Product.SubscriptionInfo.RenewalInfo` for testability.
+package struct SubscriptionRenewalInfoSnapshot: Sendable {
+    package let autoRenewPreference: String?
+    package let expirationReason: Product.SubscriptionInfo.RenewalInfo.ExpirationReason?
+    package let gracePeriodExpirationDate: Date?
+    package let isInBillingRetry: Bool
+    package let renewalDate: Date?
+    package let willAutoRenew: Bool
 
-        package init(
-            willAutoRenew: Bool,
-            autoRenewPreference: String? = nil,
-            renewalDate: Date? = nil,
-            gracePeriodExpirationDate: Date? = nil,
-            isInBillingRetry: Bool = false,
-            expirationReason: Product.SubscriptionInfo.RenewalInfo.ExpirationReason? = nil
-        ) {
-            self.willAutoRenew = willAutoRenew
-            self.autoRenewPreference = autoRenewPreference
-            self.renewalDate = renewalDate
-            self.gracePeriodExpirationDate = gracePeriodExpirationDate
-            self.isInBillingRetry = isInBillingRetry
-            self.expirationReason = expirationReason
-        }
-
-        init(_ info: Product.SubscriptionInfo.RenewalInfo) {
-            willAutoRenew = info.willAutoRenew
-            autoRenewPreference = info.autoRenewPreference
-            renewalDate = info.renewalDate
-            gracePeriodExpirationDate = info.gracePeriodExpirationDate
-            isInBillingRetry = info.isInBillingRetry
-            expirationReason = info.expirationReason
-        }
+    package init(
+        willAutoRenew: Bool,
+        autoRenewPreference: String? = nil,
+        renewalDate: Date? = nil,
+        gracePeriodExpirationDate: Date? = nil,
+        isInBillingRetry: Bool = false,
+        expirationReason: Product.SubscriptionInfo.RenewalInfo.ExpirationReason? = nil
+    ) {
+        self.willAutoRenew = willAutoRenew
+        self.autoRenewPreference = autoRenewPreference
+        self.renewalDate = renewalDate
+        self.gracePeriodExpirationDate = gracePeriodExpirationDate
+        self.isInBillingRetry = isInBillingRetry
+        self.expirationReason = expirationReason
     }
 
-    /// The mapped subscription status snapshot, or `nil` when the status transaction was unverified or unmapped.
-    package let status: EntitlementSubscriptionStatus<Entitlement>?
-
-    package init(status: EntitlementSubscriptionStatus<Entitlement>? = nil) {
-        self.status = status
+    init(_ info: Product.SubscriptionInfo.RenewalInfo) {
+        willAutoRenew = info.willAutoRenew
+        autoRenewPreference = info.autoRenewPreference
+        renewalDate = info.renewalDate
+        gracePeriodExpirationDate = info.gracePeriodExpirationDate
+        isInBillingRetry = info.isInBillingRetry
+        expirationReason = info.expirationReason
     }
+}
 
-    init(_ status: Product.SubscriptionInfo.Status) {
-        let verifiedRenewalInfo: RenewalInfoSnapshot? = switch status.renewalInfo {
-        case let .verified(info): RenewalInfoSnapshot(info)
+extension EntitlementSubscriptionStatus {
+    init?(_ status: Product.SubscriptionInfo.Status) {
+        let verifiedRenewalInfo: SubscriptionRenewalInfoSnapshot? = switch status.renewalInfo {
+        case let .verified(info): SubscriptionRenewalInfoSnapshot(info)
         case .unverified: nil
         }
         self.init(
@@ -209,21 +201,20 @@ package struct EntitlementSubscriptionStatusUpdate<Entitlement>: Sendable where 
         )
     }
 
-    package init<Base: EntitlementTransaction>(
+    package init?<Base: EntitlementTransaction>(
         state: Product.SubscriptionInfo.RenewalState,
         transaction: VerificationResult<Base>,
-        verifiedRenewalInfo: RenewalInfoSnapshot?,
+        verifiedRenewalInfo: SubscriptionRenewalInfoSnapshot?,
         mapEntitlement: (Base) -> Entitlement?,
         mapProductIdentifier: (Base) -> Entitlement.ProductIdentifier?
     ) {
         guard case let .verified(verifiedTransaction) = transaction,
             let entitlement = mapEntitlement(verifiedTransaction),
             let productIdentifier = mapProductIdentifier(verifiedTransaction) else {
-            status = nil
-            return
+            return nil
         }
         if let info = verifiedRenewalInfo {
-            status = EntitlementSubscriptionStatus(
+            self.init(
                 productIdentifier: productIdentifier,
                 entitlement: entitlement,
                 state: state,
@@ -237,7 +228,7 @@ package struct EntitlementSubscriptionStatusUpdate<Entitlement>: Sendable where 
                 expirationReason: info.expirationReason
             )
         } else {
-            status = EntitlementSubscriptionStatus(
+            self.init(
                 productIdentifier: productIdentifier,
                 entitlement: entitlement,
                 state: state,

@@ -97,7 +97,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
         )
         let renewalDate = Date(timeIntervalSince1970: 50_000)
         let graceDate = Date(timeIntervalSince1970: 60_000)
-        let renewalSnapshot = TestSubscriptionStatusUpdate.RenewalInfoSnapshot(
+        let renewalSnapshot = SubscriptionRenewalInfoSnapshot(
             willAutoRenew: true,
             autoRenewPreference: TestProductIdentifier.yearly.id,
             renewalDate: renewalDate,
@@ -106,14 +106,14 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             expirationReason: .billingError
         )
 
-        let verifiedBoth = TestSubscriptionStatusUpdate(
+        let verifiedBoth = TestSubscriptionStatus(
             state: .inGracePeriod,
             transaction: .verified(transaction),
             verifiedRenewalInfo: renewalSnapshot,
             mapEntitlement: { _ in .pro },
             mapProductIdentifier: { TestProductIdentifier(rawValue: $0.productID) }
         )
-        let mapped = try #require(verifiedBoth.status)
+        let mapped = try #require(verifiedBoth)
         #expect(mapped.productIdentifier == .monthly)
         #expect(mapped.entitlement == .pro)
         #expect(mapped.state == .inGracePeriod)
@@ -126,14 +126,14 @@ struct EntitlementAuthoritySubscriptionStatusTests {
 
         // Verified transaction with unverified renewal info still records state, ownership, and group, falling back
         // to state == .inBillingRetryPeriod for isInBillingRetry.
-        let unverifiedRenewal = TestSubscriptionStatusUpdate(
+        let unverifiedRenewal = TestSubscriptionStatus(
             state: .inBillingRetryPeriod,
             transaction: .verified(transaction),
             verifiedRenewalInfo: nil,
             mapEntitlement: { _ in .pro },
             mapProductIdentifier: { TestProductIdentifier(rawValue: $0.productID) }
         )
-        let partial = try #require(unverifiedRenewal.status)
+        let partial = try #require(unverifiedRenewal)
         #expect(partial.productIdentifier == .monthly)
         #expect(partial.entitlement == .pro)
         #expect(partial.state == .inBillingRetryPeriod)
@@ -146,43 +146,43 @@ struct EntitlementAuthoritySubscriptionStatusTests {
         #expect(partial.isInBillingRetry)
         #expect(partial.expirationReason == nil)
 
-        let unverifiedSubscribed = TestSubscriptionStatusUpdate(
+        let unverifiedSubscribed = TestSubscriptionStatus(
             state: .subscribed,
             transaction: .verified(transaction),
             verifiedRenewalInfo: nil,
             mapEntitlement: { _ in .pro },
             mapProductIdentifier: { TestProductIdentifier(rawValue: $0.productID) }
         )
-        #expect(try #require(unverifiedSubscribed.status).isInBillingRetry == false)
+        #expect(try #require(unverifiedSubscribed).isInBillingRetry == false)
 
         // Unverified transaction produces nil status.
-        let unverifiedTransaction = TestSubscriptionStatusUpdate(
+        let unverifiedTransaction = TestSubscriptionStatus(
             state: .subscribed,
             transaction: .unverified(transaction, .invalidSignature),
             verifiedRenewalInfo: renewalSnapshot,
             mapEntitlement: { _ in .pro },
             mapProductIdentifier: { TestProductIdentifier(rawValue: $0.productID) }
         )
-        #expect(unverifiedTransaction.status == nil)
+        #expect(unverifiedTransaction == nil)
 
         // Unmapped entitlement or unmapped product identifier produces nil status.
-        let unmappedEntitlement = TestSubscriptionStatusUpdate(
+        let unmappedEntitlement = TestSubscriptionStatus(
             state: .subscribed,
             transaction: .verified(transaction),
             verifiedRenewalInfo: renewalSnapshot,
             mapEntitlement: { _ in nil },
             mapProductIdentifier: { TestProductIdentifier(rawValue: $0.productID) }
         )
-        #expect(unmappedEntitlement.status == nil)
+        #expect(unmappedEntitlement == nil)
 
-        let unmappedProduct = TestSubscriptionStatusUpdate(
+        let unmappedProduct = TestSubscriptionStatus(
             state: .subscribed,
             transaction: .verified(transaction),
             verifiedRenewalInfo: renewalSnapshot,
             mapEntitlement: { _ in .pro },
             mapProductIdentifier: { _ in nil }
         )
-        #expect(unmappedProduct.status == nil)
+        #expect(unmappedProduct == nil)
     }
 
     @Test("Passive status updates record snapshots, trigger reconciliation, and isolate observation")
@@ -193,7 +193,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
         let statusWaitCount = Mutex(0)
         let refreshCalls = Mutex(0)
 
-        let statusSequence = GatedAsyncSequence<TestSubscriptionStatusUpdate>(
+        let statusSequence = GatedAsyncSequence<TestSubscriptionStatus?>(
             onConsumerWaiting: {
                 let count = statusWaitCount.withLock { value -> Int in
                     value += 1
@@ -261,7 +261,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             gracePeriodExpirationDate: Date(timeIntervalSince1970: 99_999),
             isInBillingRetry: true
         )
-        statusSequence.yield(TestSubscriptionStatusUpdate(status: graceStatus))
+        statusSequence.yield(graceStatus)
         try #require(await secondWait.wait())
 
         #expect(authority.subscriptionStatus(for: TestProductIdentifier.monthly) == graceStatus)
@@ -280,7 +280,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             duplicateNotification.withLock { $0 += 1 }
         }
 
-        statusSequence.yield(TestSubscriptionStatusUpdate(status: graceStatus))
+        statusSequence.yield(graceStatus)
         try #require(await thirdWait.wait())
 
         #expect(duplicateNotification.withLock { $0 } == 0)
@@ -292,7 +292,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
         let ready = TestSignal()
         let settled = TestSignal()
         let waits = Mutex(0)
-        let statusSequence = GatedAsyncSequence<TestSubscriptionStatusUpdate>(
+        let statusSequence = GatedAsyncSequence<TestSubscriptionStatus?>(
             onConsumerWaiting: {
                 let count = waits.withLock { value -> Int in
                     value += 1
@@ -323,7 +323,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             state: .subscribed,
             willAutoRenew: true
         )
-        statusSequence.yield(TestSubscriptionStatusUpdate(status: subscribed))
+        statusSequence.yield(subscribed)
         try #require(await settled.wait())
 
         #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == subscribed)
@@ -335,7 +335,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
     func stoppingAuthorityIgnoresLateStatusSnapshots() async throws {
         let ready = TestSignal()
         let exited = TestSignal()
-        let statusSequence = GatedAsyncSequence<TestSubscriptionStatusUpdate>(
+        let statusSequence = GatedAsyncSequence<TestSubscriptionStatus?>(
             onConsumerWaiting: { ready.signal() },
             onIteratorDeinit: { exited.signal() }
         )
@@ -352,9 +352,9 @@ struct EntitlementAuthoritySubscriptionStatusTests {
         try #require(await ready.wait())
 
         authority.stop()
-        statusSequence.yield(TestSubscriptionStatusUpdate(
-            status: TestSubscriptionStatus(productIdentifier: .yearly, entitlement: .pro, state: .subscribed)
-        ))
+        statusSequence.yield(
+            TestSubscriptionStatus(productIdentifier: .yearly, entitlement: .pro, state: .subscribed)
+        )
         try #require(await exited.wait())
 
         #expect(authority.subscriptionStatuses.isEmpty)
@@ -364,7 +364,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
     func entitlementStatusLookupPriorityAndTieBreaking() async throws {
         let waitCounter = Mutex(0)
         let signals = (0..<9).map { _ in TestSignal() }
-        let statusSequence = GatedAsyncSequence<EntitlementSubscriptionStatusUpdate<MultiTierEntitlement>>(
+        let statusSequence = GatedAsyncSequence<EntitlementSubscriptionStatus<MultiTierEntitlement>?>(
             onConsumerWaiting: {
                 let index = waitCounter.withLock { value -> Int in
                     let current = value
@@ -405,9 +405,9 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             entitlement: .pro,
             state: .revoked
         )
-        statusSequence.yield(.init(status: revokedB))
+        statusSequence.yield(revokedB)
         try #require(await signals[1].wait())
-        statusSequence.yield(.init(status: revokedA))
+        statusSequence.yield(revokedA)
         try #require(await signals[2].wait())
         #expect(authority.subscriptionStatus(for: .pro) == revokedA)
 
@@ -417,7 +417,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             entitlement: .pro,
             state: .expired
         )
-        statusSequence.yield(.init(status: expiredB))
+        statusSequence.yield(expiredB)
         try #require(await signals[3].wait())
         #expect(authority.subscriptionStatus(for: .pro) == expiredB)
 
@@ -427,7 +427,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             entitlement: .pro,
             state: .inBillingRetryPeriod
         )
-        statusSequence.yield(.init(status: retryC))
+        statusSequence.yield(retryC)
         try #require(await signals[4].wait())
         #expect(authority.subscriptionStatus(for: .pro) == retryC)
 
@@ -437,7 +437,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             entitlement: .pro,
             state: .inGracePeriod
         )
-        statusSequence.yield(.init(status: graceB))
+        statusSequence.yield(graceB)
         try #require(await signals[5].wait())
         #expect(authority.subscriptionStatus(for: .pro) == graceB)
 
@@ -447,7 +447,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             entitlement: .pro,
             state: .subscribed
         )
-        statusSequence.yield(.init(status: subscribedC))
+        statusSequence.yield(subscribedC)
         try #require(await signals[6].wait())
         #expect(authority.subscriptionStatus(for: .pro) == subscribedC)
 
@@ -457,7 +457,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             entitlement: .pro,
             state: .expired
         )
-        statusSequence.yield(.init(status: preferredExpired))
+        statusSequence.yield(preferredExpired)
         try #require(await signals[7].wait())
         #expect(authority.subscriptionStatus(for: .pro) == subscribedC)
         #expect(authority.subscriptionStatus(for: .preferred) == preferredExpired)
@@ -468,7 +468,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             entitlement: .pro,
             state: .subscribed
         )
-        statusSequence.yield(.init(status: preferredSubscribed))
+        statusSequence.yield(preferredSubscribed)
         try #require(await signals[8].wait())
         #expect(authority.subscriptionStatus(for: .pro) == preferredSubscribed)
     }
@@ -477,7 +477,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
     func inGroupPlanChangesSupersedePreviousProductStatus() async throws {
         let waitCounter = Mutex(0)
         let signals = (0..<4).map { _ in TestSignal() }
-        let statusSequence = GatedAsyncSequence<TestSubscriptionStatusUpdate>(
+        let statusSequence = GatedAsyncSequence<TestSubscriptionStatus?>(
             onConsumerWaiting: {
                 let index = waitCounter.withLock { value -> Int in
                     let current = value
@@ -509,7 +509,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             willAutoRenew: true,
             autoRenewPreference: .yearly
         )
-        statusSequence.yield(.init(status: monthlySubscribed))
+        statusSequence.yield(monthlySubscribed)
         try #require(await signals[1].wait())
         #expect(authority.subscriptionStatuses == [.monthly: monthlySubscribed])
         #expect(authority.subscriptionStatus(for: .pro) == monthlySubscribed)
@@ -522,7 +522,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             willAutoRenew: true,
             autoRenewPreference: .yearly
         )
-        statusSequence.yield(.init(status: yearlySubscribed))
+        statusSequence.yield(yearlySubscribed)
         try #require(await signals[2].wait())
         #expect(authority.subscriptionStatus(for: TestProductIdentifier.monthly) == nil)
         #expect(authority.subscriptionStatuses == [.yearly: yearlySubscribed])
@@ -536,7 +536,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             willAutoRenew: true,
             isInBillingRetry: true
         )
-        statusSequence.yield(.init(status: yearlyGrace))
+        statusSequence.yield(yearlyGrace)
         try #require(await signals[3].wait())
         #expect(authority.subscriptionStatuses == [.yearly: yearlyGrace])
         #expect(authority.subscriptionStatus(for: .pro) == yearlyGrace)
@@ -547,7 +547,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
     func personalAndFamilySharingSubscriptionStatusesCoexist() async throws {
         let waitCounter = Mutex(0)
         let signals = (0..<4).map { _ in TestSignal() }
-        let statusSequence = GatedAsyncSequence<TestSubscriptionStatusUpdate>(
+        let statusSequence = GatedAsyncSequence<TestSubscriptionStatus?>(
             onConsumerWaiting: {
                 let index = waitCounter.withLock { value -> Int in
                     let current = value
@@ -579,7 +579,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             subscriptionGroupID: "group.pro",
             willAutoRenew: true
         )
-        statusSequence.yield(.init(status: familySubscribed))
+        statusSequence.yield(familySubscribed)
         try #require(await signals[1].wait())
         #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == familySubscribed)
 
@@ -592,7 +592,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             willAutoRenew: false,
             expirationReason: .autoRenewDisabled
         )
-        statusSequence.yield(.init(status: personalExpired))
+        statusSequence.yield(personalExpired)
         try #require(await signals[2].wait())
         #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == familySubscribed)
         #expect(authority.subscriptionStatus(for: .pro) == familySubscribed)
@@ -606,7 +606,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
             willAutoRenew: false,
             expirationReason: .autoRenewDisabled
         )
-        statusSequence.yield(.init(status: familyExpired))
+        statusSequence.yield(familyExpired)
         try #require(await signals[3].wait())
         // Both lanes are now expired; personal ownership breaks the tie deterministically.
         #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == personalExpired)

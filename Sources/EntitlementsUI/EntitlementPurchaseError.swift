@@ -82,10 +82,16 @@ extension EntitlementPurchaseError {
     }
 
     var alertMessage: String? {
-        let messageComponents = [failureReason, recoverySuggestion]
-            .compactMap(\.self)
-            .filter { !$0.isEmpty }
-        return messageComponents.isEmpty ? nil : messageComponents.joined(separator: " ")
+        switch (failureReason, recoverySuggestion) {
+        case let (reason?, suggestion?) where !reason.isEmpty && !suggestion.isEmpty:
+            "\(reason) \(suggestion)"
+        case let (reason?, _) where !reason.isEmpty:
+            reason
+        case let (_, suggestion?) where !suggestion.isEmpty:
+            suggestion
+        default:
+            nil
+        }
     }
 
     /// Describes StoreKit errors that can occur while purchasing an entitlement-backed product.
