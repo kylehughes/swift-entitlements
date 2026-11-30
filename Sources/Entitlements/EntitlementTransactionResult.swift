@@ -2,8 +2,8 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-import Foundation
-import StoreKit
+package import Foundation
+package import StoreKit
 
 /// A transaction verification result whose app-defined entitlement has already been mapped.
 package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitlement: StoreEntitlement {

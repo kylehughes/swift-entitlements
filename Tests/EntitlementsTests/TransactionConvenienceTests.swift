@@ -16,15 +16,11 @@ import UIKit
 struct TransactionConvenienceTests {
     @Test("Typed transaction lookup helpers compile and match StoreKit return types")
     func typedTransactionLookupHelpersCompile() {
-        let verifyTransactionLookups: @MainActor (
-            EntitlementAuthority<TestEntitlement>
-        ) async -> Void = { authority in
+        let verifyTransactionLookups: @MainActor () async -> Void = {
             let _: Transaction.Transactions = Transaction.all(for: TestProductIdentifier.yearly)
             let _: Transaction.Transactions = Transaction.currentEntitlements(for: TestProductIdentifier.yearly)
             let _: VerificationResult<Transaction>? = await Transaction.latest(for: TestProductIdentifier.yearly)
             let _: Transaction? = await Transaction.verifiedLatest(for: TestProductIdentifier.yearly)
-            let _: Transaction? = await authority.latestTransaction(for: TestProductIdentifier.yearly)
-            let _: Transaction? = await authority.latestTransaction(for: TestEntitlement.pro)
         }
 
         _ = verifyTransactionLookups
@@ -32,8 +28,6 @@ struct TransactionConvenienceTests {
 
     @Test("Typed transaction lookups return empty or nil in a hostless environment")
     func typedTransactionLookupsReturnNilOrEmptyInHostlessEnvironment() async {
-        let authority = makeAuthority()
-
         var allCount = 0
         for await _ in Transaction.all(for: TestProductIdentifier.yearly) {
             allCount += 1
@@ -48,8 +42,6 @@ struct TransactionConvenienceTests {
 
         #expect(await Transaction.latest(for: TestProductIdentifier.yearly) == nil)
         #expect(await Transaction.verifiedLatest(for: TestProductIdentifier.yearly) == nil)
-        #expect(await authority.latestTransaction(for: TestProductIdentifier.yearly) == nil)
-        #expect(await authority.latestTransaction(for: TestEntitlement.pro) == nil)
     }
 
     #if os(iOS) || os(visionOS)

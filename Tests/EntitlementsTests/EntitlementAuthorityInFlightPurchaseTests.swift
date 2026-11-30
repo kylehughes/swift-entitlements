@@ -7,6 +7,7 @@ import Entitlements
 import Observation
 import StoreKit
 import Synchronization
+import Foundation
 import Testing
 
 @MainActor
@@ -127,7 +128,7 @@ struct EntitlementAuthorityInFlightPurchaseTests {
 
         withObservationTracking { _ = authority.entitlements } onChange: { entitlementsCount.withLock { $0 += 1 } }
         withObservationTracking { _ = authority.products } onChange: { productsCount.withLock { $0 += 1 } }
-        withObservationTracking { _ = authority.hasPurchased(.yearly) } onChange: { purchasesCount.withLock { $0 += 1 } }
+        withObservationTracking { _ = authority.hasActivePurchase(of: .yearly) } onChange: { purchasesCount.withLock { $0 += 1 } }
         withObservationTracking { _ = authority.hasConfirmedEntitlements } onChange: {
             confirmationCount.withLock { $0 += 1 }
         }
@@ -161,11 +162,10 @@ struct EntitlementAuthorityInFlightPurchaseTests {
             purchasingChanged.withLock { $0 = true }
         }
 
-        await expectThrowsProductUnavailable(productName: "Pro") {
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
             try await EntitlementPurchase.purchase(
                 TestProductIdentifier.yearly,
-                with: authority,
-                productName: "Pro"
+                with: authority
             ) { _ in
                 Issue.record("The purchase closure must not run when the product is unavailable.")
                 return .userCancelled
@@ -257,7 +257,7 @@ struct EntitlementAuthorityInFlightPurchaseTests {
                 processingWith: { _ in }
             )
             Issue.record("Expected purchaseNotAllowed to throw.")
-        } catch EntitlementPurchaseError.storeKit(.purchase(.purchaseNotAllowed)) {
+        } catch EntitlementPurchaseError.purchase(.purchaseNotAllowed) {
             // Expected.
         }
         #expect(!authority.isPurchasing)

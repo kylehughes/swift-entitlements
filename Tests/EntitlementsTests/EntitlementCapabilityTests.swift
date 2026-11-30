@@ -4,58 +4,39 @@
 
 @testable import Entitlements
 import EntitlementsUI
+import Observation
 import SwiftUI
+import StoreKit
 import Testing
 
 @MainActor
 @Suite("Entitlement Capability")
 struct EntitlementCapabilityTests {
-    @Test("Authority resolves capabilities across loading, failed, empty, single, and multiple entitlements")
+    @Test("Authority resolves capabilities across loading, empty, single, and multiple entitlements")
     func authorityResolvesCapabilitiesAcrossEntitlementStates() {
-        let inProgress = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .inProgress)
-        )
-        let failed = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
-        )
+        let inProgress = EntitlementAuthority<TestEntitlement>(configuration: .ephemeral())
         let empty = makeAuthority(holding: [])
         let pro = makeAuthority(holding: [.pro])
         let lifetime = makeAuthority(holding: [.lifetime])
         let both = makeAuthority(holding: [.pro, .lifetime])
 
         #expect(inProgress.value(for: ProjectQuotaCapability.maxProjects) == 3)
-        #expect(failed.value(for: ProjectQuotaCapability.maxProjects) == 3)
         #expect(empty.value(for: ProjectQuotaCapability.maxProjects) == 3)
         #expect(pro.value(for: ProjectQuotaCapability.maxProjects) == 100)
         #expect(lifetime.value(for: ProjectQuotaCapability.maxProjects) == nil)
         #expect(both.value(for: ProjectQuotaCapability.maxProjects) == nil)
 
-        #expect(inProgress.value(for: TierCapability.tier) == .free)
-        #expect(inProgress.value(for: TierCapability.tier, given: false) == .free)
-        #expect(inProgress.value(for: TierCapability.tier, given: true) == .beta)
-
-        #expect(failed.value(for: TierCapability.tier) == .free)
-        #expect(failed.value(for: TierCapability.tier, given: false) == .free)
-        #expect(failed.value(for: TierCapability.tier, given: true) == .beta)
-
-        #expect(empty.value(for: TierCapability.tier) == .free)
-        #expect(empty.value(for: TierCapability.tier, given: false) == .free)
-        #expect(empty.value(for: TierCapability.tier, given: true) == .beta)
-
-        #expect(pro.value(for: TierCapability.tier) == .pro)
-        #expect(pro.value(for: TierCapability.tier, given: false) == .pro)
-        #expect(pro.value(for: TierCapability.tier, given: true) == .pro)
-
-        #expect(lifetime.value(for: TierCapability.tier) == .lifetime)
-        #expect(lifetime.value(for: TierCapability.tier, given: false) == .lifetime)
-        #expect(lifetime.value(for: TierCapability.tier, given: true) == .lifetime)
-
-        #expect(both.value(for: TierCapability.tier) == .lifetime)
-        #expect(both.value(for: TierCapability.tier, given: false) == .lifetime)
-        #expect(both.value(for: TierCapability.tier, given: true) == .lifetime)
+        #expect(inProgress.value(for: TierCapability(isBetaTester: false)) == .free)
+        #expect(inProgress.value(for: TierCapability(isBetaTester: true)) == .beta)
+        #expect(empty.value(for: TierCapability(isBetaTester: false)) == .free)
+        #expect(empty.value(for: TierCapability(isBetaTester: true)) == .beta)
+        #expect(pro.value(for: TierCapability(isBetaTester: false)) == .pro)
+        #expect(pro.value(for: TierCapability(isBetaTester: true)) == .pro)
+        #expect(lifetime.value(for: TierCapability(isBetaTester: false)) == .lifetime)
+        #expect(both.value(for: TierCapability(isBetaTester: true)) == .lifetime)
     }
 
-    @Test("EntitledCapability resolves environment authority state across replacements")
+    @Test("EntitledCapability resolves values directly from the environment authority across replacements")
     func entitledCapabilityResolvesEnvironmentAuthorityStateAcrossReplacements() throws {
         let locked = makeAuthority(holding: [])
         let pro = makeAuthority(holding: [.pro])
@@ -70,9 +51,7 @@ struct EntitlementCapabilityTests {
         let renderer = ImageRenderer(content: makeContent(for: locked))
         _ = try #require(renderer.cgImage)
         let lockedSnapshot = try #require(snapshots.last)
-        #expect(lockedSnapshot.quotaCapability == .maxProjects)
         #expect(lockedSnapshot.maxProjects == 3)
-        #expect(lockedSnapshot.tierCapability == .tier)
         #expect(lockedSnapshot.standardTier == .free)
         #expect(lockedSnapshot.betaTier == .beta)
 
@@ -91,21 +70,27 @@ struct EntitlementCapabilityTests {
         #expect(lifetimeSnapshot.betaTier == .lifetime)
     }
 
-    @Test("Reading capability values inside observeState tracks entitlement changes")
-    func readingCapabilityValuesInsideObserveStateTracksEntitlementChanges() async {
+    @Test("Reading capability values inside Observations tracks entitlement changes")
+    func readingCapabilityValuesInsideObservationsTracksEntitlementChanges() async {
         let authority = makeAuthority(holding: [], shouldLoadCurrentEntitlementsFromStoreKit: { false })
+        let initialSeen = TestSignal()
         let updated = TestSignal()
         var observedQuotas: [Int?] = []
 
-        let observation = authority.observeState { authority in
-            let quota = authority.value(for: ProjectQuotaCapability.maxProjects)
-            observedQuotas.append(quota)
-            if observedQuotas.count == 2 {
-                updated.signal()
+        let task = Task { @MainActor in
+            for await quota in Observations({ authority.value(for: ProjectQuotaCapability.maxProjects) }) {
+                observedQuotas.append(quota)
+                if observedQuotas.count == 1 {
+                    initialSeen.signal()
+                } else if observedQuotas.count == 2 {
+                    updated.signal()
+                    break
+                }
             }
         }
-        defer { observation.cancel() }
+        defer { task.cancel() }
 
+        #expect(await initialSeen.wait())
         #expect(observedQuotas == [3])
 
         authority.resolve(
@@ -142,12 +127,8 @@ private enum AccessTier: Equatable, Sendable {
     case pro
 }
 
-private enum TierCapability: EntitlementCapability {
-    typealias AlternativeCondition = Bool
-    typealias Entitlement = TestEntitlement
-    typealias Value = AccessTier
-
-    case tier
+private struct TierCapability: EntitlementCapability {
+    let isBetaTester: Bool
 
     func value(for entitlements: Set<TestEntitlement>) -> AccessTier {
         if entitlements.contains(.lifetime) {
@@ -156,22 +137,12 @@ private enum TierCapability: EntitlementCapability {
         if entitlements.contains(.pro) {
             return .pro
         }
-        return .free
-    }
-
-    func value(for entitlements: Set<TestEntitlement>, given isBetaTester: Bool) -> AccessTier {
-        let storeTier = value(for: entitlements)
-        if storeTier != .free {
-            return storeTier
-        }
         return isBetaTester ? .beta : .free
     }
 }
 
 private struct CapabilityResolutionSnapshot {
-    let quotaCapability: ProjectQuotaCapability
     let maxProjects: Int?
-    let tierCapability: TierCapability
     let standardTier: AccessTier
     let betaTier: AccessTier
 }
@@ -183,17 +154,18 @@ private struct CapabilityResolutionProbe: View {
     @EntitledCapability(ProjectQuotaCapability.maxProjects)
     private var maxProjects
 
-    @EntitledCapability(capability: TierCapability.tier)
-    private var tier
+    @EntitledCapability(TierCapability(isBetaTester: false))
+    private var standardTier
+
+    @EntitledCapability(TierCapability(isBetaTester: true))
+    private var betaTier
 
     var body: some View {
         let _ = onRead(
             CapabilityResolutionSnapshot(
-                quotaCapability: maxProjects.capability,
-                maxProjects: maxProjects.value(),
-                tierCapability: tier.capability,
-                standardTier: tier.value(given: false),
-                betaTier: tier.value(given: true)
+                maxProjects: maxProjects,
+                standardTier: standardTier,
+                betaTier: betaTier
             )
         )
         Color.black.frame(width: 1, height: 1)

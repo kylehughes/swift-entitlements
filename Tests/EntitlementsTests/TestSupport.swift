@@ -2,7 +2,6 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-import AsyncResult
 import Entitlements
 import EntitlementsUI
 import Foundation
@@ -16,7 +15,11 @@ enum TestProductIdentifier: String, CaseIterable, StoreProductIdentifier {
     case yearly = "com.example.entitlements.yearly"
 }
 
-enum TestEntitlement: String, StoreEntitlement {
+enum TestSubscriptionGroupIdentifier: String, StoreSubscriptionGroupIdentifier {
+    case pro = "com.example.entitlements.group.pro"
+}
+
+enum TestEntitlement: String, Codable, StoreEntitlement {
     case lifetime
     case pro
 
@@ -37,13 +40,6 @@ enum TestEntitlement: String, StoreEntitlement {
         case .pro: .yearly
         }
     }
-
-    var title: String {
-        switch self {
-        case .lifetime: "Lifetime"
-        case .pro: "Pro"
-        }
-    }
 }
 
 enum TestFeature: EntitlementFeature {
@@ -55,12 +51,12 @@ enum TestFeature: EntitlementFeature {
 
     var entitlementRequirement: EntitlementRequirement<TestEntitlement> {
         switch self {
-        case .export: .init(preferredEntitlement: .lifetime, entitlements: [.pro])
+        case .export: .init(.lifetime, or: [.pro])
         case .sync: .init(.pro)
         }
     }
 
-    func isAlternativelyEntitled(basedOn alternativeCondition: Bool) -> Bool {
+    func isUnlocked(by alternativeCondition: Bool) -> Bool {
         alternativeCondition
     }
 }
@@ -69,9 +65,13 @@ enum StoreOnlyFeature: EntitlementFeature {
     typealias Entitlement = TestEntitlement
 
     case archive
+    case export
 
     var entitlementRequirement: EntitlementRequirement<TestEntitlement> {
-        .init(.lifetime)
+        switch self {
+        case .archive: .init(.lifetime)
+        case .export: .init(.lifetime, or: [.pro])
+        }
     }
 }
 
@@ -107,10 +107,6 @@ enum EmptyEntitlement: StoreEntitlement {
     var preferredProductIdentifier: EmptyProductIdentifier {
         .unused
     }
-
-    var title: String {
-        "Placeholder"
-    }
 }
 
 struct TestFailure: Error {
@@ -141,33 +137,33 @@ struct TransactionFixture: EntitlementTransaction {
 
 @MainActor
 final class EntitlementStateRecorder {
-    private(set) var values: [EntitlementAuthority<TestEntitlement>.EntitlementState] = []
+    private(set) var values: [Set<TestEntitlement>] = []
 
-    func append(_ value: EntitlementAuthority<TestEntitlement>.EntitlementState) {
+    func append(_ value: Set<TestEntitlement>) {
         values.append(value)
     }
 }
 
-extension EntitlementAuthority<TestEntitlement>.EntitlementState {
+extension AsyncResult where Success == Set<TestEntitlement>, Failure == Never {
     var completedEntitlements: Set<TestEntitlement>? {
         switch self {
         case let .completed(.success(entitlements)): entitlements
-        case .completed(.failure), .inProgress: nil
+        case .inProgress: nil
         }
     }
 }
 
 @MainActor
 func makeConfiguration(
-    cachedEntitlements: EntitlementAuthority<TestEntitlement>.EntitlementState = .completed(.success([])),
+    cachedEntitlements: Set<TestEntitlement>? = [],
     recorder: EntitlementStateRecorder = EntitlementStateRecorder(),
     shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
     logDebug: @escaping @MainActor (String) -> Void = { _ in },
     syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = {}
 ) -> EntitlementAuthority<TestEntitlement>.Configuration {
-    .init(
-        loadCachedEntitlements: { cachedEntitlements },
-        storeCachedEntitlements: { recorder.append($0) },
+    .cached(
+        loadEntitlements: { cachedEntitlements },
+        storeEntitlements: { recorder.append($0) },
         shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
         logDebug: logDebug,
         syncPurchasesWithAppStore: syncPurchasesWithAppStore
@@ -183,7 +179,7 @@ func makeAuthority(
 ) -> EntitlementAuthority<TestEntitlement> {
     EntitlementAuthority(
         configuration: makeConfiguration(
-            cachedEntitlements: .completed(.success(entitlements)),
+            cachedEntitlements: entitlements,
             recorder: recorder,
             shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
             logDebug: logDebug
@@ -193,14 +189,11 @@ func makeAuthority(
 
 @MainActor
 func makeEmptyConfiguration(
-    cachedEntitlements: EntitlementAuthority<EmptyEntitlement>.EntitlementState = .completed(.success([])),
     shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { false },
     logDebug: @escaping @MainActor (String) -> Void = { _ in },
     syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = {}
 ) -> EntitlementAuthority<EmptyEntitlement>.Configuration {
-    .init(
-        loadCachedEntitlements: { cachedEntitlements },
-        storeCachedEntitlements: { _ in },
+    .ephemeral(
         shouldLoadCurrentEntitlementsFromStoreKit: shouldLoadCurrentEntitlementsFromStoreKit,
         logDebug: logDebug,
         syncPurchasesWithAppStore: syncPurchasesWithAppStore
@@ -208,13 +201,24 @@ func makeEmptyConfiguration(
 }
 
 @MainActor
-func makeResolver<Value>(
-    for value: Value,
+func makeEntitlementResolver(
+    for entitlement: TestEntitlement,
     unlockedWith entitlements: Set<TestEntitlement> = []
-) -> Entitled<Value, TestEntitlement>.Resolver {
+) -> Entitled<TestEntitlement>.Resolver {
     .init(
         entitlementAuthority: makeAuthority(holding: entitlements),
-        value: value
+        entitlement: entitlement
+    )
+}
+
+@MainActor
+func makeFeatureResolver<Feature>(
+    for feature: Feature,
+    unlockedWith entitlements: Set<TestEntitlement> = []
+) -> EntitledFeature<Feature>.Resolver where Feature: EntitlementFeature<TestEntitlement> {
+    .init(
+        entitlementAuthority: makeAuthority(holding: entitlements),
+        feature: feature
     )
 }
 
@@ -300,34 +304,21 @@ final class TestSignal: Sendable {
 }
 
 func expectProductUnavailable(
-    _ result: EntitlementPurchaseResult,
-    productName: String,
-    sourceLocation: SourceLocation = #_sourceLocation
-) {
-    switch result {
-    case let .failure(error):
-        expectProductUnavailable(error, productName: productName, sourceLocation: sourceLocation)
-    case .success:
-        Issue.record("Purchasing without a loaded product should fail.", sourceLocation: sourceLocation)
-    }
-}
-
-func expectProductUnavailable(
     _ error: EntitlementPurchaseError,
-    productName: String,
+    productID: String,
     sourceLocation: SourceLocation = #_sourceLocation
 ) {
-    guard case let .productUnavailable(productName: actualProductName) = error else {
+    guard case let .productUnavailable(productID: actualProductID) = error else {
         Issue.record("Expected a product-unavailable error, got \(error).", sourceLocation: sourceLocation)
         return
     }
 
-    #expect(actualProductName == productName, sourceLocation: sourceLocation)
+    #expect(actualProductID == productID, sourceLocation: sourceLocation)
 }
 
 @MainActor
 func expectThrowsProductUnavailable(
-    productName: String,
+    productID: String,
     sourceLocation: SourceLocation = #_sourceLocation,
     _ operation: @MainActor () async throws -> Product.PurchaseResult
 ) async {
@@ -335,7 +326,7 @@ func expectThrowsProductUnavailable(
         _ = try await operation()
         Issue.record("Purchasing without a loaded product should throw.", sourceLocation: sourceLocation)
     } catch let error as EntitlementPurchaseError {
-        expectProductUnavailable(error, productName: productName, sourceLocation: sourceLocation)
+        expectProductUnavailable(error, productID: productID, sourceLocation: sourceLocation)
     } catch {
         Issue.record("Expected an EntitlementPurchaseError, got \(error).", sourceLocation: sourceLocation)
     }
@@ -361,8 +352,14 @@ func makeStoreBoundary<Entitlement: StoreEntitlement>(
     currentEntitlements: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.EntitlementStream = {
         AsyncStream { $0.finish() }
     },
+    currentSubscriptionStatuses: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.StatusSeedStream = {
+        AsyncStream { $0.finish() }
+    },
     loadProducts: @escaping @Sendable (Set<String>) async throws -> [Product] = { _ in [] },
     statusUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.StatusStream = {
+        AsyncStream { $0.finish() }
+    },
+    storefrontUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.StorefrontUpdateStream = {
         AsyncStream { $0.finish() }
     },
     transactionUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.TransactionUpdateStream = {
@@ -371,8 +368,10 @@ func makeStoreBoundary<Entitlement: StoreEntitlement>(
 ) -> EntitlementAuthority<Entitlement>.StoreBoundary {
     .init(
         currentEntitlements: currentEntitlements,
+        currentSubscriptionStatuses: currentSubscriptionStatuses,
         loadProducts: loadProducts,
         statusUpdates: statusUpdates,
+        storefrontUpdates: storefrontUpdates,
         transactionUpdates: transactionUpdates
     )
 }

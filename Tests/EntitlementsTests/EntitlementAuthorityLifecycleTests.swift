@@ -160,6 +160,59 @@ struct EntitlementAuthorityLifecycleTests {
         #expect(await startupSettled.wait())
         #expect(!didStart)
     }
+
+    @Test("Counted lifecycle mounts keep a shared authority started until the last mount disappears")
+    func countedLifecycleMountsSupportMultipleWindows() async throws {
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
+        )
+        let started = TestSignal()
+        var startCount = 0
+
+        authority.mountLifecycle { authority in
+            startCount += 1
+            await authority.start()
+            started.signal()
+        }
+        authority.mountLifecycle { _ in
+            startCount += 1
+        }
+
+        #expect(await started.wait())
+        #expect(authority.isStarted)
+        #expect(startCount == 1)
+
+        // Unmounting the first window keeps the authority running for the second window.
+        authority.unmountLifecycle()
+        #expect(authority.isStarted)
+
+        // Unmounting the final window stops the authority.
+        authority.unmountLifecycle()
+        #expect(!authority.isStarted)
+    }
+
+    @Test("Unmounting one of two mounts before startup runs still starts the authority for the remaining mount")
+    func unmountingOneOfTwoMountsBeforeStartupStillStarts() async throws {
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary()
+        )
+        let started = TestSignal()
+
+        authority.mountLifecycle { authority in
+            await authority.start()
+            started.signal()
+        }
+        authority.mountLifecycle { _ in }
+        authority.unmountLifecycle()
+
+        #expect(await started.wait())
+        #expect(authority.isStarted)
+
+        authority.unmountLifecycle()
+        #expect(!authority.isStarted)
+    }
 }
 
 @MainActor
@@ -237,7 +290,7 @@ private final class LifecycleFixture {
     let second: EntitlementAuthority<EmptyEntitlement>
     let startups: LifecycleStartups
 
-    private var observations: [EntitlementAuthorityObservation<EmptyEntitlement>] = []
+    private var observationTasks: [Task<Void, Never>] = []
     private let host: HostedViewWindow
 
     init(holdsStartupCompletions: Bool = false) {
@@ -258,9 +311,13 @@ private final class LifecycleFixture {
 
         for authority in [first, second] {
             let identifier = ObjectIdentifier(authority)
-            observations.append(authority.observeState {
-                events.record(.started(authority: identifier, value: $0.isStarted))
-            })
+            observationTasks.append(
+                Task { @MainActor in
+                    for await isStarted in Observations({ authority.isStarted }) {
+                        events.record(.started(authority: identifier, value: isStarted))
+                    }
+                }
+            )
         }
 
         let startups = startups
@@ -291,10 +348,10 @@ private final class LifecycleFixture {
         await startups.finish()
         first.stop()
         second.stop()
-        for observation in observations {
-            observation.cancel()
+        for task in observationTasks {
+            task.cancel()
         }
-        observations.removeAll()
+        observationTasks.removeAll()
         events.cancelWaiters()
     }
 

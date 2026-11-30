@@ -5,6 +5,7 @@
 import Entitlements
 import Foundation
 import Observation
+import StoreKit
 import Testing
 
 @MainActor
@@ -12,13 +13,13 @@ import Testing
 struct EntitlementAuthorityPurchaseTests {
     @Test("A granting purchase is reported for its product only")
     func grantingPurchaseIsReportedForItsProduct() {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
 
         authority.resolve(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro)
 
-        #expect(authority.hasPurchased(.yearly))
-        #expect(!authority.hasPurchased(.monthly))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of: .yearly))
+        #expect(!authority.hasActivePurchase(of: .monthly))
+        #expect(!authority.hasActivePurchase(of: .lifetime))
     }
 
     @Test("Revoking one of two products keeps the entitlement and drops only that purchase", arguments: [false, true])
@@ -39,24 +40,24 @@ struct EntitlementAuthorityPurchaseTests {
         )
 
         #expect(authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(!authority.hasActivePurchase(of: .monthly))
+        #expect(authority.hasActivePurchase(of: .yearly))
     }
 
     @Test("A family-shared purchase grants access but is not reported as the person's own")
     func familySharedPurchaseIsNotReported() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let shared = TransactionFixture(ownershipType: .familyShared, productID: TestProductIdentifier.yearly.id)
 
         await authority.processCurrentEntitlements(transactionResults([.verified(shared, mappedTo: .pro)]))
 
         #expect(authority.has(.pro))
-        #expect(!authority.hasPurchased(.yearly))
+        #expect(!authority.hasActivePurchase(of: .yearly))
     }
 
     @Test("A personal purchase is reported alongside a newer family-shared purchase of the same product")
     func ownPurchaseIsReportedAlongsideFamilySharedPurchase() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let own = TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id)
         let shared = TransactionFixture(
             id: 2,
@@ -70,7 +71,7 @@ struct EntitlementAuthorityPurchaseTests {
             .verified(shared, mappedTo: .pro),
         ]))
 
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .yearly))
     }
 
     @Test("Losing a family-shared purchase keeps access from the person's own purchase of the same product")
@@ -92,12 +93,12 @@ struct EntitlementAuthorityPurchaseTests {
         await authority.processTransactionEvent(.verified(shared, mappedTo: .lifetime), refreshingWith: transactionResults([]))
 
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of: .lifetime))
     }
 
     @Test("A current-entitlements pass replaces the reported purchases")
     func currentEntitlementsPassReplacesPurchases() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let lifetime = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
         let yearly = TransactionFixture(
             id: 2,
@@ -110,18 +111,18 @@ struct EntitlementAuthorityPurchaseTests {
             .verified(yearly, mappedTo: .pro),
         ]))
 
-        #expect(authority.hasPurchased(.lifetime))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .lifetime))
+        #expect(authority.hasActivePurchase(of: .yearly))
 
         await authority.processCurrentEntitlements(transactionResults([.verified(lifetime, mappedTo: .lifetime)]))
 
-        #expect(authority.hasPurchased(.lifetime))
-        #expect(!authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .lifetime))
+        #expect(!authority.hasActivePurchase(of: .yearly))
     }
 
     @Test("Ineligible current members are not reported as purchases")
     func ineligibleCurrentMembersAreNotPurchases() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
 
         await authority.processCurrentEntitlements(transactionResults([
             .verified(TransactionFixture(id: 1, productID: TestProductIdentifier.monthly.id, revocationDate: .now), mappedTo: .pro),
@@ -130,31 +131,31 @@ struct EntitlementAuthorityPurchaseTests {
         ]))
 
         for product in TestProductIdentifier.allCases {
-            #expect(!authority.hasPurchased(product))
+            #expect(!authority.hasActivePurchase(of: product))
         }
     }
 
     @Test("Cached access reports no purchases until reconciliation")
     func cachedAccessReportsNoPurchases() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .completed(.success([.pro]))
+            cachedEntitlements: [.pro]
         ))
 
         #expect(authority.has(.pro))
         for product in TestProductIdentifier.allCases {
-            #expect(!authority.hasPurchased(product))
+            #expect(!authority.hasActivePurchase(of: product))
         }
 
         await authority.processCurrentEntitlements(transactionResults([
             .verified(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro),
         ]))
 
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .yearly))
     }
 
     @Test("Buying a second product for a held entitlement notifies purchase observers")
     func secondProductForHeldEntitlementNotifiesObservers() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         authority.resolve(TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id), mappedTo: .pro)
         let probe = SplitObservationProbe()
         probe.track(on: authority, product: .monthly)
@@ -162,7 +163,7 @@ struct EntitlementAuthorityPurchaseTests {
         authority.resolve(TransactionFixture(id: 2, productID: TestProductIdentifier.monthly.id), mappedTo: .pro)
 
         #expect(probe.counts == (entitlement: 0, purchase: 1, dual: 1))
-        #expect(authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of: .monthly))
         #expect(authority.entitlements.completedEntitlements == [.pro])
     }
 
@@ -170,7 +171,7 @@ struct EntitlementAuthorityPurchaseTests {
     func attributionOnlyConfirmationSkipsEntitlementObservers(viaReconciliation: Bool) async {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .completed(.success([.pro])),
+            cachedEntitlements: [.pro],
             recorder: recorder
         ))
         let probe = SplitObservationProbe()
@@ -189,7 +190,7 @@ struct EntitlementAuthorityPurchaseTests {
         #expect(probe.purchase.preChangeSnapshot == preChange)
         #expect(probe.dual.preChangeSnapshot == preChange)
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .yearly))
         #expect(recorder.values.isEmpty)
     }
 
@@ -197,29 +198,18 @@ struct EntitlementAuthorityPurchaseTests {
     func entitlementOnlyTransitionsSkipPurchaseObservers() async {
         let inProgressRecorder = EntitlementStateRecorder()
         let inProgressAuthority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: inProgressRecorder
         ))
         let inProgressProbe = SplitObservationProbe()
         inProgressProbe.track(on: inProgressAuthority)
         await inProgressAuthority.processCurrentEntitlements(transactionResults([]))
         #expect(inProgressProbe.counts == (entitlement: 1, purchase: 0, dual: 1))
-        #expect(inProgressRecorder.values.map(\.completedEntitlements) == [[]])
-
-        let failureRecorder = EntitlementStateRecorder()
-        let failureAuthority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .completed(.failure(TestFailure())),
-            recorder: failureRecorder
-        ))
-        let failureProbe = SplitObservationProbe()
-        failureProbe.track(on: failureAuthority)
-        await failureAuthority.processCurrentEntitlements(transactionResults([]))
-        #expect(failureProbe.counts == (entitlement: 1, purchase: 0, dual: 1))
-        #expect(failureRecorder.values.map(\.completedEntitlements) == [[]])
+        #expect(inProgressRecorder.values == [[]])
 
         let sharedRecorder = EntitlementStateRecorder()
         let sharedAuthority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .completed(.success([])),
+            cachedEntitlements: [],
             recorder: sharedRecorder,
             shouldLoadCurrentEntitlementsFromStoreKit: { false }
         ))
@@ -229,7 +219,7 @@ struct EntitlementAuthorityPurchaseTests {
         sharedAuthority.resolve(shared, mappedTo: .pro)
         #expect(grantProbe.counts == (entitlement: 1, purchase: 0, dual: 1))
         #expect(sharedAuthority.has(.pro))
-        #expect(!sharedAuthority.hasPurchased(.yearly))
+        #expect(!sharedAuthority.hasActivePurchase(of: .yearly))
 
         shared.revocationDate = .now
         let revokeProbe = SplitObservationProbe()
@@ -237,21 +227,21 @@ struct EntitlementAuthorityPurchaseTests {
         await sharedAuthority.processTransactionEvent(.verified(shared, mappedTo: .pro), refreshingWith: transactionResults([]))
         #expect(revokeProbe.counts == (entitlement: 1, purchase: 0, dual: 1))
         #expect(!sharedAuthority.has(.pro))
-        #expect(!sharedAuthority.hasPurchased(.yearly))
-        #expect(sharedRecorder.values.map(\.completedEntitlements) == [[.pro], []])
+        #expect(!sharedAuthority.hasActivePurchase(of: .yearly))
+        #expect(sharedRecorder.values == [[.pro], []])
     }
 
     @Test("Simultaneous entitlement and purchase changes fire dual observers once with coherent snapshots before cache writes")
     func simultaneousChangesPreserveCoherentSnapshotsSingleDualNotificationAndCacheTiming() async {
         let context = PurchaseCacheTimingContext()
-        let configuration = EntitlementAuthority<TestEntitlement>.Configuration(
-            loadCachedEntitlements: { .completed(.failure(TestFailure())) },
-            storeCachedEntitlements: { _ in
+        let configuration = EntitlementAuthority<TestEntitlement>.Configuration.cached(
+            loadEntitlements: { nil },
+            storeEntitlements: { _ in
                 context.events.append("store-cache")
                 if let authority = context.authority {
                     context.cacheSnapshot = AccessSnapshot(
                         hasAccess: authority.has(.pro),
-                        hasPurchased: authority.hasPurchased(.yearly)
+                        hasPurchased: authority.hasActivePurchase(of: .yearly)
                     )
                 }
             },
@@ -301,7 +291,7 @@ struct EntitlementAuthorityPurchaseTests {
     func noOpPublishesSuppressAllObserversAndCacheWrites() async {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder
         ))
         let yearly = TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id)
@@ -322,7 +312,7 @@ struct EntitlementAuthorityPurchaseTests {
         let checkpoint = TestSignal()
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
@@ -343,7 +333,7 @@ struct EntitlementAuthorityPurchaseTests {
         let withdrawCheckpoint = TestSignal()
         let withdrawRecorder = EntitlementStateRecorder()
         let withdrawAuthority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: withdrawRecorder,
             logDebug: { if $0.contains("transaction-checkpoint") { withdrawCheckpoint.signal() } }
         ))
@@ -373,54 +363,70 @@ struct EntitlementAuthorityPurchaseTests {
         #expect(withdrawProbe.purchase.preChangeSnapshot == preWithdraw)
         #expect(withdrawProbe.dual.preChangeSnapshot == preWithdraw)
         #expect(!withdrawAuthority.has(.pro))
-        #expect(!withdrawAuthority.hasPurchased(.yearly))
-        #expect(withdrawRecorder.values.map(\.completedEntitlements) == [[.pro], []])
+        #expect(!withdrawAuthority.hasActivePurchase(of: .yearly))
+        #expect(withdrawRecorder.values == [[.pro], []])
     }
 
-    @Test("Simultaneous state observations split entitlement and purchase invalidation while seeing coherent snapshots")
-    func simultaneousStateObservationsRespectSplitTracking() async throws {
+    @Test("Simultaneous Observations streams split entitlement and purchase invalidation while seeing coherent snapshots")
+    func simultaneousObservationsRespectSplitTracking() async throws {
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .completed(.success([.pro])),
+            cachedEntitlements: [.pro],
             shouldLoadCurrentEntitlementsFromStoreKit: { false }
         ))
         var entitlementSnapshots: [Bool] = []
         var purchaseSnapshots: [Bool] = []
         var dualSnapshots: [AccessSnapshot] = []
+        let initialReady = [TestSignal(), TestSignal(), TestSignal()]
         let purchaseAttributed = TestSignal()
         let dualAttributed = TestSignal()
         let entitlementRevoked = TestSignal()
         let purchaseRevoked = TestSignal()
         let dualRevoked = TestSignal()
 
-        let entitlementObservation = authority.observeState {
-            let hasPro = $0.has(.pro)
-            entitlementSnapshots.append(hasPro)
-            if !hasPro {
-                entitlementRevoked.signal()
+        let entitlementTask = Task { @MainActor in
+            for await hasPro in Observations({ authority.has(.pro) }) {
+                entitlementSnapshots.append(hasPro)
+                if entitlementSnapshots.count == 1 {
+                    initialReady[0].signal()
+                } else if !hasPro {
+                    entitlementRevoked.signal()
+                }
             }
         }
-        let purchaseObservation = authority.observeState {
-            let hasYearly = $0.hasPurchased(.yearly)
-            purchaseSnapshots.append(hasYearly)
-            if hasYearly {
-                purchaseAttributed.signal()
-            } else if purchaseSnapshots.count >= 3 {
-                purchaseRevoked.signal()
+        let purchaseTask = Task { @MainActor in
+            for await hasYearly in Observations({ authority.hasActivePurchase(of: .yearly) }) {
+                purchaseSnapshots.append(hasYearly)
+                if purchaseSnapshots.count == 1 {
+                    initialReady[1].signal()
+                } else if hasYearly {
+                    purchaseAttributed.signal()
+                } else if purchaseSnapshots.count >= 3 {
+                    purchaseRevoked.signal()
+                }
             }
         }
-        let dualObservation = authority.observeState {
-            let snapshot = AccessSnapshot(hasAccess: $0.has(.pro), hasPurchased: $0.hasPurchased(.yearly))
-            dualSnapshots.append(snapshot)
-            if snapshot == AccessSnapshot(hasAccess: true, hasPurchased: true) {
-                dualAttributed.signal()
-            } else if snapshot == AccessSnapshot(hasAccess: false, hasPurchased: false) {
-                dualRevoked.signal()
+        let dualTask = Task { @MainActor in
+            for await snapshot in Observations({
+                AccessSnapshot(hasAccess: authority.has(.pro), hasPurchased: authority.hasActivePurchase(of: .yearly))
+            }) {
+                dualSnapshots.append(snapshot)
+                if dualSnapshots.count == 1 {
+                    initialReady[2].signal()
+                } else if snapshot == AccessSnapshot(hasAccess: true, hasPurchased: true) {
+                    dualAttributed.signal()
+                } else if snapshot == AccessSnapshot(hasAccess: false, hasPurchased: false) {
+                    dualRevoked.signal()
+                }
             }
         }
         defer {
-            entitlementObservation.cancel()
-            purchaseObservation.cancel()
-            dualObservation.cancel()
+            entitlementTask.cancel()
+            purchaseTask.cancel()
+            dualTask.cancel()
+        }
+
+        for signal in initialReady {
+            try #require(await signal.wait())
         }
 
         // During cold-launch attribution, only purchase and dual observers rerun.
@@ -454,19 +460,19 @@ struct EntitlementAuthorityPurchaseTests {
     }
 
     #if DEBUG
-    @Test("Debug authorities report no purchases")
-    func debugAuthoritiesReportNoPurchases() {
-        let unlocked = EntitlementAuthority.unlocked(with: [.pro, .lifetime], configuration: makeConfiguration())
+    @Test("Preview authorities without purchases report no active purchases")
+    func previewAuthoritiesWithoutPurchasesReportNoActivePurchases() {
+        let preview = EntitlementAuthority<TestEntitlement>.preview(entitlements: [.pro, .lifetime])
 
-        #expect(unlocked.has(.pro))
+        #expect(preview.has(.pro))
         for product in TestProductIdentifier.allCases {
-            #expect(!unlocked.hasPurchased(product))
+            #expect(!preview.hasActivePurchase(of: product))
         }
     }
     #endif
 }
 
-private struct AccessSnapshot: Equatable {
+private struct AccessSnapshot: Equatable, Sendable {
     let hasAccess: Bool
     let hasPurchased: Bool
 }
@@ -510,12 +516,12 @@ private final class SplitObservationProbe {
             _ = authority.has(entitlement)
         }
         register(.purchase, on: authority, entitlement: entitlement, product: product, onNotify: onNotify) {
-            _ = authority.hasPurchased(product)
+            _ = authority.hasActivePurchase(of: product)
         }
         register(.dual, on: authority, entitlement: entitlement, product: product, onNotify: onNotify) {
             _ = authority.entitlements
             _ = authority.has(entitlement)
-            _ = authority.hasPurchased(product)
+            _ = authority.hasActivePurchase(of: product)
         }
     }
 
@@ -531,7 +537,7 @@ private final class SplitObservationProbe {
             MainActor.assumeIsolated {
                 let snapshot = AccessSnapshot(
                     hasAccess: authority.has(entitlement),
-                    hasPurchased: authority.hasPurchased(product)
+                    hasPurchased: authority.hasActivePurchase(of: product)
                 )
                 switch channel {
                 case .dual:

@@ -25,10 +25,34 @@ jobs:
         run: swift test --enable-code-coverage
       - name: Test (macOS, Release)
         run: swift test -c release
+      - name: Build (tvOS)
+        run: >-
+          xcodebuild build
+          -scheme swift-entitlements-Package
+          -destination 'generic/platform=tvOS'
+          SWIFT_SUPPRESS_WARNINGS=NO
+      - name: Build (watchOS)
+        run: >-
+          xcodebuild build
+          -scheme swift-entitlements-Package
+          -destination 'generic/platform=watchOS'
+          SWIFT_SUPPRESS_WARNINGS=NO
+      - name: Build (visionOS)
+        run: >-
+          xcodebuild build
+          -scheme swift-entitlements-Package
+          -destination 'generic/platform=visionOS'
+          SWIFT_SUPPRESS_WARNINGS=NO
+      - name: Build (Mac Catalyst)
+        run: >-
+          xcodebuild build
+          -scheme swift-entitlements-Package
+          -destination 'generic/platform=macOS,variant=Mac Catalyst'
+          SWIFT_SUPPRESS_WARNINGS=NO
       - name: Test (iOS Simulator)
         run: >-
           xcodebuild test
-          -scheme Entitlements-Package
+          -scheme swift-entitlements-Package
           -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
           -enableCodeCoverage YES
           SWIFT_SUPPRESS_WARNINGS=NO

@@ -4,9 +4,9 @@
 
 #if os(iOS) || os(visionOS)
 
-import Entitlements
-import StoreKit
-import UIKit
+public import Entitlements
+public import StoreKit
+public import UIKit
 
 @available(macOS, unavailable)
 @available(tvOS, unavailable)
@@ -36,9 +36,9 @@ extension Transaction {
 
 #elseif os(macOS)
 
-import AppKit
-import Entitlements
-import StoreKit
+public import AppKit
+public import Entitlements
+public import StoreKit
 
 @available(iOS, unavailable)
 @available(macCatalyst, unavailable)

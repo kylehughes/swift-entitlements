@@ -10,11 +10,10 @@ enum EntitlementPurchase {
     static func purchase<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,
         with entitlementAuthority: EntitlementAuthority<Entitlement>,
-        productName: String,
         perform purchase: (Product) async throws -> Product.PurchaseResult
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         guard let product = entitlementAuthority.product(for: productIdentifier) else {
-            throw .productUnavailable(productName: productName)
+            throw .productUnavailable(productID: productIdentifier.id)
         }
         return try await perform(
             for: productIdentifier,
@@ -38,7 +37,7 @@ enum EntitlementPurchase {
     static func process(
         _ result: Result<Product.PurchaseResult, any Error>,
         processingWith process: (Product.PurchaseResult) async -> Void
-    ) async -> EntitlementPurchaseResult {
+    ) async -> Result<Product.PurchaseResult, EntitlementPurchaseError> {
         do {
             let purchaseResult = try await perform(
                 { try result.get() },
@@ -63,9 +62,9 @@ enum EntitlementPurchase {
             // `Product.PurchaseResult.userCancelled` when the payment sheet is dismissed.
             return .userCancelled
         } catch let error as Product.PurchaseError {
-            throw .storeKit(.purchase(error))
+            throw .purchase(error)
         } catch let error as StoreKitError {
-            throw .storeKit(.store(error))
+            throw .storeKit(error)
         } catch {
             throw .unknown(error)
         }

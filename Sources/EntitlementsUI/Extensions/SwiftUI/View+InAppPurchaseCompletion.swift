@@ -2,9 +2,9 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-import Entitlements
-import StoreKit
-import SwiftUI
+public import Entitlements
+public import StoreKit
+public import SwiftUI
 
 extension View {
     /// Processes completed purchases from descendant StoreKit merchandising views through an entitlement authority.
@@ -16,18 +16,19 @@ extension View {
     /// `.success(.userCancelled)`, and other thrown errors map to `EntitlementPurchaseError`.
     ///
     /// Because installing `onInAppPurchaseCompletion(perform:)` suppresses StoreKit's built-in failure alert, this
-    /// modifier presents `.purchaseErrorAlert(for:)` automatically when `presentsErrorAlert` is `true`. Pass
-    /// `presentsErrorAlert: false` to handle failure presentation in `onCompletion` instead. Place this modifier on a
-    /// container that remains mounted when entitlements change so completion handling and error alerts stay active.
+    /// modifier presents `.purchaseErrorAlert(for:)` automatically when `presentsErrorAlert` is `true` (except for
+    /// `CancellationError`). Pass `presentsErrorAlert: false` to handle failure presentation in `onCompletion` instead.
+    /// Place this modifier on a container that remains mounted when entitlements change so completion handling and
+    /// error alerts stay active.
     ///
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` that processes completed purchases.
     /// - Parameter presentsErrorAlert: Whether to present a localized alert on purchase failures. Defaults to `true`.
     /// - Parameter onCompletion: An optional `@MainActor` closure called after processing completes with the purchased
-    ///   product and mapped `EntitlementPurchaseResult`. Defaults to `nil`.
-    public func onInAppPurchaseCompletion<Entitlement>(
+    ///   product and mapped purchase result. Defaults to `nil`.
+    public nonisolated func onInAppPurchaseCompletion<Entitlement>(
         with entitlementAuthority: EntitlementAuthority<Entitlement>,
         presentsErrorAlert: Bool = true,
-        onCompletion: (@MainActor (Product, EntitlementPurchaseResult) -> Void)? = nil
+        onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)? = nil
     ) -> some View where Entitlement: StoreEntitlement {
         modifier(
             InAppPurchaseCompletionModifier(
@@ -48,11 +49,11 @@ extension View {
     /// - Parameter entitlementType: The `StoreEntitlement` type identifying the environment's authority.
     /// - Parameter presentsErrorAlert: Whether to present a localized alert on purchase failures. Defaults to `true`.
     /// - Parameter onCompletion: An optional `@MainActor` closure called after processing completes with the purchased
-    ///   product and mapped `EntitlementPurchaseResult`. Defaults to `nil`.
-    public func onInAppPurchaseCompletion<Entitlement>(
+    ///   product and mapped purchase result. Defaults to `nil`.
+    public nonisolated func onInAppPurchaseCompletion<Entitlement>(
         for entitlementType: Entitlement.Type,
         presentsErrorAlert: Bool = true,
-        onCompletion: (@MainActor (Product, EntitlementPurchaseResult) -> Void)? = nil
+        onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)? = nil
     ) -> some View where Entitlement: StoreEntitlement {
         modifier(
             EnvironmentInAppPurchaseCompletionModifier<Entitlement>(
@@ -67,10 +68,18 @@ extension View {
 private struct EnvironmentInAppPurchaseCompletionModifier<Entitlement>: ViewModifier
 where Entitlement: StoreEntitlement {
     let presentsErrorAlert: Bool
-    let onCompletion: (@MainActor (Product, EntitlementPurchaseResult) -> Void)?
+    let onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)?
 
     @Environment(EntitlementAuthority<Entitlement>.self)
     private var entitlementAuthority
+
+    nonisolated init(
+        presentsErrorAlert: Bool,
+        onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)?
+    ) {
+        self.presentsErrorAlert = presentsErrorAlert
+        self.onCompletion = onCompletion
+    }
 
     func body(content: Content) -> some View {
         content.onInAppPurchaseCompletion(
@@ -86,10 +95,20 @@ private struct InAppPurchaseCompletionModifier<Entitlement>: ViewModifier
 where Entitlement: StoreEntitlement {
     let entitlementAuthority: EntitlementAuthority<Entitlement>
     let presentsErrorAlert: Bool
-    let onCompletion: (@MainActor (Product, EntitlementPurchaseResult) -> Void)?
+    let onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)?
 
     @State
     private var purchaseError: EntitlementPurchaseError?
+
+    nonisolated init(
+        entitlementAuthority: EntitlementAuthority<Entitlement>,
+        presentsErrorAlert: Bool,
+        onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)?
+    ) {
+        self.entitlementAuthority = entitlementAuthority
+        self.presentsErrorAlert = presentsErrorAlert
+        self.onCompletion = onCompletion
+    }
 
     func body(content: Content) -> some View {
         content
@@ -97,8 +116,12 @@ where Entitlement: StoreEntitlement {
                 let outcome = await EntitlementPurchase.process(result) { purchaseResult in
                     await entitlementAuthority.process(purchaseResult)
                 }
-                if presentsErrorAlert, let error = outcome.error {
-                    purchaseError = error
+                if presentsErrorAlert, case let .failure(error) = outcome {
+                    if case .unknown(is CancellationError) = error {
+                        // Do not alert the user when a task cancellation surfaces as an error.
+                    } else {
+                        purchaseError = error
+                    }
                 }
                 onCompletion?(product, outcome)
             }

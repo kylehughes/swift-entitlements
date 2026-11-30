@@ -14,35 +14,23 @@ import Testing
 struct EntitlementsUITests {
     @Test("Entitlement resolvers report the authority state")
     func entitlementResolversReportAuthorityState() {
-        let resolver = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
+        let resolver = makeEntitlementResolver(for: .pro, unlockedWith: [.pro])
 
-        #expect(resolver.isEntitled())
-        #expect(!resolver.isNotEntitled())
+        #expect(resolver.isEntitled)
     }
 
     @Test("Feature resolvers can include alternative entitlement conditions")
     func featureResolversIncludeAlternativeEntitlementConditions() {
-        let resolver = makeResolver(for: TestFeature.sync)
+        let resolver = makeFeatureResolver(for: TestFeature.sync)
 
         #expect(!resolver.isEntitled(given: false))
-        #expect(resolver.isNotEntitled(given: false))
         #expect(resolver.isEntitled(given: true))
-        #expect(!resolver.isNotEntitled(given: true))
-    }
-
-    @Test("Result error returns failures and hides successes")
-    func resultErrorReturnsFailuresAndHidesSuccesses() throws {
-        let failure: EntitlementPurchaseResult = .failure(.unknown(CancellationError()))
-        let successWithPurchaseResult: EntitlementPurchaseResult = .success(.userCancelled)
-
-        _ = try #require(failure.error)
-        #expect(successWithPurchaseResult.error == nil)
     }
 
     @Test("StoreKit errors forward localized presentation fields")
     func storeKitErrorsForwardLocalizedPresentationFields() {
-        let error = EntitlementPurchaseError.storeKit(.store(.unknown))
-        let wrappedError = EntitlementPurchaseError.StoreKitFailure.store(.unknown)
+        let error = EntitlementPurchaseError.storeKit(.unknown)
+        let wrappedError = StoreKitError.unknown
 
         #expect(error.errorDescription == wrappedError.errorDescription)
         #expect(error.failureReason == wrappedError.failureReason)
@@ -52,8 +40,8 @@ struct EntitlementsUITests {
 
     @Test("StoreKit purchase errors forward localized presentation fields")
     func storeKitPurchaseErrorsForwardLocalizedPresentationFields() {
-        let error = EntitlementPurchaseError.storeKit(.purchase(.productUnavailable))
-        let wrappedError = EntitlementPurchaseError.StoreKitFailure.purchase(.productUnavailable)
+        let error = EntitlementPurchaseError.purchase(.productUnavailable)
+        let wrappedError = Product.PurchaseError.productUnavailable
 
         #expect(error.errorDescription == wrappedError.errorDescription)
         #expect(error.failureReason == wrappedError.failureReason)
@@ -63,18 +51,17 @@ struct EntitlementsUITests {
 
     @Test("Store-only feature resolvers report the authority state")
     func storeOnlyFeatureResolversReportAuthorityState() {
-        let resolver = makeResolver(for: StoreOnlyFeature.archive, unlockedWith: [.lifetime])
+        let resolver = makeFeatureResolver(for: StoreOnlyFeature.archive, unlockedWith: [.lifetime])
 
-        #expect(resolver.isEntitled())
-        #expect(!resolver.isNotEntitled())
+        #expect(resolver.isEntitled)
     }
 
-    @Test("Unavailable product errors describe the missing entitlement-backed product")
-    func unavailableProductErrorsDescribeMissingProduct() {
-        let error = EntitlementPurchaseError.productUnavailable(productName: "Pro")
+    @Test("Unavailable product errors use a generic localized message without leaking product IDs")
+    func unavailableProductErrorsDescribeMissingProductWithoutLeakingID() {
+        let error = EntitlementPurchaseError.productUnavailable(productID: "com.example.entitlements.yearly")
 
         #expect(error.errorDescription == "Product Unavailable")
-        #expect(error.failureReason == "Pro is not available for purchase right now.")
+        #expect(error.failureReason == "This purchase isn't available right now.")
         #expect(error.helpAnchor == nil)
         #expect(error.recoverySuggestion == "Try again in a moment.")
     }
@@ -112,10 +99,10 @@ struct EntitlementsUITests {
 
     @Test("Shared alert content formats product-unavailable, StoreKit, and unknown purchase errors")
     func sharedAlertContentFormatsPurchaseErrors() {
-        let unavailableError = EntitlementPurchaseError.productUnavailable(productName: "Pro")
+        let unavailableError = EntitlementPurchaseError.productUnavailable(productID: "com.example.entitlements.yearly")
         #expect(unavailableError.alertTitle == "Product Unavailable")
         #expect(
-            unavailableError.alertMessage == "Pro is not available for purchase right now. Try again in a moment."
+            unavailableError.alertMessage == "This purchase isn't available right now. Try again in a moment."
         )
 
         let unknownError = EntitlementPurchaseError.unknown(CancellationError())
@@ -123,10 +110,10 @@ struct EntitlementsUITests {
         #expect(unknownError.alertMessage == nil)
 
         let storeKitErrors: [EntitlementPurchaseError] = [
-            .storeKit(.purchase(.productUnavailable)),
-            .storeKit(.purchase(.purchaseNotAllowed)),
-            .storeKit(.store(.unknown)),
-            .storeKit(.store(.networkError(URLError(.notConnectedToInternet)))),
+            .purchase(.productUnavailable),
+            .purchase(.purchaseNotAllowed),
+            .storeKit(.unknown),
+            .storeKit(.networkError(URLError(.notConnectedToInternet))),
         ]
         for error in storeKitErrors {
             let expectedTitle = error.errorDescription ?? "Something Went Wrong"
@@ -154,64 +141,18 @@ struct EntitlementsUITests {
         isPresented.wrappedValue = true
         #expect(currentError == nil)
 
-        currentError = .productUnavailable(productName: "Pro")
+        currentError = .productUnavailable(productID: TestProductIdentifier.yearly.id)
         #expect(isPresented.wrappedValue)
 
         isPresented.wrappedValue = true
-        if case let .productUnavailable(productName: productName) = currentError {
-            #expect(productName == "Pro")
+        if case let .productUnavailable(productID: productID) = currentError {
+            #expect(productID == TestProductIdentifier.yearly.id)
         } else {
             Issue.record("Setting presentation to true must preserve the current purchase error.")
         }
 
         isPresented.wrappedValue = false
         #expect(currentError == nil)
-        #expect(!isPresented.wrappedValue)
-    }
-
-    @Test("Result alert error binding exposes only failures and clears on dismissal")
-    func resultAlertErrorBindingExposesOnlyFailuresAndClearsOnDismissal() throws {
-        var currentResult: EntitlementPurchaseResult?
-        let resultBinding = Binding(
-            get: { currentResult },
-            set: { currentResult = $0 }
-        )
-        let errorBinding = resultBinding.purchaseError
-        let isPresented = errorBinding.isPresentingPurchaseError
-
-        #expect(errorBinding.wrappedValue == nil)
-        #expect(!isPresented.wrappedValue)
-
-        currentResult = .success(.pending)
-        #expect(errorBinding.wrappedValue == nil)
-        #expect(!isPresented.wrappedValue)
-
-        currentResult = .success(.userCancelled)
-        #expect(errorBinding.wrappedValue == nil)
-        #expect(!isPresented.wrappedValue)
-
-        currentResult = .failure(.productUnavailable(productName: "Lifetime"))
-        let presentedError = try #require(errorBinding.wrappedValue)
-        if case let .productUnavailable(productName: productName) = presentedError {
-            #expect(productName == "Lifetime")
-        } else {
-            Issue.record("Expected the result binding to expose the failed purchase error.")
-        }
-        #expect(isPresented.wrappedValue)
-
-        errorBinding.wrappedValue = .unknown(CancellationError())
-        if case let .failure(.productUnavailable(productName: productName)) = currentResult {
-            #expect(productName == "Lifetime")
-        } else {
-            Issue.record("Writing a non-nil error must leave the original purchase result intact.")
-        }
-
-        isPresented.wrappedValue = true
-        #expect(currentResult != nil)
-
-        isPresented.wrappedValue = false
-        #expect(currentResult == nil)
-        #expect(errorBinding.wrappedValue == nil)
         #expect(!isPresented.wrappedValue)
     }
 
@@ -317,8 +258,8 @@ struct EntitlementsUITests {
             )
             Issue.record("Expected Product.PurchaseError to be mapped and thrown.")
         } catch {
-            guard case let .storeKit(.purchase(actualError)) = error else {
-                Issue.record("Expected .storeKit(.purchase), got \(error).")
+            guard case let .purchase(actualError) = error else {
+                Issue.record("Expected .purchase, got \(error).")
                 return
             }
             #expect(actualError == expectedError)
@@ -340,8 +281,8 @@ struct EntitlementsUITests {
             )
             Issue.record("Expected StoreKitError to be mapped and thrown.")
         } catch {
-            guard case let .storeKit(.store(actualError)) = error else {
-                Issue.record("Expected .storeKit(.store), got \(error).")
+            guard case let .storeKit(actualError) = error else {
+                Issue.record("Expected .storeKit, got \(error).")
                 return
             }
             #expect(expectedError.matches(actualError))
@@ -383,16 +324,15 @@ struct EntitlementsUITests {
         do {
             _ = try await EntitlementPurchase.purchase(
                 TestProductIdentifier.yearly,
-                with: authority,
-                productName: "Pro"
+                with: authority
             ) { _ in
                 didInvokePurchase = true
                 return .pending
             }
             Issue.record("Expected missing product to throw .productUnavailable.")
         } catch {
-            guard case .productUnavailable(productName: "Pro") = error else {
-                Issue.record("Expected .productUnavailable(productName: \"Pro\"), got \(error).")
+            guard case .productUnavailable(productID: TestProductIdentifier.yearly.id) = error else {
+                Issue.record("Expected .productUnavailable for yearly ID, got \(error).")
                 return
             }
             #expect(!didInvokePurchase)
@@ -451,8 +391,8 @@ struct EntitlementsUITests {
         }
 
         #expect(!didProcess)
-        guard case let .failure(.storeKit(.purchase(actualError))) = result else {
-            Issue.record("Expected .failure(.storeKit(.purchase)), got \(result).")
+        guard case let .failure(.purchase(actualError)) = result else {
+            Issue.record("Expected .failure(.purchase), got \(result).")
             return
         }
         #expect(actualError == expectedError)
@@ -470,8 +410,8 @@ struct EntitlementsUITests {
         }
 
         #expect(!didProcess)
-        guard case let .failure(.storeKit(.store(actualError))) = result else {
-            Issue.record("Expected .failure(.storeKit(.store)), got \(result).")
+        guard case let .failure(.storeKit(actualError)) = result else {
+            Issue.record("Expected .failure(.storeKit), got \(result).")
             return
         }
         #expect(expectedError.matches(actualError))

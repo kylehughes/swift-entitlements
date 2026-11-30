@@ -4,9 +4,9 @@
 
 #if os(iOS) || os(visionOS)
 
-import Entitlements
-import StoreKit
-import UIKit
+public import Entitlements
+public import StoreKit
+public import UIKit
 
 @available(iOS 27.0, macCatalyst 27.0, visionOS 27.0, *)
 @available(macOS, unavailable)
@@ -24,6 +24,7 @@ extension EntitlementAuthority {
     ///   set.
     /// - Returns: The `VerificationResult<Transaction>` returned by StoreKit.
     /// - Throws: A StoreKit error if the offer-code redemption sheet cannot be presented or fails.
+    @discardableResult
     public func presentOfferCodeRedeemSheet(
         from viewController: UIViewController,
         options: Set<RedeemOption> = []
@@ -39,9 +40,9 @@ extension EntitlementAuthority {
 
 #elseif os(macOS)
 
-import AppKit
-import Entitlements
-import StoreKit
+public import AppKit
+public import Entitlements
+public import StoreKit
 
 @available(macOS 27.0, *)
 @available(iOS, unavailable)
@@ -61,6 +62,7 @@ extension EntitlementAuthority {
     ///   set.
     /// - Returns: The `VerificationResult<Transaction>` returned by StoreKit.
     /// - Throws: A StoreKit error if the offer-code redemption sheet cannot be presented or fails.
+    @discardableResult
     public func presentOfferCodeRedeemSheet(
         from window: NSWindow,
         options: Set<RedeemOption> = []

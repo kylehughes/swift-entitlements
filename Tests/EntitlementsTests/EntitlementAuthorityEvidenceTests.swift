@@ -13,7 +13,7 @@ import Testing
 struct EntitlementAuthorityEvidenceTests {
     @Test("A delayed original purchase does not restore refunded access", arguments: [false, true])
     func delayedOriginalPurchaseDoesNotRestoreRefundedAccess(withInterveningScan: Bool) async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let original = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
         var refund = original
         refund.revocationDate = .now
@@ -31,7 +31,7 @@ struct EntitlementAuthorityEvidenceTests {
 
         await authority.processCurrentEntitlements(transactionResults([]))
         #expect(!authority.has(.lifetime))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A delayed original purchase does not restore refunded access without reconciliation")
@@ -50,7 +50,7 @@ struct EntitlementAuthorityEvidenceTests {
         authority.resolve(original, mappedTo: .lifetime)
 
         #expect(!authority.has(.lifetime))
-        #expect(recorder.values.last?.completedEntitlements == [])
+        #expect(recorder.values.last == [])
     }
 
     @Test("A refund reversal signed after the refund restores access")
@@ -68,7 +68,7 @@ struct EntitlementAuthorityEvidenceTests {
         authority.resolve(reversal, mappedTo: .lifetime)
 
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A repurchase after a refund grants access")
@@ -94,7 +94,7 @@ struct EntitlementAuthorityEvidenceTests {
 
     @Test("A purchase omitted by a reconciliation rejects direct replays but returns as a current member")
     func omittedPurchaseReturnsOnlyAsCurrentMember() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let lifetime = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
         await authority.processCurrentEntitlements(transactionResults([.verified(lifetime, mappedTo: .lifetime)]))
         await authority.processCurrentEntitlements(transactionResults([]))
@@ -105,14 +105,14 @@ struct EntitlementAuthorityEvidenceTests {
 
         await authority.processCurrentEntitlements(transactionResults([.verified(lifetime, mappedTo: .lifetime)]))
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("Overlapping deliveries both survive the reconciliation that wins until a later refresh prunes them")
     func overlappingDeliveriesSurviveWinningReconciliation() async {
         let checkpoint = TestSignal()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
         let lifetime = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
@@ -136,8 +136,8 @@ struct EntitlementAuthorityEvidenceTests {
 
         #expect(authority.has(.lifetime))
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.lifetime))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of:.lifetime))
+        #expect(authority.hasActivePurchase(of:.yearly))
 
         await authority.processCurrentEntitlements(transactionResults([]))
         #expect(!authority.has(.lifetime))
@@ -147,7 +147,7 @@ struct EntitlementAuthorityEvidenceTests {
     @Test("A purchase left unverified by a later reconciliation stays attributed and can still be refunded")
     func unverifiedPurchaseKeepsProvenance() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             shouldLoadCurrentEntitlementsFromStoreKit: { false }
         ))
         let yearly = TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id)
@@ -156,19 +156,19 @@ struct EntitlementAuthorityEvidenceTests {
             .unverified(yearly, mappedTo: .pro, error: TestFailure()),
         ]))
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of:.yearly))
 
         var refund = yearly
         refund.revocationDate = .now
         await authority.processTransactionEvent(.verified(refund, mappedTo: .pro), refreshingWith: transactionResults([]))
 
         #expect(!authority.has(.pro))
-        #expect(!authority.hasPurchased(.yearly))
+        #expect(!authority.hasActivePurchase(of:.yearly))
     }
 
     @Test("An unverified purchase of one product does not keep an omitted purchase of another product")
     func unverifiedPurchaseDoesNotKeepOmittedOtherProduct() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         await authority.processCurrentEntitlements(transactionResults([
             .verified(TransactionFixture(id: 1, productID: TestProductIdentifier.monthly.id), mappedTo: .pro),
         ]))
@@ -178,7 +178,7 @@ struct EntitlementAuthorityEvidenceTests {
         ]))
 
         #expect(!authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
     }
 
     @Test("Attributing cached access to a purchase records the purchase without rewriting the cache")
@@ -190,13 +190,13 @@ struct EntitlementAuthorityEvidenceTests {
             .verified(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro),
         ]))
 
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of:.yearly))
         #expect(recorder.values.isEmpty)
     }
 
     @Test("An assigned purchase grants its entitlement but is not reported as the person's purchase")
     func assignedPurchaseGrantsWithoutBeingPurchased() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
 
         await authority.processCurrentEntitlements(transactionResults([
             .verified(
@@ -206,7 +206,7 @@ struct EntitlementAuthorityEvidenceTests {
         ]))
 
         #expect(authority.has(.lifetime))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("Assigned and personal purchases of one product are tracked independently")
@@ -225,12 +225,12 @@ struct EntitlementAuthorityEvidenceTests {
         assigned.revocationDate = .now
         authority.resolve(assigned, mappedTo: .lifetime)
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
 
         personal.revocationDate = .now
         authority.resolve(personal, mappedTo: .lifetime)
         #expect(!authority.has(.lifetime))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A non-renewing subscription without an app-supplied cutoff grants nothing and stays unfinished")
@@ -238,7 +238,7 @@ struct EntitlementAuthorityEvidenceTests {
         var messages: [String] = []
         var finishCount = 0
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             logDebug: { messages.append($0) }
         ))
         let pass = TransactionFixture(onFinish: { finishCount += 1 }, productType: .nonRenewable)
@@ -282,7 +282,7 @@ struct EntitlementAuthorityEvidenceTests {
         #expect(finishTasks.isEmpty)
         #expect(finishCount == 0)
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of:.monthly))
     }
 
     @Test("A non-renewing subscription grants access until its app-supplied cutoff")
@@ -295,7 +295,7 @@ struct EntitlementAuthorityEvidenceTests {
         )
 
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of:.monthly))
     }
 
     @Test("A non-renewing subscription delivered after its cutoff is withdrawn and finished")
@@ -324,7 +324,7 @@ struct EntitlementAuthorityEvidenceTests {
 
     @Test("A reconciliation after a non-renewing subscription's cutoff withdraws it")
     func reconciliationAfterCutoffWithdrawsNonRenewingSubscription() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         var pass = TransactionFixture(expirationDate: .now.addingTimeInterval(3600), productType: .nonRenewable)
         await authority.processCurrentEntitlements(transactionResults([.verified(pass, mappedTo: .pro)]))
         #expect(authority.has(.pro))
@@ -359,7 +359,7 @@ struct EntitlementAuthorityEvidenceTests {
         )
         authority.resolve(pass, mappedTo: .pro)
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of:.monthly))
 
         // Advancing the injected clock to the cutoff lapses access deterministically on the next publication.
         clock.withLock { $0 = cutoff }
@@ -369,18 +369,18 @@ struct EntitlementAuthorityEvidenceTests {
         )
 
         #expect(!authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
         #expect(authority.has(.lifetime))
 
         // Reconciliation uses the same injected clock and treats the elapsed cutoff as withdrawn.
         await authority.processCurrentEntitlements(transactionResults([.verified(pass, mappedTo: .pro)]))
         #expect(!authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
     }
 
     @Test("A refunded renewal does not block a later renewal that is in billing grace")
     func refundedRenewalDoesNotBlockLaterRenewalInGrace() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let refundedRenewal = TransactionFixture(
             expirationDate: .now.addingTimeInterval(-7200),
             id: 1,
@@ -399,12 +399,12 @@ struct EntitlementAuthorityEvidenceTests {
         await authority.processCurrentEntitlements(transactionResults([.verified(renewalInGrace, mappedTo: .pro)]))
 
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of:.monthly))
     }
 
     @Test("A billing grace period ending in reconciliation withdraws access")
     func billingGraceEndingWithdrawsAccess() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let lapsed = TransactionFixture(
             expirationDate: .now.addingTimeInterval(-60),
             productID: TestProductIdentifier.yearly.id,

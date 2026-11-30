@@ -4,6 +4,7 @@
 
 import Entitlements
 import EntitlementsUI
+import Observation
 import StoreKit
 import SwiftUI
 import UIKit
@@ -29,7 +30,7 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         weak var sheet: UIViewController?
         weak var presentationOwner: UIViewController?
         weak var window: UIWindow?
-        var cancelObservation: (@MainActor () -> Void)?
+        var observationTask: Task<Void, Never>?
         var phase: Phase = .presenting
 
         init(sheet: UIViewController, window: UIWindow) {
@@ -51,10 +52,8 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         authority: EntitlementAuthority<Feature.Entitlement>,
         animated: Bool = true,
         onPresented: (@MainActor () -> Void)? = nil
-    ) {
-        // Account for `observeState(_:)`'s synchronous initial call so an already-entitled feature never creates or
-        // presents a paywall.
-        guard authority.isNotEntitled(to: feature) else {
+    ) where Feature.AlternativeCondition == Never {
+        guard !authority.isEntitled(to: feature) else {
             return
         }
         guard let window = presenter.viewIfLoaded?.window,
@@ -113,18 +112,23 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         }
         presentation.presentationOwner = presentationOwner
 
-        let observation = authority.observeState { [weak self, weak presentation] authority in
-            guard authority.isEntitled(to: feature), let presentation else {
-                return
+        let task = Task { @MainActor [weak self, weak presentation, weak authority] in
+            for await isEntitled in Observations({
+                authority?.isEntitled(to: feature) ?? false
+            }) {
+                guard !Task.isCancelled, authority != nil, let presentation else {
+                    return
+                }
+                if isEntitled {
+                    self?.handleEntitlementGrant(for: presentation, animated: animated)
+                    return
+                }
             }
-            self?.handleEntitlementGrant(for: presentation, animated: animated)
         }
         if activePresentation === presentation, presentation.phase != .presentingPendingDismissal {
-            presentation.cancelObservation = {
-                observation.cancel()
-            }
+            presentation.observationTask = task
         } else {
-            observation.cancel()
+            task.cancel()
         }
     }
 
@@ -155,8 +159,8 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         guard activePresentation === presentation else {
             return
         }
-        presentation.cancelObservation?()
-        presentation.cancelObservation = nil
+        presentation.observationTask?.cancel()
+        presentation.observationTask = nil
         switch presentation.phase {
         case .presenting:
             presentation.phase = .presentingPendingDismissal
@@ -190,8 +194,8 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         guard activePresentation === presentation else {
             return
         }
-        presentation.cancelObservation?()
-        presentation.cancelObservation = nil
+        presentation.observationTask?.cancel()
+        presentation.observationTask = nil
         activePresentation = nil
     }
 }

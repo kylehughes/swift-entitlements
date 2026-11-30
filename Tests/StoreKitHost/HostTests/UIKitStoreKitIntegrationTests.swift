@@ -23,7 +23,7 @@ extension StoreKitIntegrationTests.UIKit {
         try await withStoreKitSession { session in
             let context = try await captureHostedUIKitContext()
 
-            var controllerCachedSnapshots: [EntitlementAuthority<HostEntitlement>.EntitlementState] = []
+            var controllerCachedSnapshots: [Set<HostEntitlement>] = []
             let controllerAuthority = await makeLoadedHostAuthority(
                 clearing: session,
                 storeCachedEntitlements: { controllerCachedSnapshots.append($0) }
@@ -45,12 +45,12 @@ extension StoreKitIntegrationTests.UIKit {
             #expect(HostEntitlement(transaction: controllerTransaction) == .lifetime)
             #expect(!controllerAuthority.isStarted)
             #expect(controllerAuthority.has(.lifetime))
-            #expect(controllerAuthority.hasPurchased(.lifetime))
+            #expect(controllerAuthority.hasActivePurchase(of: .lifetime))
             #expect(controllerCachedSnapshots.count == 1)
-            #expect(controllerCachedSnapshots.last?.hostEntitlements == [.lifetime])
+            #expect(controllerCachedSnapshots.last == [.lifetime])
             try #require(await waitForFinishedTransaction(controllerTransaction.id))
 
-            var sceneCachedSnapshots: [EntitlementAuthority<HostEntitlement>.EntitlementState] = []
+            var sceneCachedSnapshots: [Set<HostEntitlement>] = []
             let sceneAuthority = await makeLoadedHostAuthority(
                 clearing: session,
                 storeCachedEntitlements: { sceneCachedSnapshots.append($0) }
@@ -59,7 +59,7 @@ extension StoreKitIntegrationTests.UIKit {
             #expect(!sceneAuthority.has(.lifetime))
             #expect(sceneCachedSnapshots.isEmpty)
 
-            let sceneResult: EntitlementPurchaseResult = await sceneAuthority.purchase(
+            let sceneResult = try await sceneAuthority.purchase(
                 HostEntitlement.lifetime,
                 confirmIn: context.windowScene
             )
@@ -70,76 +70,44 @@ extension StoreKitIntegrationTests.UIKit {
             )
             #expect(!sceneAuthority.isStarted)
             #expect(sceneAuthority.has(.lifetime))
-            #expect(sceneAuthority.hasPurchased(.lifetime))
+            #expect(sceneAuthority.hasActivePurchase(of: .lifetime))
             #expect(sceneCachedSnapshots.count == 1)
-            #expect(sceneCachedSnapshots.last?.hostEntitlements == [.lifetime])
+            #expect(sceneCachedSnapshots.last == [.lifetime])
             try #require(await waitForFinishedTransaction(sceneTransaction.id))
         }
     }
 
-    @Test("UIKit purchases without loaded products report expected product names on a live scene")
+    @Test("UIKit purchases without loaded products throw productUnavailable with the product ID on a live scene")
     @MainActor
-    func uiKitScenePurchasesWithoutLoadedProductsReportExpectedNames() async throws {
+    func uiKitScenePurchasesWithoutLoadedProductsReportExpectedProductIDs() async throws {
         let context = try await captureHostedUIKitContext()
-        var cachedSnapshots: [EntitlementAuthority<HostEntitlement>.EntitlementState] = []
+        var cachedSnapshots: [Set<HostEntitlement>] = []
         let authority = makeHostAuthority(storeCachedEntitlements: { cachedSnapshots.append($0) })
         let options: Set<Product.PurchaseOption> = [.appAccountToken(UUID())]
 
-        let featureResult: EntitlementPurchaseResult = await authority.purchase(
-            HostFeature.export,
-            confirmIn: context.windowScene
-        )
-        expectProductUnavailable(featureResult, productName: "Lifetime")
-
-        let featureResultWithOptions: EntitlementPurchaseResult = await authority.purchase(
-            HostFeature.export,
-            confirmIn: context.windowScene,
-            options: options
-        )
-        expectProductUnavailable(featureResultWithOptions, productName: "Lifetime")
-
         do {
-            let _: Product.PurchaseResult = try await authority.purchase(
-                HostFeature.export,
-                confirmIn: context.windowScene
-            )
+            try await authority.purchase(HostFeature.export, confirmIn: context.windowScene)
             Issue.record("Expected feature purchase without loaded products to throw.")
         } catch {
-            expectProductUnavailable(error, productName: "Lifetime")
+            expectProductUnavailable(error, productID: HostProductIdentifier.lifetime.id)
         }
 
-        let entitlementResult: EntitlementPurchaseResult = await authority.purchase(
-            HostEntitlement.pro,
-            confirmIn: context.windowScene
-        )
-        expectProductUnavailable(entitlementResult, productName: "Pro")
-
         do {
-            let _: Product.PurchaseResult = try await authority.purchase(
-                HostEntitlement.pro,
-                confirmIn: context.windowScene,
-                options: options
-            )
+            try await authority.purchase(HostEntitlement.pro, confirmIn: context.windowScene, options: options)
             Issue.record("Expected entitlement purchase without loaded products to throw.")
         } catch {
-            expectProductUnavailable(error, productName: "Pro")
+            expectProductUnavailable(error, productID: HostProductIdentifier.yearly.id)
         }
 
-        let productResult: EntitlementPurchaseResult = await authority.purchase(
-            HostProductIdentifier.yearly,
-            confirmIn: context.windowScene
-        )
-        expectProductUnavailable(productResult, productName: HostProductIdentifier.yearly.id)
-
         do {
-            let _: Product.PurchaseResult = try await authority.purchase(
+            try await authority.purchase(
                 HostProductIdentifier.yearly,
                 confirmIn: context.windowScene,
                 options: options
             )
             Issue.record("Expected product purchase without loaded products to throw.")
         } catch {
-            expectProductUnavailable(error, productName: HostProductIdentifier.yearly.id)
+            expectProductUnavailable(error, productID: HostProductIdentifier.yearly.id)
         }
 
         #expect(cachedSnapshots.isEmpty)
@@ -160,19 +128,7 @@ extension StoreKitIntegrationTests.UIKit {
             )
             try await requireVerifiedAndFinished(sceneFeatureResult, productID: HostProductIdentifier.lifetime.id)
             #expect(sceneFeatureAuthority.isEntitled(to: HostFeature.export))
-            #expect(sceneFeatureAuthority.hasPurchased(.lifetime))
-
-            let sceneFeatureNonThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
-            let sceneFeatureNonThrowingResult: EntitlementPurchaseResult = await sceneFeatureNonThrowingAuthority.purchase(
-                HostFeature.export,
-                confirmIn: context.windowScene
-            )
-            try await requireVerifiedAndFinished(
-                sceneFeatureNonThrowingResult,
-                productID: HostProductIdentifier.lifetime.id
-            )
-            #expect(sceneFeatureNonThrowingAuthority.isEntitled(to: HostFeature.export))
-            #expect(sceneFeatureNonThrowingAuthority.hasPurchased(.lifetime))
+            #expect(sceneFeatureAuthority.hasActivePurchase(of: .lifetime))
 
             let vcFeatureAuthority = await makeLoadedHostAuthority(clearing: session)
             let vcFeatureResult = try await vcFeatureAuthority.purchase(
@@ -181,19 +137,7 @@ extension StoreKitIntegrationTests.UIKit {
             )
             try await requireVerifiedAndFinished(vcFeatureResult, productID: HostProductIdentifier.lifetime.id)
             #expect(vcFeatureAuthority.isEntitled(to: HostFeature.export))
-            #expect(vcFeatureAuthority.hasPurchased(.lifetime))
-
-            let vcFeatureNonThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
-            let vcFeatureNonThrowingResult: EntitlementPurchaseResult = await vcFeatureNonThrowingAuthority.purchase(
-                HostFeature.export,
-                confirmIn: context.rootViewController
-            )
-            try await requireVerifiedAndFinished(
-                vcFeatureNonThrowingResult,
-                productID: HostProductIdentifier.lifetime.id
-            )
-            #expect(vcFeatureNonThrowingAuthority.isEntitled(to: HostFeature.export))
-            #expect(vcFeatureNonThrowingAuthority.hasPurchased(.lifetime))
+            #expect(vcFeatureAuthority.hasActivePurchase(of: .lifetime))
 
             let proEntitlementAuthority = await makeLoadedHostAuthority(clearing: session)
             let proEntitlementResult = try await proEntitlementAuthority.purchase(
@@ -202,19 +146,16 @@ extension StoreKitIntegrationTests.UIKit {
             )
             try await requireVerifiedAndFinished(proEntitlementResult, productID: HostProductIdentifier.yearly.id)
             #expect(proEntitlementAuthority.has(.pro))
-            #expect(proEntitlementAuthority.hasPurchased(.yearly))
+            #expect(proEntitlementAuthority.hasActivePurchase(of: .yearly))
 
-            let vcEntitlementNonThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
-            let vcEntitlementNonThrowingResult: EntitlementPurchaseResult = await vcEntitlementNonThrowingAuthority.purchase(
+            let vcEntitlementAuthority = await makeLoadedHostAuthority(clearing: session)
+            let vcEntitlementResult = try await vcEntitlementAuthority.purchase(
                 HostEntitlement.pro,
                 confirmIn: context.rootViewController
             )
-            try await requireVerifiedAndFinished(
-                vcEntitlementNonThrowingResult,
-                productID: HostProductIdentifier.yearly.id
-            )
-            #expect(vcEntitlementNonThrowingAuthority.has(.pro))
-            #expect(vcEntitlementNonThrowingAuthority.hasPurchased(.yearly))
+            try await requireVerifiedAndFinished(vcEntitlementResult, productID: HostProductIdentifier.yearly.id)
+            #expect(vcEntitlementAuthority.has(.pro))
+            #expect(vcEntitlementAuthority.hasActivePurchase(of: .yearly))
 
             let vcToken = UUID()
             let vcProductAuthority = await makeLoadedHostAuthority(clearing: session)
@@ -229,11 +170,11 @@ extension StoreKitIntegrationTests.UIKit {
             )
             #expect(vcTransaction.appAccountToken == vcToken)
             #expect(vcProductAuthority.has(.lifetime))
-            #expect(vcProductAuthority.hasPurchased(.lifetime))
+            #expect(vcProductAuthority.hasActivePurchase(of: .lifetime))
 
             let sceneToken = UUID()
             let sceneProductAuthority = await makeLoadedHostAuthority(clearing: session)
-            let sceneProductResult: EntitlementPurchaseResult = await sceneProductAuthority.purchase(
+            let sceneProductResult = try await sceneProductAuthority.purchase(
                 HostProductIdentifier.lifetime,
                 confirmIn: context.windowScene,
                 options: [.appAccountToken(sceneToken)]
@@ -244,31 +185,7 @@ extension StoreKitIntegrationTests.UIKit {
             )
             #expect(sceneTransaction.appAccountToken == sceneToken)
             #expect(sceneProductAuthority.has(.lifetime))
-            #expect(sceneProductAuthority.hasPurchased(.lifetime))
-
-            let vcProductResultAuthority = await makeLoadedHostAuthority(clearing: session)
-            let vcProductNonThrowingResult: EntitlementPurchaseResult = await vcProductResultAuthority.purchase(
-                HostProductIdentifier.lifetime,
-                confirmIn: context.rootViewController
-            )
-            try await requireVerifiedAndFinished(
-                vcProductNonThrowingResult,
-                productID: HostProductIdentifier.lifetime.id
-            )
-            #expect(vcProductResultAuthority.has(.lifetime))
-            #expect(vcProductResultAuthority.hasPurchased(.lifetime))
-
-            let sceneProductThrowingAuthority = await makeLoadedHostAuthority(clearing: session)
-            let sceneProductThrowingResult = try await sceneProductThrowingAuthority.purchase(
-                HostProductIdentifier.lifetime,
-                confirmIn: context.windowScene
-            )
-            try await requireVerifiedAndFinished(
-                sceneProductThrowingResult,
-                productID: HostProductIdentifier.lifetime.id
-            )
-            #expect(sceneProductThrowingAuthority.has(.lifetime))
-            #expect(sceneProductThrowingAuthority.hasPurchased(.lifetime))
+            #expect(sceneProductAuthority.hasActivePurchase(of: .lifetime))
         }
     }
 
@@ -277,7 +194,7 @@ extension StoreKitIntegrationTests.UIKit {
     func uiKitPurchasesHandlePendingAndMapSimulatedErrorsAcrossContexts() async throws {
         try await withStoreKitSession { session in
             let context = try await captureHostedUIKitContext()
-            var cachedSnapshots: [EntitlementAuthority<HostEntitlement>.EntitlementState] = []
+            var cachedSnapshots: [Set<HostEntitlement>] = []
             let authority = makeHostAuthority(storeCachedEntitlements: { cachedSnapshots.append($0) })
             await authority.refreshProducts()
 
@@ -292,12 +209,12 @@ extension StoreKitIntegrationTests.UIKit {
             }
             session.clearTransactions()
 
-            let scenePendingResult: EntitlementPurchaseResult = await authority.purchase(
+            let scenePendingResult = try await authority.purchase(
                 HostEntitlement.lifetime,
                 confirmIn: context.windowScene
             )
-            guard case .success(.pending) = scenePendingResult else {
-                Issue.record("Expected .success(.pending) from scene purchase, got \(scenePendingResult).")
+            guard case .pending = scenePendingResult else {
+                Issue.record("Expected .pending from scene purchase, got \(scenePendingResult).")
                 return
             }
             #expect(!authority.has(.lifetime))
@@ -306,39 +223,21 @@ extension StoreKitIntegrationTests.UIKit {
             session.clearTransactions()
 
             try await withSimulatedError(.generic(.userCancelled), forAPI: .purchase, in: session) {
-                let vcThrowingResult = try await authority.purchase(
+                let vcResult = try await authority.purchase(
                     HostEntitlement.lifetime,
                     confirmIn: context.rootViewController
                 )
-                guard case .userCancelled = vcThrowingResult else {
-                    Issue.record("Expected .userCancelled from view controller, got \(vcThrowingResult).")
+                guard case .userCancelled = vcResult else {
+                    Issue.record("Expected .userCancelled from view controller, got \(vcResult).")
                     return
                 }
 
-                let vcNonThrowingResult: EntitlementPurchaseResult = await authority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.rootViewController
-                )
-                guard case .success(.userCancelled) = vcNonThrowingResult else {
-                    Issue.record("Expected .success(.userCancelled) from view controller, got \(vcNonThrowingResult).")
-                    return
-                }
-
-                let sceneThrowingResult = try await authority.purchase(
+                let sceneResult = try await authority.purchase(
                     HostEntitlement.lifetime,
                     confirmIn: context.windowScene
                 )
-                guard case .userCancelled = sceneThrowingResult else {
-                    Issue.record("Expected .userCancelled from scene, got \(sceneThrowingResult).")
-                    return
-                }
-
-                let sceneNonThrowingResult: EntitlementPurchaseResult = await authority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.windowScene
-                )
-                guard case .success(.userCancelled) = sceneNonThrowingResult else {
-                    Issue.record("Expected .success(.userCancelled) from scene, got \(sceneNonThrowingResult).")
+                guard case .userCancelled = sceneResult else {
+                    Issue.record("Expected .userCancelled from scene, got \(sceneResult).")
                     return
                 }
             }
@@ -346,45 +245,27 @@ extension StoreKitIntegrationTests.UIKit {
 
             try await withSimulatedError(.purchase(.productUnavailable), forAPI: .purchase, in: session) {
                 await #expect {
-                    _ = try await authority.purchase(
+                    try await authority.purchase(
                         HostEntitlement.lifetime,
                         confirmIn: context.rootViewController
                     )
                 } throws: { error in
-                    guard case .storeKit(.purchase(.productUnavailable)) = error as? EntitlementPurchaseError else {
+                    guard case .purchase(.productUnavailable) = error as? EntitlementPurchaseError else {
                         return false
                     }
                     return true
                 }
 
-                let vcResult: EntitlementPurchaseResult = await authority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.rootViewController
-                )
-                guard case .failure(.storeKit(.purchase(.productUnavailable))) = vcResult else {
-                    Issue.record("Expected .storeKit(.purchase(.productUnavailable)) from view controller, got \(vcResult).")
-                    return
-                }
-
                 await #expect {
-                    _ = try await authority.purchase(
+                    try await authority.purchase(
                         HostEntitlement.lifetime,
                         confirmIn: context.windowScene
                     )
                 } throws: { error in
-                    guard case .storeKit(.purchase(.productUnavailable)) = error as? EntitlementPurchaseError else {
+                    guard case .purchase(.productUnavailable) = error as? EntitlementPurchaseError else {
                         return false
                     }
                     return true
-                }
-
-                let sceneResult: EntitlementPurchaseResult = await authority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.windowScene
-                )
-                guard case .failure(.storeKit(.purchase(.productUnavailable))) = sceneResult else {
-                    Issue.record("Expected .storeKit(.purchase(.productUnavailable)) from scene, got \(sceneResult).")
-                    return
                 }
             }
             #expect(!authority.has(.lifetime))
@@ -395,48 +276,28 @@ extension StoreKitIntegrationTests.UIKit {
                 in: session
             ) {
                 await #expect {
-                    _ = try await authority.purchase(
+                    try await authority.purchase(
                         HostEntitlement.lifetime,
                         confirmIn: context.rootViewController
                     )
                 } throws: { error in
-                    guard case let .storeKit(.store(.networkError(urlError))) = error as? EntitlementPurchaseError else {
+                    guard case let .storeKit(.networkError(urlError)) = error as? EntitlementPurchaseError else {
                         return false
                     }
                     return urlError.code == .notConnectedToInternet
                 }
 
-                let vcResult: EntitlementPurchaseResult = await authority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.rootViewController
-                )
-                guard case let .failure(.storeKit(.store(.networkError(vcURLError)))) = vcResult else {
-                    Issue.record("Expected network error from view controller, got \(vcResult).")
-                    return
-                }
-                #expect(vcURLError.code == .notConnectedToInternet)
-
                 await #expect {
-                    _ = try await authority.purchase(
+                    try await authority.purchase(
                         HostEntitlement.lifetime,
                         confirmIn: context.windowScene
                     )
                 } throws: { error in
-                    guard case let .storeKit(.store(.networkError(urlError))) = error as? EntitlementPurchaseError else {
+                    guard case let .storeKit(.networkError(urlError)) = error as? EntitlementPurchaseError else {
                         return false
                     }
                     return urlError.code == .notConnectedToInternet
                 }
-
-                let sceneResult: EntitlementPurchaseResult = await authority.purchase(
-                    HostEntitlement.lifetime,
-                    confirmIn: context.windowScene
-                )
-                guard case let .failure(.storeKit(.store(.networkError(sceneURLError)))) = sceneResult else {
-                    Issue.record("Expected network error from scene, got \(sceneResult).")
-                    return
-                }
-                #expect(sceneURLError.code == .notConnectedToInternet)
             }
             #expect(!authority.has(.lifetime))
             #expect(cachedSnapshots.isEmpty)
@@ -488,30 +349,22 @@ extension StoreKitIntegrationTests.UIKit {
         }
     }
 
-    @Test("Live purchase error alert presentation ignores successes and presents localized failure alerts")
+    @Test("Live purchase error alert presentation presents localized failure alerts")
     @MainActor
-    func livePurchaseErrorAlertPresentationHandlesSuccessesAndFailures() async throws {
+    func livePurchaseErrorAlertPresentationHandlesFailures() async throws {
         let context = try await captureHostedUIKitContext()
         let presenter = ControlledPresentationViewController()
 
         try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
-            #expect(presenter.presentPurchaseError(for: .success(.userCancelled), animated: false) == nil)
-            #expect(presenter.presentedViewController == nil)
-
-            #expect(presenter.presentPurchaseError(for: .success(.pending), animated: false) == nil)
-            #expect(presenter.presentedViewController == nil)
-
-            let unavailableAlert = try #require(
-                presenter.presentPurchaseError(
-                    for: .failure(.productUnavailable(productName: "Lifetime")),
-                    animated: false
-                )
+            let unavailableAlert = presenter.presentPurchaseError(
+                .productUnavailable(productID: HostProductIdentifier.lifetime.id),
+                animated: false
             )
             try #require(await presenter.waitForPresentation(of: unavailableAlert))
             #expect(presenter.presentedViewController === unavailableAlert)
             #expect(unavailableAlert.title == "Product Unavailable")
             #expect(
-                unavailableAlert.message == "Lifetime is not available for purchase right now. Try again in a moment."
+                unavailableAlert.message == "This purchase isn't available right now. Try again in a moment."
             )
             #expect(unavailableAlert.actions.map(\.title) == ["OK"])
 
@@ -536,17 +389,11 @@ extension StoreKitIntegrationTests.UIKit {
     @Test("Typed AppStore subscription management compiles against the live window scene and catalog group ID")
     @MainActor
     func typedSubscriptionManagementCallShapeMatchesLiveWindowScene() async throws {
-        enum HostSubscriptionGroup: String {
-            case pro = "20000001"
-        }
-
         let context = try await captureHostedUIKitContext()
         let windowScene = context.windowScene
 
         #expect(HostSubscriptionGroup.pro.rawValue == "20000001")
 
-        // Presenting the system Manage Subscriptions sheet opens interactive system UI that cannot be automated in
-        // StoreKitTest. Verify the exact live UIWindowScene + RawRepresentable call shape here.
         let openManageSubscriptions: @MainActor () async throws -> Void = {
             try await AppStore.showManageSubscriptions(
                 in: windowScene,
@@ -561,7 +408,7 @@ extension StoreKitIntegrationTests.UIKit {
     func paywallPresenterSkipsPresentationWhenAlreadyEntitled() async throws {
         let context = try await captureHostedUIKitContext()
         let presenter = ControlledPresentationViewController()
-        let authority = makeHostAuthority(cachedEntitlements: .completed(.success([.lifetime])))
+        let authority = makeHostAuthority(cachedEntitlements: [.lifetime])
         let paywallPresenter = PaywallPresenter()
 
         try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
@@ -612,7 +459,6 @@ extension StoreKitIntegrationTests.UIKit {
                 )
                 try await requireVerifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id)
 
-                // While presentation acknowledgment is still held, the tracked sheet remains presented.
                 #expect(presenter.presentedViewController === sheet)
 
                 presenter.releaseHeldPresentationCompletion(for: sheet)
@@ -683,7 +529,6 @@ extension StoreKitIntegrationTests.UIKit {
             let paywallPresenter = PaywallPresenter()
 
             try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
-                // Interactive dismissal via presentationControllerDidDismiss before viewDidDisappear runs.
                 weak var weakInteractiveAuthority: EntitlementAuthority<HostEntitlement>?
                 do {
                     let interactiveAuthority = await makeLoadedHostAuthority(clearing: session)
@@ -703,12 +548,10 @@ extension StoreKitIntegrationTests.UIKit {
                     let presentationController = try #require(interactiveSheet.presentationController)
                     #expect(presentationController.delegate === paywallPresenter)
 
-                    // Invoke the dismissal delegate while the sheet is still presented so viewDidDisappear cannot have
-                    // already torn down the active observation.
                     paywallPresenter.presentationControllerDidDismiss(presentationController)
 
                     let interactiveGrantObserved = ObservationWaiter(authority: interactiveAuthority) {
-                        $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                        $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
                     }
                     let interactiveGrant = try await interactiveAuthority.purchase(
                         HostEntitlement.lifetime,
@@ -725,11 +568,9 @@ extension StoreKitIntegrationTests.UIKit {
                     #expect(presenter.presentedViewController == nil)
                 }
 
-                // Keep paywallPresenter alive so only observation cancellation can release the authority.
                 try #require(await waitForState(true) { weakInteractiveAuthority == nil })
                 withExtendedLifetime(paywallPresenter) {}
 
-                // Programmatic dismissal via DismissTrackingHostingController.viewDidDisappear.
                 weak var weakProgrammaticAuthority: EntitlementAuthority<HostEntitlement>?
                 do {
                     let programmaticAuthority = await makeLoadedHostAuthority(clearing: session)
@@ -754,7 +595,7 @@ extension StoreKitIntegrationTests.UIKit {
                     try await presentAndWait(modalAfterProgrammatic, from: presenter)
 
                     let programmaticGrantObserved = ObservationWaiter(authority: programmaticAuthority) {
-                        $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                        $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
                     }
                     let programmaticGrant = try await programmaticAuthority.purchase(
                         HostEntitlement.lifetime,
@@ -787,7 +628,6 @@ extension StoreKitIntegrationTests.UIKit {
             await authority.refreshProducts()
             let paywallPresenter = PaywallPresenter()
 
-            // Detached presenter is a no-op.
             let detachedPresenter = UIViewController()
             paywallPresenter.presentUpgradeSheet(
                 for: HostFeature.export,
@@ -802,7 +642,6 @@ extension StoreKitIntegrationTests.UIKit {
 
             try await withTemporaryWindow(rootViewController: firstPresenter, in: context) { _ in
                 try await withTemporaryWindow(rootViewController: secondPresenter, in: context) { _ in
-                    // Busy presenter preserves its existing modal.
                     let existingModal = UIViewController()
                     try await presentAndWait(existingModal, from: firstPresenter)
                     paywallPresenter.presentUpgradeSheet(
@@ -814,7 +653,6 @@ extension StoreKitIntegrationTests.UIKit {
                     #expect(firstPresenter.presentedViewController === existingModal)
                     try await dismissAndWait(from: firstPresenter)
 
-                    // First presentation on firstPresenter, then second presentation on secondPresenter.
                     let firstPresented = HostSignal()
                     paywallPresenter.presentUpgradeSheet(
                         for: HostFeature.export,
@@ -865,7 +703,6 @@ extension StoreKitIntegrationTests.UIKit {
             )
 
             try await withTemporaryWindow(rootViewController: navigationController, in: context) { _ in
-                // An existing modal on the navigation container blocks paywall presentation from its child.
                 let existingModal = UIViewController()
                 try await presentAndWait(existingModal, from: navigationController)
                 paywallPresenter.presentUpgradeSheet(
@@ -913,7 +750,6 @@ extension StoreKitIntegrationTests.UIKit {
             let paywallPresenter = PaywallPresenter()
 
             try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
-                // Unrelated modal displayed atop the tracked sheet must not be dismissed when a grant arrives.
                 let topModalAuthority = await makeLoadedHostAuthority(clearing: session)
                 let topPresented = HostSignal()
                 paywallPresenter.presentUpgradeSheet(
@@ -932,7 +768,7 @@ extension StoreKitIntegrationTests.UIKit {
                 #expect(trackedSheet.presentedViewController === unrelatedTopModal)
 
                 let topGrantObserved = ObservationWaiter(authority: topModalAuthority) {
-                    $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                    $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
                 }
                 let topGrant = try await topModalAuthority.purchase(
                     HostEntitlement.lifetime,
@@ -949,7 +785,6 @@ extension StoreKitIntegrationTests.UIKit {
                 try await dismissAndWait(from: presenter)
                 #expect(presenter.presentedViewController == nil)
 
-                // Unrelated modal displayed instead of a tracked sheet whose completion was held must remain.
                 let replacedAuthority = await makeLoadedHostAuthority(clearing: session)
                 presenter.holdPresentationCompletion = true
                 defer {
@@ -968,7 +803,7 @@ extension StoreKitIntegrationTests.UIKit {
                 try #require(await presenter.waitForPresentation(of: replacedSheet))
 
                 let replacedGrantObserved = ObservationWaiter(authority: replacedAuthority) {
-                    $0.has(.lifetime) && $0.hasPurchased(.lifetime)
+                    $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
                 }
                 let replacedGrant = try await replacedAuthority.purchase(
                     HostEntitlement.lifetime,
@@ -1037,21 +872,24 @@ extension StoreKitIntegrationTests.UIKit {
             let context = try await captureHostedUIKitContext()
 
             let unloadedAuthority = makeHostAuthority()
-            var unloadedObservationCount = 0
-            let unloadedObservation = unloadedAuthority.observeState { authority in
-                _ = authority.isPurchasing
-                _ = authority.isPurchasing(HostProductIdentifier.lifetime)
-                unloadedObservationCount += 1
+            let didNotifyMissing = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking {
+                _ = unloadedAuthority.isPurchasing
+                _ = unloadedAuthority.isPurchasing(HostProductIdentifier.lifetime)
+            } onChange: {
+                didNotifyMissing.withLock { $0 = true }
             }
-            defer { unloadedObservation.cancel() }
-            #expect(unloadedObservationCount == 1)
 
-            let missingSceneResult: EntitlementPurchaseResult = await unloadedAuthority.purchase(
-                HostEntitlement.lifetime,
-                confirmIn: context.windowScene
-            )
-            expectProductUnavailable(missingSceneResult, productName: "Lifetime")
-            #expect(unloadedObservationCount == 1)
+            do throws(EntitlementPurchaseError) {
+                try await unloadedAuthority.purchase(
+                    HostEntitlement.lifetime,
+                    confirmIn: context.windowScene
+                )
+                Issue.record("Expected unloaded product purchase to throw.")
+            } catch {
+                expectProductUnavailable(error, productID: HostProductIdentifier.lifetime.id)
+            }
+            #expect(!didNotifyMissing.withLock { $0 })
             #expect(!unloadedAuthority.isPurchasing)
             #expect(!unloadedAuthority.isPurchasing(HostProductIdentifier.lifetime))
 
@@ -1097,7 +935,6 @@ extension StoreKitIntegrationTests.UIKit {
             #expect(authority.hasConfirmedEntitlements)
             #expect(authority.ownershipTypes(for: HostProductIdentifier.lifetime) == [.purchased])
             #expect(authority.ownershipTypes(for: HostEntitlement.lifetime) == [.purchased])
-            #expect(authority.hasAccess(from: .lifetime, ownership: .purchased))
             #expect(!authority.isFamilyShared(.lifetime))
             #expect(authority.expirationDate(for: .lifetime) == nil)
 
@@ -1107,7 +944,7 @@ extension StoreKitIntegrationTests.UIKit {
             } onChange: {
                 didNotifyScenePurchase.withLock { $0 = true }
             }
-            let monthlyResult: EntitlementPurchaseResult = await authority.purchase(
+            let monthlyResult = try await authority.purchase(
                 HostProductIdentifier.monthly,
                 confirmIn: context.windowScene
             )
@@ -1121,7 +958,6 @@ extension StoreKitIntegrationTests.UIKit {
             #expect(!authority.isPurchasing(HostProductIdentifier.monthly))
             #expect(authority.ownershipTypes(for: HostProductIdentifier.monthly) == [.purchased])
             #expect(authority.ownershipTypes(for: HostEntitlement.pro) == [.purchased])
-            #expect(authority.hasAccess(from: .monthly, ownership: .purchased))
             #expect(!authority.isFamilyShared(.pro))
             #expect(authority.expirationDate(for: .monthly) == monthlyTransaction.expirationDate)
 
@@ -1140,14 +976,16 @@ extension StoreKitIntegrationTests.UIKit {
             #expect(!authority.isPurchasing(HostProductIdentifier.yearly))
 
             try await withSimulatedError(.purchase(.productUnavailable), forAPI: .purchase, in: session) {
-                let failure: EntitlementPurchaseResult = await authority.purchase(
-                    HostProductIdentifier.yearly,
-                    confirmIn: context.rootViewController
-                )
-                if case .failure(.storeKit(.purchase(.productUnavailable))) = failure {
-                    // Expected
-                } else {
-                    Issue.record("Expected simulated productUnavailable failure, got \(failure).")
+                await #expect {
+                    try await authority.purchase(
+                        HostProductIdentifier.yearly,
+                        confirmIn: context.rootViewController
+                    )
+                } throws: { error in
+                    guard case .purchase(.productUnavailable) = error as? EntitlementPurchaseError else {
+                        return false
+                    }
+                    return true
                 }
             }
             #expect(!authority.isPurchasing)
@@ -1155,21 +993,12 @@ extension StoreKitIntegrationTests.UIKit {
         }
     }
 
-    private func expectProductUnavailable(_ result: EntitlementPurchaseResult, productName: String) {
-        switch result {
-        case let .failure(error):
-            expectProductUnavailable(error, productName: productName)
-        case .success:
-            Issue.record("Purchasing without a loaded product should fail.")
-        }
-    }
-
-    private func expectProductUnavailable(_ error: EntitlementPurchaseError, productName: String) {
-        guard case let .productUnavailable(productName: actualProductName) = error else {
+    private func expectProductUnavailable(_ error: EntitlementPurchaseError, productID: String) {
+        guard case let .productUnavailable(productID: actualProductID) = error else {
             Issue.record("Expected a product-unavailable error, got \(error).")
             return
         }
-        #expect(actualProductName == productName)
+        #expect(actualProductID == productID)
     }
 }
 
@@ -1462,8 +1291,6 @@ private final class ObservationProbeViewController: UIViewController {
         exportButton.translatesAutoresizingMaskIntoConstraints = false
         observedButton.translatesAutoresizingMaskIntoConstraints = false
 
-        // Keep observedButton always visible and enabled, untouched by updateProperties(), so its configuration update
-        // handler proves UIButton's own @Observable tracking rather than a UIControl state transition side effect.
         observedButton.configurationUpdateHandler = { [weak self] button in
             guard let self else {
                 return

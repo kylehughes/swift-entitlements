@@ -3,43 +3,31 @@
 //
 
 import Entitlements
+import Foundation
 import Observation
+import Synchronization
+import StoreKit
 import Testing
 
 @MainActor
 @Suite("Entitlement Authority", .timeLimit(.minutes(1)))
 struct EntitlementAuthorityTests {
-    @Test("Failure entitlement state denies access")
-    func failureStateDeniesAccess() {
-        let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
-        )
-
-        #expect(!authority.has(.pro))
-        #expect(!authority.has(anyOf: [.pro, .lifetime]))
-        #expect(!authority.isEntitled(to: TestFeature.sync, given: false))
-        #expect(authority.isEntitled(to: TestFeature.sync, given: true))
-        #expect(authority.isNotEntitled(to: TestFeature.sync, given: false))
-        #expect(!authority.isNotEntitled(to: TestFeature.sync, given: true))
-        #expect(authority.isNotEntitled(to: StoreOnlyFeature.archive))
-    }
-
     @Test("In-progress entitlement state denies access")
     func inProgressStateDeniesAccess() {
-        let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .inProgress)
-        )
+        let authority = EntitlementAuthority<TestEntitlement>(configuration: .ephemeral())
 
         #expect(!authority.has(.pro))
         #expect(!authority.has(anyOf: [.pro]))
-        #expect(authority.isNotEntitled(to: TestFeature.sync))
+        #expect(!authority.isEntitled(to: StoreOnlyFeature.archive))
+        #expect(!authority.isEntitled(to: TestFeature.sync, given: false))
+        #expect(authority.isEntitled(to: TestFeature.sync, given: true))
     }
 
     @Test("The public initializer loads cached entitlements without writing them back")
     func initializerLoadsCachedEntitlementsWithoutStoring() {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])), recorder: recorder)
+            configuration: makeConfiguration(cachedEntitlements: [.pro], recorder: recorder)
         )
 
         #expect(authority.has(.pro))
@@ -48,21 +36,62 @@ struct EntitlementAuthorityTests {
     }
 
     #if DEBUG
-    @Test("Locked debug authorities report no active entitlements")
-    func lockedAuthorityReportsNoActiveEntitlements() {
-        let recorder = EntitlementStateRecorder()
-        let authority = EntitlementAuthority<TestEntitlement>.locked(
-            configuration: makeConfiguration(recorder: recorder)
+    @Test("Inert preview authority seeds entitlements, purchases, and subscription statuses and resists StoreKit operations")
+    func previewAuthoritySeedsStateAndStaysInert() async throws {
+        let expiration = Date(timeIntervalSince1970: 50_000)
+        let status = TestSubscriptionStatus(
+            productIdentifier: .yearly,
+            entitlement: .pro,
+            state: .inGracePeriod,
+            subscriptionGroupID: TestSubscriptionGroupIdentifier.pro.rawValue,
+            renewalInfo: .init(willAutoRenew: true, isInBillingRetry: true)
         )
 
-        #expect(!authority.has(.pro))
-        #expect(authority.doesNotHave(.pro))
-        #expect(!authority.has(anyOf: [.pro, .lifetime]))
-        #expect(authority.doesNotHave(anyOf: [.pro, .lifetime]))
-        #expect(authority.isNotEntitled(to: TestFeature.sync))
-        #expect(authority.product(for: TestEntitlement.pro) == nil)
-        #expect(authority.product(for: TestFeature.sync) == nil)
-        #expect(recorder.values.isEmpty)
+        let emptyPreview = EntitlementAuthority<TestEntitlement>.preview()
+        #expect(emptyPreview.hasConfirmedEntitlements)
+        #expect(!emptyPreview.has(.pro))
+        #expect(!emptyPreview.has(anyOf: [.pro, .lifetime]))
+        #expect(!emptyPreview.isEntitled(to: StoreOnlyFeature.archive))
+        #expect(emptyPreview.product(for: TestEntitlement.pro) == nil)
+        #expect(emptyPreview.subscriptionStatuses.isEmpty)
+
+        let seeded = EntitlementAuthority<TestEntitlement>.preview(
+            entitlements: [.lifetime],
+            purchases: [
+                .init(.yearly, granting: .pro, ownership: .purchased, expirationDate: expiration),
+                .init(.monthly, granting: .pro, ownership: .familyShared),
+            ],
+            subscriptionStatuses: [status]
+        )
+
+        #expect(seeded.hasConfirmedEntitlements)
+        #expect(seeded.has(.lifetime))
+        #expect(seeded.has(.pro))
+        #expect(seeded.has(anyOf: [.lifetime, .pro]))
+        #expect(!seeded.has(anyOf: []))
+        #expect(seeded.isEntitled(to: StoreOnlyFeature.archive))
+        #expect(seeded.hasActivePurchase(of: .yearly))
+        #expect(!seeded.hasActivePurchase(of: .monthly))
+        #expect(seeded.ownershipTypes(for: TestProductIdentifier.yearly) == [.purchased])
+        #expect(seeded.ownershipTypes(for: TestProductIdentifier.monthly) == [.familyShared])
+        #expect(seeded.ownershipTypes(for: TestEntitlement.pro) == [.purchased, .familyShared])
+        #expect(!seeded.isFamilyShared(.pro))
+        #expect(seeded.expirationDate(for: TestProductIdentifier.yearly) == expiration)
+        #expect(seeded.subscriptionStatus(for: TestProductIdentifier.yearly) == status)
+        #expect(seeded.subscriptionStatus(for: TestEntitlement.pro) == status)
+
+        // Running lifecycle, refresh, and restore operations must preserve all seeded state.
+        await seeded.start()
+        await seeded.refreshEntitlements()
+        try await seeded.restorePurchases()
+        seeded.stop()
+
+        #expect(seeded.hasConfirmedEntitlements)
+        #expect(seeded.has(.lifetime))
+        #expect(seeded.has(.pro))
+        #expect(seeded.hasActivePurchase(of: .yearly))
+        #expect(seeded.expirationDate(for: TestProductIdentifier.yearly) == expiration)
+        #expect(seeded.subscriptionStatus(for: TestEntitlement.pro) == status)
     }
     #endif
 
@@ -70,7 +99,7 @@ struct EntitlementAuthorityTests {
     func noOpPurchaseResultsDoNotStoreEntitlements() async {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])), recorder: recorder)
+            configuration: makeConfiguration(cachedEntitlements: [.pro], recorder: recorder)
         )
 
         await authority.process(.pending)
@@ -80,68 +109,86 @@ struct EntitlementAuthorityTests {
         #expect(recorder.values.isEmpty)
     }
 
-    @Test("Cancelled state observations stop rerunning")
-    func cancelledStateObservationsStopRerunning() async {
+    @Test("Standard Observations tracks product state changes on EntitlementAuthority")
+    func observationsTracksProductStateChanges() async {
         let authority = EntitlementAuthority<EmptyEntitlement>(
             configuration: makeEmptyConfiguration(),
             store: makeStoreBoundary()
         )
-        var productLookups = 0
-        let observation = authority.observeState {
-            _ = $0.product(for: EmptyProductIdentifier.unused)
-            productLookups += 1
-        }
-        let delivered = TestSignal()
-        var liveLookups = 0
-        let liveObservation = authority.observeState {
-            _ = $0.product(for: EmptyProductIdentifier.unused)
-            liveLookups += 1
-            if liveLookups == 2 {
-                delivered.signal()
-            }
-        }
-        defer {
-            observation.cancel()
-            liveObservation.cancel()
-        }
-        observation.cancel()
-
-        await authority.refreshProducts()
-        #expect(await delivered.wait())
-        #expect(productLookups == 1)
-    }
-
-    @Test("State observations run immediately and rerun when read product state changes")
-    func stateObservationsRunImmediatelyAndRerunWhenReadProductStateChanges() async {
-        let authority = EntitlementAuthority<EmptyEntitlement>(
-            configuration: makeEmptyConfiguration(),
-            store: makeStoreBoundary()
-        )
-        var productLookups = 0
+        let initialSeen = TestSignal()
         let changed = TestSignal()
-        let observation = authority.observeState {
-            _ = $0.product(for: EmptyProductIdentifier.unused)
-            productLookups += 1
-            if productLookups > 1 {
-                changed.signal()
+        var states: [Bool] = []
+
+        let task = Task { @MainActor in
+            for await isInProgress in Observations({ authority.products.isInProgress }) {
+                states.append(isInProgress)
+                if states.count == 1 {
+                    initialSeen.signal()
+                } else if states.count == 2 {
+                    changed.signal()
+                    break
+                }
             }
         }
-        defer {
-            observation.cancel()
-        }
+        defer { task.cancel() }
 
-        #expect(productLookups == 1)
+        #expect(await initialSeen.wait())
+        #expect(states == [true])
 
         await authority.refreshProducts()
         #expect(await changed.wait())
+        #expect(states == [true, false])
+    }
 
-        #expect(productLookups == 2)
+    @Test("Storefront updates refresh products while started and stop when stopped")
+    func storefrontUpdatesRefreshProductsWhileStarted() async throws {
+        let storefrontReady = TestSignal()
+        let storefrontSecondWait = TestSignal()
+        let waitCount = Mutex(0)
+        let productLoads = Mutex(0)
+
+        let storefrontSequence = GatedAsyncSequence<Void>(
+            onConsumerWaiting: {
+                let count = waitCount.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                if count == 1 {
+                    storefrontReady.signal()
+                } else if count == 2 {
+                    storefrontSecondWait.signal()
+                }
+            }
+        )
+        let authority = EntitlementAuthority<EmptyEntitlement>(
+            configuration: makeEmptyConfiguration(),
+            store: makeStoreBoundary(
+                loadProducts: { _ in
+                    productLoads.withLock { $0 += 1 }
+                    return []
+                },
+                storefrontUpdates: { storefrontSequence }
+            )
+        )
+        defer {
+            authority.stop()
+            storefrontSequence.finish()
+        }
+
+        await authority.start()
+        try #require(await storefrontReady.wait())
+        let loadsAfterStart = productLoads.withLock { $0 }
+
+        storefrontSequence.yield(())
+        try #require(await storefrontSecondWait.wait())
+
+        #expect(productLoads.withLock { $0 } == loadsAfterStart + 1)
     }
 
     @Test("Product lookup returns nil before products load")
     func productLookupReturnsNilBeforeProductsLoad() {
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+            configuration: makeConfiguration(cachedEntitlements: [.pro])
         )
 
         #expect(authority.product(for: TestProductIdentifier.yearly) == nil)
@@ -237,61 +284,6 @@ struct EntitlementAuthorityTests {
         #expect(!authority.isStarted)
     }
 
-    @Test("Deallocating a state observation before a tracked change stops future deliveries")
-    func deallocatingStateObservationStopsFutureDeliveries() async throws {
-        let authority = makeAuthority(holding: [])
-        var observedCount = 0
-        var observation: EntitlementAuthorityObservation<TestEntitlement>? = authority.observeState {
-            _ = $0.has(.pro)
-            observedCount += 1
-        }
-        weak let weakObservation = observation
-        let liveDelivered = TestSignal()
-        var liveCount = 0
-        let liveObservation = authority.observeState {
-            _ = $0.has(.pro)
-            liveCount += 1
-            if liveCount == 2 {
-                liveDelivered.signal()
-            }
-        }
-        defer { liveObservation.cancel() }
-
-        #expect(observedCount == 1)
-        observation = nil
-        #expect(weakObservation == nil)
-
-        authority.resolve(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro)
-        try #require(await liveDelivered.wait())
-        #expect(observedCount == 1)
-    }
-
-    @Test("Cancelling a state observation immediately after a change suppresses the pending delivery")
-    func cancellingStateObservationAfterChangeSuppressesPendingDelivery() async throws {
-        let authority = makeAuthority(holding: [])
-        var cancelledCount = 0
-        let observation = authority.observeState {
-            _ = $0.has(.pro)
-            cancelledCount += 1
-        }
-        let liveDelivered = TestSignal()
-        var liveCount = 0
-        let liveObservation = authority.observeState {
-            _ = $0.has(.pro)
-            liveCount += 1
-            if liveCount == 2 {
-                liveDelivered.signal()
-            }
-        }
-        defer { liveObservation.cancel() }
-
-        authority.resolve(TransactionFixture(productID: TestProductIdentifier.yearly.id), mappedTo: .pro)
-        observation.cancel()
-
-        try #require(await liveDelivered.wait())
-        #expect(cancelledCount == 1)
-    }
-
     @Test("Stopping during startup cancels transaction observation")
     func stoppingDuringStartupCancelsTransactionObservation() async {
         var authority: EntitlementAuthority<EmptyEntitlement>?
@@ -344,8 +336,8 @@ struct EntitlementAuthorityTests {
         #expect(observationLoggedBeforeResolution)
     }
 
-    @Test("Sync purchase failures are surfaced without refreshing entitlements")
-    func syncPurchaseFailuresAreSurfacedWithoutRefreshingEntitlements() async {
+    @Test("Restore purchase failures are surfaced without refreshing entitlements")
+    func restorePurchaseFailuresAreSurfacedWithoutRefreshingEntitlements() async {
         var loggedMessages: [String] = []
         let authority = EntitlementAuthority<EmptyEntitlement>(
             configuration: makeEmptyConfiguration(
@@ -357,34 +349,14 @@ struct EntitlementAuthorityTests {
         )
 
         do {
-            try await authority.syncPurchases()
-            Issue.record("Syncing purchases should throw.")
+            try await authority.restorePurchases()
+            Issue.record("Restoring purchases should throw.")
         } catch {
             #expect(error is TestFailure)
         }
 
         #expect(loggedMessages == ["Syncing purchases with the App Store..."])
     }
-
-    #if DEBUG
-    @Test("Unlocked debug authorities report the supplied active entitlements")
-    func unlockedAuthorityReportsSuppliedEntitlements() {
-        let recorder = EntitlementStateRecorder()
-        let authority = EntitlementAuthority<TestEntitlement>.unlocked(
-            with: [.pro],
-            configuration: makeConfiguration(recorder: recorder)
-        )
-
-        #expect(authority.has(.pro))
-        #expect(!authority.has(.lifetime))
-        #expect(authority.has(anyOf: [.lifetime, .pro]))
-        #expect(!authority.has(anyOf: []))
-        #expect(authority.doesNotHave(.lifetime))
-        #expect(authority.isEntitled(to: TestFeature.sync))
-        #expect(authority.isNotEntitled(to: StoreOnlyFeature.archive))
-        #expect(recorder.values.isEmpty)
-    }
-    #endif
 }
 
 @MainActor

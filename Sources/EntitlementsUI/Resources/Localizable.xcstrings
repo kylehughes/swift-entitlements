@@ -1,59 +1,219 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ is not available for purchase right now." : {
-      "comment" : "Failure reason shown when an in-app purchase is unavailable. The placeholder is the product or entitlement name (such as Pro), or a raw product identifier when buying by ID.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ is not available for purchase right now."
-          }
-        }
-      }
-    },
     "OK" : {
       "comment" : "Button title that dismisses a purchase error alert.",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OK"
-          }
-        }
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "موافق" } },
+        "ca" : { "stringUnit" : { "state" : "translated", "value" : "D’acord" } },
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "da" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "el" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "en-AU" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "es-419" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "fi" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "fr-CA" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "he" : { "stringUnit" : { "state" : "translated", "value" : "אישור" } },
+        "hi" : { "stringUnit" : { "state" : "translated", "value" : "ठीक" } },
+        "hr" : { "stringUnit" : { "state" : "translated", "value" : "U redu" } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "id" : { "stringUnit" : { "state" : "translated", "value" : "OKE" } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "확인" } },
+        "ms" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "nb" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "ro" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "ОК" } },
+        "sk" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "sv" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "th" : { "stringUnit" : { "state" : "translated", "value" : "ตกลง" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Tamam" } },
+        "uk" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "好" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "好" } }
       }
     },
     "Product Unavailable" : {
       "comment" : "Alert title shown when an in-app purchase is unavailable.",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Product Unavailable"
-          }
-        }
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "المنتج غير متوفر" } },
+        "ca" : { "stringUnit" : { "state" : "translated", "value" : "Producte no disponible" } },
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Produkt není k dispozici" } },
+        "da" : { "stringUnit" : { "state" : "translated", "value" : "Produkt ikke tilgængeligt" } },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Produkt nicht verfügbar" } },
+        "el" : { "stringUnit" : { "state" : "translated", "value" : "Μη διαθέσιμο προϊόν" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Product Unavailable" } },
+        "en-AU" : { "stringUnit" : { "state" : "translated", "value" : "Product Unavailable" } },
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Product Unavailable" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Producto no disponible" } },
+        "es-419" : { "stringUnit" : { "state" : "translated", "value" : "Producto no disponible" } },
+        "fi" : { "stringUnit" : { "state" : "translated", "value" : "Tuote ei ole saatavilla" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Produit indisponible" } },
+        "fr-CA" : { "stringUnit" : { "state" : "translated", "value" : "Produit non disponible" } },
+        "he" : { "stringUnit" : { "state" : "translated", "value" : "המוצר אינו זמין" } },
+        "hi" : { "stringUnit" : { "state" : "translated", "value" : "उत्पाद अनुपलब्ध" } },
+        "hr" : { "stringUnit" : { "state" : "translated", "value" : "Proizvod nije dostupan" } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "A termék nem érhető el" } },
+        "id" : { "stringUnit" : { "state" : "translated", "value" : "Produk Tidak Tersedia" } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Prodotto non disponibile" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "製品を利用できません" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "제품을 사용할 수 없음" } },
+        "ms" : { "stringUnit" : { "state" : "translated", "value" : "Produk Tidak Tersedia" } },
+        "nb" : { "stringUnit" : { "state" : "translated", "value" : "Produktet er ikke tilgjengelig" } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Product niet beschikbaar" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Produkt niedostępny" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Produto Indisponível" } },
+        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Produto indisponível" } },
+        "ro" : { "stringUnit" : { "state" : "translated", "value" : "Produs indisponibil" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Продукт недоступен" } },
+        "sk" : { "stringUnit" : { "state" : "translated", "value" : "Produkt nie je k dispozícii" } },
+        "sv" : { "stringUnit" : { "state" : "translated", "value" : "Produkten är inte tillgänglig" } },
+        "th" : { "stringUnit" : { "state" : "translated", "value" : "ผลิตภัณฑ์ไม่พร้อมใช้งาน" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Ürün Kullanılamıyor" } },
+        "uk" : { "stringUnit" : { "state" : "translated", "value" : "Продукт недоступний" } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Sản phẩm không khả dụng" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "产品不可用" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "無法使用產品" } }
       }
     },
     "Something Went Wrong" : {
       "comment" : "Fallback alert title shown when a purchase fails without a specific error description.",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Something Went Wrong"
-          }
-        }
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "حدث خطأ ما" } },
+        "ca" : { "stringUnit" : { "state" : "translated", "value" : "S’ha produït un error" } },
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Něco se pokazilo" } },
+        "da" : { "stringUnit" : { "state" : "translated", "value" : "Noget gik galt" } },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Etwas ist schiefgelaufen" } },
+        "el" : { "stringUnit" : { "state" : "translated", "value" : "Κάτι πήγε στραβά" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Something Went Wrong" } },
+        "en-AU" : { "stringUnit" : { "state" : "translated", "value" : "Something Went Wrong" } },
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Something Went Wrong" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Se ha producido un error" } },
+        "es-419" : { "stringUnit" : { "state" : "translated", "value" : "Algo salió mal" } },
+        "fi" : { "stringUnit" : { "state" : "translated", "value" : "Jotakin meni pieleen" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Une erreur s’est produite" } },
+        "fr-CA" : { "stringUnit" : { "state" : "translated", "value" : "Une erreur s’est produite" } },
+        "he" : { "stringUnit" : { "state" : "translated", "value" : "משהו השתבש" } },
+        "hi" : { "stringUnit" : { "state" : "translated", "value" : "कुछ गड़बड़ हो गई" } },
+        "hr" : { "stringUnit" : { "state" : "translated", "value" : "Nešto je pošlo po zlu" } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "Hiba történt" } },
+        "id" : { "stringUnit" : { "state" : "translated", "value" : "Terjadi Kesalahan" } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Si è verificato un errore" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "問題が発生しました" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "문제가 발생했습니다" } },
+        "ms" : { "stringUnit" : { "state" : "translated", "value" : "Sesuatu Tidak Kena" } },
+        "nb" : { "stringUnit" : { "state" : "translated", "value" : "Noe gikk galt" } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Er ging iets mis" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Coś poszło nie tak" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Algo Deu Errado" } },
+        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Ocorreu um erro" } },
+        "ro" : { "stringUnit" : { "state" : "translated", "value" : "A apărut o eroare" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Что-то пошло не так" } },
+        "sk" : { "stringUnit" : { "state" : "translated", "value" : "Vyskytla sa chyba" } },
+        "sv" : { "stringUnit" : { "state" : "translated", "value" : "Något gick fel" } },
+        "th" : { "stringUnit" : { "state" : "translated", "value" : "เกิดข้อผิดพลาด" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Bir Sorun Oluştu" } },
+        "uk" : { "stringUnit" : { "state" : "translated", "value" : "Щось пішло не так" } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã xảy ra sự cố" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "出了点问题" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "發生錯誤" } }
+      }
+    },
+    "This purchase isn't available right now." : {
+      "comment" : "Failure reason shown when an in-app purchase is unavailable.",
+      "localizations" : {
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "هذا الشراء غير متوفر الآن." } },
+        "ca" : { "stringUnit" : { "state" : "translated", "value" : "Aquesta compra no està disponible ara mateix." } },
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Tento nákup momentálně není k dispozici." } },
+        "da" : { "stringUnit" : { "state" : "translated", "value" : "Dette køb er ikke tilgængeligt lige nu." } },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Dieser Kauf ist momentan nicht verfügbar." } },
+        "el" : { "stringUnit" : { "state" : "translated", "value" : "Αυτή η αγορά δεν είναι διαθέσιμη αυτήν τη στιγμή." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This purchase isn't available right now." } },
+        "en-AU" : { "stringUnit" : { "state" : "translated", "value" : "This purchase isn’t available right now." } },
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This purchase isn’t available right now." } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Esta compra no está disponible en este momento." } },
+        "es-419" : { "stringUnit" : { "state" : "translated", "value" : "Esta compra no está disponible en este momento." } },
+        "fi" : { "stringUnit" : { "state" : "translated", "value" : "Tämä osto ei ole saatavilla juuri nyt." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Cet achat n’est pas disponible pour le moment." } },
+        "fr-CA" : { "stringUnit" : { "state" : "translated", "value" : "Cet achat n’est pas disponible pour le moment." } },
+        "he" : { "stringUnit" : { "state" : "translated", "value" : "רכישה זו אינה זמינה כרגע." } },
+        "hi" : { "stringUnit" : { "state" : "translated", "value" : "यह ख़रीदारी अभी उपलब्ध नहीं है।" } },
+        "hr" : { "stringUnit" : { "state" : "translated", "value" : "Ova kupnja trenutačno nije dostupna." } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "Ez a vásárlás jelenleg nem érhető el." } },
+        "id" : { "stringUnit" : { "state" : "translated", "value" : "Pembelian ini tidak tersedia saat ini." } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Questo acquisto non è disponibile al momento." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "現在この購入は利用できません。" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "지금은 이 항목을 구입할 수 없습니다." } },
+        "ms" : { "stringUnit" : { "state" : "translated", "value" : "Pembelian ini tidak tersedia sekarang." } },
+        "nb" : { "stringUnit" : { "state" : "translated", "value" : "Dette kjøpet er ikke tilgjengelig akkurat nå." } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Deze aankoop is momenteel niet beschikbaar." } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Ten zakup jest teraz niedostępny." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Esta compra não está disponível no momento." } },
+        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Esta compra não está disponível de momento." } },
+        "ro" : { "stringUnit" : { "state" : "translated", "value" : "Această achiziție nu este disponibilă momentan." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Эта покупка сейчас недоступна." } },
+        "sk" : { "stringUnit" : { "state" : "translated", "value" : "Tento nákup momentálne nie je k dispozícii." } },
+        "sv" : { "stringUnit" : { "state" : "translated", "value" : "Det här köpet är inte tillgängligt just nu." } },
+        "th" : { "stringUnit" : { "state" : "translated", "value" : "รายการซื้อนี้ไม่พร้อมใช้งานในขณะนี้" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Bu satın alma işlemi şu anda kullanılamıyor." } },
+        "uk" : { "stringUnit" : { "state" : "translated", "value" : "Ця покупка зараз недоступна." } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Giao dịch mua này hiện không khả dụng." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "此购买项目目前不可用。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "目前無法進行此購買。" } }
       }
     },
     "Try again in a moment." : {
       "comment" : "Recovery suggestion shown when an in-app purchase is unavailable.",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try again in a moment."
-          }
-        }
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "حاول مرة أخرى بعد قليل." } },
+        "ca" : { "stringUnit" : { "state" : "translated", "value" : "Torna-ho a provar d’aquí a un moment." } },
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Zkuste to za chvíli znovu." } },
+        "da" : { "stringUnit" : { "state" : "translated", "value" : "Prøv igen om et øjeblik." } },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Versuche es in einem Moment erneut." } },
+        "el" : { "stringUnit" : { "state" : "translated", "value" : "Δοκιμάστε ξανά σε λίγο." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Try again in a moment." } },
+        "en-AU" : { "stringUnit" : { "state" : "translated", "value" : "Try again in a moment." } },
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try again in a moment." } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Inténtalo de nuevo en unos instantes." } },
+        "es-419" : { "stringUnit" : { "state" : "translated", "value" : "Intenta de nuevo en un momento." } },
+        "fi" : { "stringUnit" : { "state" : "translated", "value" : "Yritä hetken kuluttua uudelleen." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Réessayez dans un instant." } },
+        "fr-CA" : { "stringUnit" : { "state" : "translated", "value" : "Réessayez dans un instant." } },
+        "he" : { "stringUnit" : { "state" : "translated", "value" : "נסה שוב בעוד רגע." } },
+        "hi" : { "stringUnit" : { "state" : "translated", "value" : "थोड़ी देर में फिर से कोशिश करें।" } },
+        "hr" : { "stringUnit" : { "state" : "translated", "value" : "Pokušajte ponovno za trenutak." } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "Próbálja újra egy pillanat múlva." } },
+        "id" : { "stringUnit" : { "state" : "translated", "value" : "Coba lagi sebentar lagi." } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Riprova tra un momento." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "しばらくしてからもう一度お試しください。" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "잠시 후 다시 시도하십시오." } },
+        "ms" : { "stringUnit" : { "state" : "translated", "value" : "Cuba lagi sebentar lagi." } },
+        "nb" : { "stringUnit" : { "state" : "translated", "value" : "Prøv igjen om et øyeblikk." } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Probeer het over een ogenblik opnieuw." } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Spróbuj ponownie za chwilę." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Tente novamente em um instante." } },
+        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Tente novamente dentro de momentos." } },
+        "ro" : { "stringUnit" : { "state" : "translated", "value" : "Încercați din nou peste câteva momente." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Повторите попытку чуть позже." } },
+        "sk" : { "stringUnit" : { "state" : "translated", "value" : "Skúste to o chvíľu znova." } },
+        "sv" : { "stringUnit" : { "state" : "translated", "value" : "Försök igen om en stund." } },
+        "th" : { "stringUnit" : { "state" : "translated", "value" : "ลองอีกครั้งในอีกสักครู่" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Biraz sonra tekrar deneyin." } },
+        "uk" : { "stringUnit" : { "state" : "translated", "value" : "Спробуйте ще раз за хвилину." } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hãy thử lại sau giây lát." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请稍后再试。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "請稍後再試。" } }
       }
     }
   },

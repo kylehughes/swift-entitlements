@@ -11,49 +11,18 @@ import Testing
 @MainActor
 @Suite("SwiftUI Conveniences")
 struct SwiftUIConvenienceTests {
-    @Test("Product views can be initialized from entitlements, features, product identifiers, and resolvers")
-    func productViewsCanBeInitializedFromEntitlementResolvers() {
-        let resolver = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
-        let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
-
-        _ = ProductView(for: resolver)
-        _ = ProductView(for: feature)
+    @Test("Product views can be initialized from entitlements, features, and product identifiers")
+    func productViewsCanBeInitializedFromTypedInputs() {
         _ = ProductView(for: TestFeature.sync)
+        _ = ProductView(for: TestFeature.sync, prefersPromotionalIcon: true)
         _ = ProductView(for: TestEntitlement.pro)
+        _ = ProductView(for: TestEntitlement.pro, prefersPromotionalIcon: true)
         _ = ProductView(for: TestProductIdentifier.yearly)
+        _ = ProductView(for: TestProductIdentifier.yearly, prefersPromotionalIcon: true)
     }
 
-    @Test("Product views can use custom icons from entitlements, features, product identifiers, and resolvers")
-    func productViewsCanUseCustomIconsFromResolvers() {
-        let entitlement = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
-        let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
-
-        _ = ProductView(for: entitlement) {
-            Text("Icon")
-        }
-        _ = ProductView(for: entitlement, prefersPromotionalIcon: true) {
-            Text("Icon")
-        } placeholderIcon: {
-            Text("Placeholder")
-        }
-        _ = ProductView(for: entitlement) { _ in
-            Text("Icon")
-        } placeholderIcon: {
-            Text("Placeholder")
-        }
-        _ = ProductView(for: feature) {
-            Text("Icon")
-        }
-        _ = ProductView(for: feature, prefersPromotionalIcon: true) {
-            Text("Icon")
-        } placeholderIcon: {
-            Text("Placeholder")
-        }
-        _ = ProductView(for: feature) { _ in
-            Text("Icon")
-        } placeholderIcon: {
-            Text("Placeholder")
-        }
+    @Test("Product views can use custom icons from entitlements, features, and product identifiers")
+    func productViewsCanUseCustomIcons() {
         _ = ProductView(for: TestFeature.sync) {
             Text("Icon")
         }
@@ -121,36 +90,23 @@ struct SwiftUIConvenienceTests {
 
     @Test("Subscription store views can be initialized from typed group IDs and product identifiers")
     func subscriptionStoreViewsCanBeInitializedFromTypedIdentifiers() {
-        enum SubscriptionGroupID: String {
-            case pro = "com.example.entitlements.pro"
-        }
-
         let identifiers: [TestProductIdentifier] = [.monthly, .yearly]
 
-        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro)
-        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro, visibleRelationships: .upgrade)
-        _ = SubscriptionStoreView(productIdentifiers: identifiers)
-        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro) {
+        _ = SubscriptionStoreView(groupID: TestSubscriptionGroupIdentifier.pro)
+        _ = SubscriptionStoreView(groupID: TestSubscriptionGroupIdentifier.pro, visibleRelationships: .upgrade)
+        _ = SubscriptionStoreView(for: identifiers)
+        _ = SubscriptionStoreView(groupID: TestSubscriptionGroupIdentifier.pro) {
             Text("Marketing")
         }
-        _ = SubscriptionStoreView(groupID: SubscriptionGroupID.pro, visibleRelationships: .upgrade) {
+        _ = SubscriptionStoreView(groupID: TestSubscriptionGroupIdentifier.pro, visibleRelationships: .upgrade) {
             Text("Marketing")
         }
-        _ = SubscriptionStoreView(productIdentifiers: identifiers) {
+        _ = SubscriptionStoreView(for: identifiers) {
             Text("Marketing")
         }
     }
 
-    @Test("Purchase animations can be keyed to entitlement and feature resolvers")
-    func purchaseAnimationsCanBeKeyedToResolvers() {
-        let entitlement = makeResolver(for: TestEntitlement.pro, unlockedWith: [.pro])
-        let feature = makeResolver(for: TestFeature.sync, unlockedWith: [.pro])
-
-        _ = EmptyView().animation(onPurchaseOf: entitlement)
-        _ = EmptyView().animation(onPurchaseOf: feature)
-    }
-
-    @Test("Purchase error alerts can bind directly to entitlement purchase errors")
+    @Test("Purchase error alerts bind directly to entitlement purchase errors")
     func purchaseErrorAlertsCanBindToEntitlementPurchaseErrors() {
         let error = Binding<EntitlementPurchaseError?> {
             .unknown(CancellationError())
@@ -159,17 +115,6 @@ struct SwiftUIConvenienceTests {
 
         _ = EmptyView().purchaseErrorAlert(for: error)
         _ = EmptyView().purchaseErrorAlert(for: .constant(nil as EntitlementPurchaseError?))
-    }
-
-    @Test("Purchase error alerts can bind to entitlement purchase results")
-    func purchaseErrorAlertsCanBindToEntitlementPurchaseResults() {
-        let result = Binding<EntitlementPurchaseResult?> {
-            .failure(.unknown(CancellationError()))
-        } set: { _ in
-        }
-
-        _ = EmptyView().purchaseErrorAlert(for: result)
-        _ = EmptyView().purchaseErrorAlert(for: .constant(nil as EntitlementPurchaseResult?))
     }
 
     @Test("Views can process StoreKit merchandising view purchase completions with an authority")
@@ -182,23 +127,17 @@ struct SwiftUIConvenienceTests {
         _ = EmptyView().onInAppPurchaseCompletion(for: TestEntitlement.self, presentsErrorAlert: false) { _, _ in }
     }
 
-    @Test("Views can install and manage entitlement authorities")
+    @Test("Views can install and manage entitlement authorities, including inert preview authorities")
     func viewsCanInstallAndManageEntitlementAuthorities() {
         let authority = makeAuthority()
 
         _ = EmptyView().entitlementAuthority(authority)
-    }
 
-    #if DEBUG
-    @Test("Views can install preview entitlement authorities")
-    func viewsCanInstallPreviewEntitlementAuthorities() {
-        let authority = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
-
-        _ = EmptyView().previewEntitlementAuthority(authority)
-        _ = EmptyView().previewEntitlementAuthority(lockedFor: TestEntitlement.self, configuration: makeConfiguration())
-        _ = EmptyView().previewEntitlementAuthority(unlockedWith: [.pro], configuration: makeConfiguration())
+        #if DEBUG
+        _ = EmptyView().entitlementAuthority(EntitlementAuthority<TestEntitlement>.preview())
+        _ = EmptyView().entitlementAuthority(EntitlementAuthority<TestEntitlement>.preview(entitlements: [.pro]))
+        #endif
     }
-    #endif
 
     @Test("Wrappers support inferred features and explicit entitlements")
     func wrappersSupportInferredFeaturesAndExplicitEntitlements() {
@@ -220,210 +159,116 @@ struct SwiftUIConvenienceTests {
         let renderer = ImageRenderer(content: makeContent(for: locked))
         _ = try #require(renderer.cgImage)
         let lockedSnapshot = try #require(snapshots.last)
-        #expect(lockedSnapshot.proValue == .pro)
+        #expect(lockedSnapshot.proEntitlement == .pro)
         #expect(!lockedSnapshot.proIsEntitled)
-        #expect(lockedSnapshot.proIsNotEntitled)
-        #expect(lockedSnapshot.syncValue == .sync)
+        #expect(lockedSnapshot.syncFeature == .sync)
         #expect(!lockedSnapshot.syncStoreEntitled)
-        #expect(lockedSnapshot.syncStoreNotEntitled)
         #expect(lockedSnapshot.syncAlternativeEntitled)
-        #expect(lockedSnapshot.exportValue == .export)
+        #expect(lockedSnapshot.exportFeature == .export)
         #expect(!lockedSnapshot.exportStoreEntitled)
         #expect(lockedSnapshot.exportAlternativeEntitled)
-        #expect(lockedSnapshot.archiveValue == .archive)
+        #expect(lockedSnapshot.archiveFeature == .archive)
         #expect(!lockedSnapshot.archiveIsEntitled)
-        #expect(lockedSnapshot.archiveIsNotEntitled)
 
         renderer.content = makeContent(for: pro)
         _ = try #require(renderer.cgImage)
         let proSnapshot = try #require(snapshots.last)
         #expect(proSnapshot.proIsEntitled)
-        #expect(!proSnapshot.proIsNotEntitled)
         #expect(proSnapshot.syncStoreEntitled)
-        #expect(!proSnapshot.syncStoreNotEntitled)
         #expect(proSnapshot.syncAlternativeEntitled)
         #expect(proSnapshot.exportStoreEntitled)
         #expect(proSnapshot.exportAlternativeEntitled)
         #expect(!proSnapshot.archiveIsEntitled)
-        #expect(proSnapshot.archiveIsNotEntitled)
 
         renderer.content = makeContent(for: lifetime)
         _ = try #require(renderer.cgImage)
         let lifetimeSnapshot = try #require(snapshots.last)
         #expect(!lifetimeSnapshot.proIsEntitled)
-        #expect(lifetimeSnapshot.proIsNotEntitled)
         #expect(!lifetimeSnapshot.syncStoreEntitled)
-        #expect(lifetimeSnapshot.syncStoreNotEntitled)
         #expect(lifetimeSnapshot.syncAlternativeEntitled)
         #expect(lifetimeSnapshot.exportStoreEntitled)
         #expect(lifetimeSnapshot.exportAlternativeEntitled)
         #expect(lifetimeSnapshot.archiveIsEntitled)
-        #expect(!lifetimeSnapshot.archiveIsNotEntitled)
     }
 
-    @Test("Purchasing a feature resolver without a loaded product reports its preferred entitlement")
-    func purchasingFeatureResolverWithoutLoadedProductReportsPreferredEntitlement() async {
-        let purchase = EnvironmentValues().purchase
-        let resolver = makeResolver(for: TestFeature.export)
-
-        let result: EntitlementPurchaseResult = await purchase(resolver)
-
-        expectProductUnavailable(result, productName: "Lifetime")
-    }
-
-    @Test("Purchasing a feature without a loaded product reports its preferred entitlement")
-    func purchasingFeatureWithoutLoadedProductReportsPreferredEntitlement() async {
+    @Test("PurchaseAction overloads throw productUnavailable with the product ID when unloaded")
+    func purchaseActionOverloadsThrowProductUnavailableWhenUnloaded() async {
         let authority = makeAuthority()
         let purchase = EnvironmentValues().purchase
-
-        let result: EntitlementPurchaseResult = await purchase(TestFeature.export, with: authority)
-
-        expectProductUnavailable(result, productName: "Lifetime")
-    }
-
-    @Test("Purchasing an entitlement resolver without a loaded product reports its entitlement")
-    func purchasingEntitlementResolverWithoutLoadedProductReportsEntitlement() async {
-        let purchase = EnvironmentValues().purchase
-        let resolver = makeResolver(for: TestEntitlement.pro)
-
-        let result: EntitlementPurchaseResult = await purchase(resolver)
-
-        expectProductUnavailable(result, productName: "Pro")
-    }
-
-    @Test("Purchasing a product identifier without a loaded product reports the identifier")
-    func purchasingProductIdentifierWithoutLoadedProductReportsIdentifier() async {
-        let authority = makeAuthority()
-        let purchase = EnvironmentValues().purchase
-
-        let result: EntitlementPurchaseResult = await purchase(TestProductIdentifier.yearly, with: authority)
-
-        expectProductUnavailable(result, productName: "com.example.entitlements.yearly")
-    }
-
-    @Test("Purchasing an entitlement without a loaded product reports its entitlement")
-    func purchasingWithoutLoadedProductReportsUnavailableProduct() async {
-        let authority = makeAuthority()
-        let purchase = EnvironmentValues().purchase
-
-        let result: EntitlementPurchaseResult = await purchase(TestEntitlement.pro, with: authority)
-
-        expectProductUnavailable(result, productName: "Pro")
-    }
-
-    @Test("Throwing feature purchases without a loaded product throw an unavailable product error")
-    func throwingFeaturePurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let authority = makeAuthority()
-        let purchase = EnvironmentValues().purchase
-
-        await expectThrowsProductUnavailable(productName: "Lifetime") {
-            try await purchase(TestFeature.export, with: authority)
-        }
-    }
-
-    @Test("Throwing feature resolver purchases without a loaded product throw an unavailable product error")
-    func throwingFeatureResolverPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let purchase = EnvironmentValues().purchase
-        let resolver = makeResolver(for: TestFeature.export)
-
-        await expectThrowsProductUnavailable(productName: "Lifetime") {
-            try await purchase(resolver)
-        }
-    }
-
-    @Test("Throwing entitlement resolver purchases without a loaded product throw an unavailable product error")
-    func throwingEntitlementResolverPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let purchase = EnvironmentValues().purchase
-        let resolver = makeResolver(for: TestEntitlement.pro)
-
-        await expectThrowsProductUnavailable(productName: "Pro") {
-            try await purchase(resolver)
-        }
-    }
-
-    @Test("Throwing entitlement purchases without a loaded product throw an unavailable product error")
-    func throwingEntitlementPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let authority = makeAuthority()
-        let purchase = EnvironmentValues().purchase
-
-        await expectThrowsProductUnavailable(productName: "Pro") {
-            try await purchase(TestEntitlement.pro, with: authority)
-        }
-    }
-
-    @Test("Throwing product identifier purchases without a loaded product throw an unavailable product error")
-    func throwingPurchasesWithoutLoadedProductThrowUnavailableProductError() async {
-        let authority = makeAuthority()
-        let purchase = EnvironmentValues().purchase
-
-        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
-            try await purchase(TestProductIdentifier.yearly, with: authority)
-        }
-    }
-
-    @Test("PurchaseAction overloads accept explicit purchase options")
-    func purchaseActionOverloadsAcceptExplicitPurchaseOptions() async {
-        let authority = makeAuthority()
-        let purchase = EnvironmentValues().purchase
-        let featureResolver = makeResolver(for: TestFeature.export)
-        let entitlementResolver = makeResolver(for: TestEntitlement.pro)
+        let featureResolver = makeFeatureResolver(for: TestFeature.export)
+        let entitlementResolver = makeEntitlementResolver(for: .pro)
         let options: Set<Product.PurchaseOption> = [.simulatesAskToBuyInSandbox(true)]
 
-        let featureResolverResult: EntitlementPurchaseResult = await purchase(featureResolver, options: options)
-        expectProductUnavailable(featureResolverResult, productName: "Lifetime")
-
-        await expectThrowsProductUnavailable(productName: "Lifetime") {
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.lifetime.id) {
+            try await purchase(featureResolver)
+        }
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.lifetime.id) {
             try await purchase(featureResolver, options: options)
         }
-
-        let entitlementResolverResult: EntitlementPurchaseResult = await purchase(entitlementResolver, options: options)
-        expectProductUnavailable(entitlementResolverResult, productName: "Pro")
-
-        await expectThrowsProductUnavailable(productName: "Pro") {
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
+            try await purchase(entitlementResolver)
+        }
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
             try await purchase(entitlementResolver, options: options)
         }
-
-        let featureResult: EntitlementPurchaseResult = await purchase(
-            TestFeature.export,
-            with: authority,
-            options: options
-        )
-        expectProductUnavailable(featureResult, productName: "Lifetime")
-
-        await expectThrowsProductUnavailable(productName: "Lifetime") {
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.lifetime.id) {
+            try await purchase(TestFeature.export, with: authority)
+        }
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.lifetime.id) {
             try await purchase(TestFeature.export, with: authority, options: options)
         }
-
-        let entitlementResult: EntitlementPurchaseResult = await purchase(
-            TestEntitlement.pro,
-            with: authority,
-            options: options
-        )
-        expectProductUnavailable(entitlementResult, productName: "Pro")
-
-        await expectThrowsProductUnavailable(productName: "Pro") {
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
+            try await purchase(TestEntitlement.pro, with: authority)
+        }
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
             try await purchase(TestEntitlement.pro, with: authority, options: options)
         }
-
-        let productIdentifierResult: EntitlementPurchaseResult = await purchase(
-            TestProductIdentifier.yearly,
-            with: authority,
-            options: options
-        )
-        expectProductUnavailable(productIdentifierResult, productName: "com.example.entitlements.yearly")
-
-        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
+            try await purchase(TestProductIdentifier.yearly, with: authority)
+        }
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
             try await purchase(TestProductIdentifier.yearly, with: authority, options: options)
+        }
+    }
+
+    @Test("Typed throws inference works ergonomically and supports @discardableResult")
+    func typedThrowsInferenceWorks() async {
+        let purchase = EnvironmentValues().purchase
+        let resolver = makeFeatureResolver(for: TestFeature.export)
+        var capturedError: EntitlementPurchaseError?
+
+        do {
+            try await purchase(resolver)
+        } catch {
+            capturedError = error
+        }
+
+        if let capturedError {
+            expectProductUnavailable(capturedError, productID: TestProductIdentifier.lifetime.id)
+        } else {
+            Issue.record("Expected purchase(resolver) to throw EntitlementPurchaseError.")
+        }
+
+        var taskCapturedError: EntitlementPurchaseError?
+        let task = Task { @MainActor in
+            do throws(EntitlementPurchaseError) {
+                try await purchase(resolver)
+            } catch {
+                taskCapturedError = error
+            }
+        }
+        await task.value
+
+        if let taskCapturedError {
+            expectProductUnavailable(taskCapturedError, productID: TestProductIdentifier.lifetime.id)
+        } else {
+            Issue.record("Expected purchase(resolver) inside Task to throw EntitlementPurchaseError.")
         }
     }
 
     #if !os(macOS) && !os(tvOS) && !os(watchOS)
     @Test("Views can present subscription management sheets for typed subscription group identifiers")
     func viewsCanPresentSubscriptionManagementSheetsForTypedSubscriptionGroupIdentifiers() {
-        enum SubscriptionGroupID: String {
-            case pro = "com.example.entitlements.pro"
-        }
-
         var isPresented = false
         let binding = Binding(
             get: { isPresented },
@@ -432,13 +277,13 @@ struct SwiftUIConvenienceTests {
 
         _ = EmptyView().manageSubscriptionsSheet(
             isPresented: binding,
-            subscriptionGroupID: SubscriptionGroupID.pro
+            subscriptionGroupID: TestSubscriptionGroupIdentifier.pro
         )
     }
     #endif
 
     #if !os(tvOS) && !os(watchOS)
-    @Test("Views can present offer-code redemption sheets wired to an entitlement authority on OS 27+")
+    @Test("Views can present offer-code redemption sheets wired to an explicit or environment authority on OS 27+")
     func viewsCanPresentOfferCodeRedemptionSheetsWithAuthority() {
         let authority = makeAuthority()
         var isPresented = false
@@ -449,7 +294,9 @@ struct SwiftUIConvenienceTests {
 
         if #available(iOS 27.0, macOS 27.0, macCatalyst 27.0, visionOS 27.0, *) {
             _ = EmptyView().offerCodeRedemption(isPresented: binding, with: authority)
-            _ = EmptyView().offerCodeRedemption(isPresented: binding, options: [], with: authority) { _ in }
+            _ = EmptyView().offerCodeRedemption(options: [], isPresented: binding, with: authority) { _ in }
+            _ = EmptyView().offerCodeRedemption(isPresented: binding, for: TestEntitlement.self)
+            _ = EmptyView().offerCodeRedemption(options: [], isPresented: binding, for: TestEntitlement.self) { _ in }
         }
     }
     #endif
@@ -459,64 +306,58 @@ private struct WrapperConvenienceView: View {
     @EntitledFeature(.inferredFeature)
     private var feature
 
-    @Entitled<TestEntitlement, TestEntitlement>(.pro)
+    @Entitled(TestEntitlement.pro)
     private var entitlement
 
     var body: some View {
         EmptyView()
-            .animation(onPurchaseOf: entitlement)
-            .animation(onPurchaseOf: feature)
+            .animation(.default, value: entitlement.isEntitled)
+            .animation(.default, value: feature.isEntitled)
     }
 }
 
 private struct WrapperResolutionSnapshot {
-    let proValue: TestEntitlement
+    let proEntitlement: TestEntitlement
     let proIsEntitled: Bool
-    let proIsNotEntitled: Bool
-    let syncValue: TestFeature
+    let syncFeature: TestFeature
     let syncStoreEntitled: Bool
-    let syncStoreNotEntitled: Bool
     let syncAlternativeEntitled: Bool
-    let exportValue: TestFeature
+    let exportFeature: TestFeature
     let exportStoreEntitled: Bool
     let exportAlternativeEntitled: Bool
-    let archiveValue: StoreOnlyFeature
+    let archiveFeature: StoreOnlyFeature
     let archiveIsEntitled: Bool
-    let archiveIsNotEntitled: Bool
 }
 
 @MainActor
 private struct WrapperResolutionProbe: View {
     let onRead: @MainActor (WrapperResolutionSnapshot) -> Void
 
-    @Entitled(entitlement: TestEntitlement.pro)
+    @Entitled(TestEntitlement.pro)
     private var proEntitlement
 
-    @Entitled(feature: TestFeature.sync)
+    @EntitledFeature(TestFeature.sync)
     private var syncFeature
 
     @EntitledFeature(TestFeature.export)
     private var exportFeature
 
-    @EntitledFeature(feature: StoreOnlyFeature.archive)
+    @EntitledFeature(StoreOnlyFeature.archive)
     private var archiveFeature
 
     var body: some View {
         let _ = onRead(
             WrapperResolutionSnapshot(
-                proValue: proEntitlement.value,
-                proIsEntitled: proEntitlement.isEntitled(),
-                proIsNotEntitled: proEntitlement.isNotEntitled(),
-                syncValue: syncFeature.value,
+                proEntitlement: proEntitlement.entitlement,
+                proIsEntitled: proEntitlement.isEntitled,
+                syncFeature: syncFeature.feature,
                 syncStoreEntitled: syncFeature.isEntitled(given: false),
-                syncStoreNotEntitled: syncFeature.isNotEntitled(given: false),
                 syncAlternativeEntitled: syncFeature.isEntitled(given: true),
-                exportValue: exportFeature.value,
+                exportFeature: exportFeature.feature,
                 exportStoreEntitled: exportFeature.isEntitled(given: false),
                 exportAlternativeEntitled: exportFeature.isEntitled(given: true),
-                archiveValue: archiveFeature.value,
-                archiveIsEntitled: archiveFeature.isEntitled(),
-                archiveIsNotEntitled: archiveFeature.isNotEntitled()
+                archiveFeature: archiveFeature.feature,
+                archiveIsEntitled: archiveFeature.isEntitled
             )
         )
         Color.black.frame(width: 1, height: 1)

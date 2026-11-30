@@ -2,8 +2,8 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-import Foundation
-import StoreKit
+package import Foundation
+package import StoreKit
 
 /// The transaction surface an authority reads while resolving entitlement grants and removals.
 ///

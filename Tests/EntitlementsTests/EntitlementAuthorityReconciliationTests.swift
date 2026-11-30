@@ -19,17 +19,17 @@ struct EntitlementAuthorityReconciliationTests {
         await authority.processCurrentEntitlements(transactionResults([.verified(grace, mappedTo: .pro)]))
 
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
 
         await authority.processCurrentEntitlements(transactionResults([]))
 
         #expect(!authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro], []])
+        #expect(recorder.values == [[.pro], []])
     }
 
     @Test("Current revoked, upgraded, expired non-subscription, consumable, and unmapped transactions cannot grant")
     func ineligibleCurrentMembersDoNotGrant() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         await authority.processCurrentEntitlements(transactionResults([
             .verified(TransactionFixture(revocationDate: .now), mappedTo: .pro),
             .verified(TransactionFixture(isUpgraded: true), mappedTo: .pro),
@@ -72,7 +72,7 @@ struct EntitlementAuthorityReconciliationTests {
         )
 
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
         var lastRefund = yearly
         lastRefund.revocationDate = .now
         await authority.processTransactionEvent(
@@ -80,7 +80,7 @@ struct EntitlementAuthorityReconciliationTests {
             refreshingWith: transactionResults([])
         )
         #expect(!authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro], []])
+        #expect(recorder.values == [[.pro], []])
     }
 
     @Test("Unattributed cached access survives observed grants and refunds until an allowed complete pass")
@@ -88,7 +88,7 @@ struct EntitlementAuthorityReconciliationTests {
         let policy = ReconciliationPolicy()
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .completed(.success([.pro])),
+            cachedEntitlements: [.pro],
             recorder: recorder,
             shouldLoadCurrentEntitlementsFromStoreKit: { policy.isEnabled }
         ))
@@ -108,13 +108,13 @@ struct EntitlementAuthorityReconciliationTests {
             .unverified(TransactionFixture(), mappedTo: nil, error: TestFailure()), refreshingWith: transactionResults([])
         )
         #expect(!authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[]])
+        #expect(recorder.values == [[]])
     }
 
     @Test("A pass preserves only held unverified entitlements")
     func unverifiedMembershipPreservesHeldAccessOnly() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .completed(.success([.pro]))
+            cachedEntitlements: [.pro]
         ))
         await authority.processCurrentEntitlements(transactionResults([
             .unverified(TransactionFixture(), mappedTo: .pro, error: TestFailure()),
@@ -180,7 +180,7 @@ struct EntitlementAuthorityReconciliationTests {
 
     @Test("Past-expiry auto-renewable evidence grants nothing new and preserves existing support")
     func ambiguousExpiryPreservesSupportAndAdvancesHead() {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let old = TransactionFixture(id: 1)
         let expired = TransactionFixture(
             expirationDate: .distantPast, id: 2, productType: .autoRenewable,
@@ -204,7 +204,7 @@ struct EntitlementAuthorityReconciliationTests {
         let finished = TestSignal()
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
@@ -231,7 +231,7 @@ struct EntitlementAuthorityReconciliationTests {
         }
         #expect(await finished.wait())
         #expect(finishSawGrant)
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro, .lifetime]])
+        #expect(recorder.values == [[.pro, .lifetime]])
     }
 
     @Test("Cancelled and superseded scans discard support, cache writes, and finish actions", arguments: [false, true])
@@ -240,7 +240,7 @@ struct EntitlementAuthorityReconciliationTests {
         let recorder = EntitlementStateRecorder()
         var finishCount = 0
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
@@ -268,7 +268,7 @@ struct EntitlementAuthorityReconciliationTests {
             #expect(recorder.values.isEmpty)
         } else {
             #expect(authority.entitlements.completedEntitlements == [.lifetime])
-            #expect(recorder.values.map(\.completedEntitlements) == [[.lifetime]])
+            #expect(recorder.values == [[.lifetime]])
         }
     }
 
@@ -301,7 +301,7 @@ struct EntitlementAuthorityReconciliationTests {
             await finishTask.value
         }
         #expect(authority.entitlements.completedEntitlements == [.lifetime])
-        #expect(recorder.values.map(\.completedEntitlements) == [[.lifetime]])
+        #expect(recorder.values == [[.lifetime]])
     }
 
     @Test("Negative events retain published access while allowed reconciliation is pending")
@@ -326,7 +326,7 @@ struct EntitlementAuthorityReconciliationTests {
         continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
         continuation.yield(.verified(TransactionFixture(id: 2, productID: "yearly"), mappedTo: .pro))
         continuation.finish()
         for finishTask in await operation.value {
@@ -334,7 +334,7 @@ struct EntitlementAuthorityReconciliationTests {
         }
         #expect(authority.has(.pro))
         #expect(policyCalls == 1)
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
     }
 
     @Test("Direct valid grants publish before their allowed reconciliation completes")
@@ -342,7 +342,7 @@ struct EntitlementAuthorityReconciliationTests {
         let checkpoint = TestSignal()
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
@@ -354,13 +354,13 @@ struct EntitlementAuthorityReconciliationTests {
         continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
         continuation.yield(.verified(transaction, mappedTo: .pro))
         continuation.finish()
         for finishTask in await operation.value {
             await finishTask.value
         }
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
     }
 
     @Test("An expired auto-renewable update never publishes denial before a grace-eligible scan")
@@ -383,14 +383,14 @@ struct EntitlementAuthorityReconciliationTests {
         continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         #expect(await checkpoint.wait())
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
         continuation.yield(.verified(grace, mappedTo: .pro))
         continuation.finish()
         for finishTask in await operation.value {
             await finishTask.value
         }
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
     }
 
     @Test("A superseded scan exits when another element arrives without processing or finishing it")
@@ -401,7 +401,7 @@ struct EntitlementAuthorityReconciliationTests {
         var loggedMessages: [String] = []
         var firstFinishCount = 0
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder,
             logDebug: { message in
                 loggedMessages.append(message)
@@ -436,7 +436,7 @@ struct EntitlementAuthorityReconciliationTests {
         #expect(firstFinishCount == 0)
         #expect(!loggedMessages.contains { $0.contains("late-superseded-error") })
         #expect(authority.entitlements.completedEntitlements == [.lifetime])
-        #expect(recorder.values.map(\.completedEntitlements) == [[.lifetime]])
+        #expect(recorder.values == [[.lifetime]])
     }
 
     @Test("A cancelled scan exits when another element arrives and publishes any deferred withdrawal")
@@ -446,7 +446,7 @@ struct EntitlementAuthorityReconciliationTests {
         let iteratorExited = TestSignal()
         var lateFinishCount = 0
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
         let lifetime = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
@@ -481,7 +481,7 @@ struct EntitlementAuthorityReconciliationTests {
         }
 
         #expect(!authority.has(.lifetime))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
         #expect(!authority.has(.pro))
         #expect(lateFinishCount == 0)
     }
@@ -489,7 +489,7 @@ struct EntitlementAuthorityReconciliationTests {
     @Test("A lagging snapshot does not restore a refunded transaction with an older or equal signing date", arguments: [false, true])
     func laggingSnapshotDoesNotRestoreRefundedTransaction(sameSignedDate: Bool) async {
         var laggingFinishCount = 0
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let purchaseDate = Date(timeIntervalSince1970: 100)
         let revocationDate = Date(timeIntervalSince1970: 200)
         let original = TransactionFixture(
@@ -519,13 +519,13 @@ struct EntitlementAuthorityReconciliationTests {
         }
 
         #expect(!authority.has(.lifetime))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
         #expect(laggingFinishCount == 1)
     }
 
     @Test("A lagging snapshot does not restore an older purchase after a newer purchase of the same product was refunded")
     func laggingSnapshotDoesNotRestoreOlderPurchaseAfterNewerRefund() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let older = TransactionFixture(
             id: 1,
             productID: TestProductIdentifier.lifetime.id,
@@ -546,12 +546,12 @@ struct EntitlementAuthorityReconciliationTests {
         await authority.processCurrentEntitlements(transactionResults([.verified(older, mappedTo: .lifetime)]))
 
         #expect(!authority.has(.lifetime))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A snapshot with a later-signed reversal or newer repurchase restores a refunded product")
     func newerSnapshotEvidenceRestoresRefundedProduct() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         var purchase = TransactionFixture(
             id: 1,
             productID: TestProductIdentifier.lifetime.id,
@@ -573,7 +573,7 @@ struct EntitlementAuthorityReconciliationTests {
         reversal.signedDateOverride = Date(timeIntervalSince1970: 300)
         await authority.processCurrentEntitlements(transactionResults([.verified(reversal, mappedTo: .lifetime)]))
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
 
         purchase.revocationDate = Date(timeIntervalSince1970: 400)
         await authority.processTransactionEvent(
@@ -589,12 +589,12 @@ struct EntitlementAuthorityReconciliationTests {
         )
         await authority.processCurrentEntitlements(transactionResults([.verified(repurchase, mappedTo: .lifetime)]))
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A single snapshot selects the later-signed revision of one transaction regardless of order", arguments: [false, true])
     func singleSnapshotSelectsLaterSignedRevision(reverseOrder: Bool) async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let older = TestTransactionResult.verified(
             TransactionFixture(id: 1, purchaseDate: Date(timeIntervalSince1970: 100)),
             mappedTo: .pro
@@ -613,7 +613,7 @@ struct EntitlementAuthorityReconciliationTests {
         )
 
         #expect(!authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
     }
 }
 

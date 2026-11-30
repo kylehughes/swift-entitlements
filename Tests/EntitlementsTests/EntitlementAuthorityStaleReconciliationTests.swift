@@ -4,6 +4,7 @@
 
 import Entitlements
 import Foundation
+import StoreKit
 import Testing
 
 /// A purchase delivered by `Transaction.updates` can reach the authority before `Transaction.currentEntitlements`
@@ -14,7 +15,7 @@ import Testing
 struct EntitlementAuthorityStaleReconciliationTests {
     @Test("A delivered purchase survives a reconciliation snapshot that does not include it yet")
     func deliveredPurchaseSurvivesStaleSnapshot() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let yearly = TransactionFixture(
             expirationDate: .distantFuture,
             id: 1,
@@ -33,14 +34,14 @@ struct EntitlementAuthorityStaleReconciliationTests {
             refreshingWith: transactionResults([.verified(yearly, mappedTo: .pro)])
         )
 
-        #expect(authority.hasPurchased(.lifetime))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of:.lifetime))
+        #expect(authority.hasActivePurchase(of:.yearly))
         #expect(authority.has(.lifetime))
     }
 
     @Test("A delivered subscription change still prunes the subscription it supersedes")
     func deliveredSubscriptionChangeStillPrunesSupersededProduct() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let monthly = TransactionFixture(
             expirationDate: .distantFuture,
             id: 1,
@@ -61,26 +62,26 @@ struct EntitlementAuthorityStaleReconciliationTests {
             refreshingWith: transactionResults([.verified(yearly, mappedTo: .pro)])
         )
 
-        #expect(authority.hasPurchased(.yearly))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of:.yearly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
     }
 
     @Test("A delivered revocation is not retained by the reconciliation it triggers")
     func deliveredRevocationIsNotRetained() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         var lifetime = TransactionFixture(id: 1, productID: TestProductIdentifier.lifetime.id)
         await authority.processCurrentEntitlements(transactionResults([.verified(lifetime, mappedTo: .lifetime)]))
         lifetime.revocationDate = .now
 
         await authority.processTransactionEvent(.verified(lifetime, mappedTo: .lifetime), refreshingWith: transactionResults([]))
 
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
         #expect(!authority.has(.lifetime))
     }
 
     @Test("A delivered repurchase survives a lagging snapshot containing an older revoked purchase of the same product")
     func deliveredRepurchaseSurvivesLaggingOlderSnapshotRow() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let olderRevoked = TransactionFixture(
             id: 1,
             productID: TestProductIdentifier.lifetime.id,
@@ -99,12 +100,12 @@ struct EntitlementAuthorityStaleReconciliationTests {
         )
 
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A delivered refund reversal survives a lagging snapshot containing the older revoked revision")
     func deliveredRefundReversalSurvivesLaggingRevokedRevision() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let revoked = TransactionFixture(
             id: 1,
             productID: TestProductIdentifier.lifetime.id,
@@ -130,12 +131,12 @@ struct EntitlementAuthorityStaleReconciliationTests {
         )
 
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A snapshot containing a newer revocation replaces an older delivered purchase")
     func newerSnapshotRevocationReplacesOlderDeliveredPurchase() async {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let olderPurchase = TransactionFixture(
             id: 1,
             productID: TestProductIdentifier.lifetime.id,
@@ -154,7 +155,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         )
 
         #expect(!authority.has(.lifetime))
-        #expect(!authority.hasPurchased(.lifetime))
+        #expect(!authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("An older eligible snapshot does not downgrade a settled refund reversal or allow an obsolete refund replay")
@@ -175,7 +176,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
             await finishTask.value
         }
         #expect(scenario.authority.has(.lifetime))
-        #expect(scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.authority.hasActivePurchase(of:.lifetime))
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
         #expect(originalFinishCount == 1)
 
@@ -187,7 +188,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
             await finishTask.value
         }
         #expect(scenario.authority.has(.lifetime))
-        #expect(scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.authority.hasActivePurchase(of:.lifetime))
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
         #expect(obsoleteRefundFinishCount == 1)
 
@@ -201,9 +202,9 @@ struct EntitlementAuthorityStaleReconciliationTests {
             await finishTask.value
         }
         #expect(!scenario.authority.has(.lifetime))
-        #expect(!scenario.authority.hasPurchased(.lifetime))
+        #expect(!scenario.authority.hasActivePurchase(of:.lifetime))
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal + 1)
-        #expect(scenario.recorder.values.last?.completedEntitlements == [])
+        #expect(scenario.recorder.values.last == [])
     }
 
     @Test("Omission still withdraws a settled refund reversal and verified membership still restores it")
@@ -213,7 +214,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
         // Omission is distinct from an older eligible member and removes access.
         await scenario.authority.processCurrentEntitlements(transactionResults([]))
         #expect(!scenario.authority.has(.lifetime))
-        #expect(!scenario.authority.hasPurchased(.lifetime))
+        #expect(!scenario.authority.hasActivePurchase(of:.lifetime))
 
         // Direct replay of the omitted revision does not restore access, but verified current membership does.
         scenario.authority.resolve(scenario.reversal, mappedTo: .lifetime)
@@ -223,7 +224,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
             .verified(scenario.original, mappedTo: .lifetime),
         ]))
         #expect(scenario.authority.has(.lifetime))
-        #expect(scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.authority.hasActivePurchase(of:.lifetime))
     }
 
     @Test("A repeated older revoked revision in a later snapshot cannot undo a settled refund reversal")
@@ -241,7 +242,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
             await finishTask.value
         }
         #expect(scenario.authority.has(.lifetime))
-        #expect(scenario.authority.hasPurchased(.lifetime))
+        #expect(scenario.authority.hasActivePurchase(of:.lifetime))
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal)
         #expect(staleRevokedFinishCount == 1)
 
@@ -254,9 +255,9 @@ struct EntitlementAuthorityStaleReconciliationTests {
             await finishTask.value
         }
         #expect(!scenario.authority.has(.lifetime))
-        #expect(!scenario.authority.hasPurchased(.lifetime))
+        #expect(!scenario.authority.hasActivePurchase(of:.lifetime))
         #expect(scenario.recorder.values.count == cacheWritesAfterReversal + 1)
-        #expect(scenario.recorder.values.last?.completedEntitlements == [])
+        #expect(scenario.recorder.values.last == [])
     }
 
     private struct SettledRefundReversal {
@@ -272,7 +273,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
     private func makeSettledRefundReversal() async -> SettledRefundReversal {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder
         ))
         let original = TransactionFixture(
@@ -306,7 +307,7 @@ struct EntitlementAuthorityStaleReconciliationTests {
             await finishTask.value
         }
         #expect(authority.has(.lifetime))
-        #expect(authority.hasPurchased(.lifetime))
+        #expect(authority.hasActivePurchase(of:.lifetime))
 
         return SettledRefundReversal(
             authority: authority,

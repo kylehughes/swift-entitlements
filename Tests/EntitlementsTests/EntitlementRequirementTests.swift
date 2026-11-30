@@ -10,10 +10,7 @@ import Testing
 struct EntitlementRequirementTests {
     @Test("Round-tripping a requirement through JSON preserves its value")
     func roundTripsThroughJSON() throws {
-        let requirement = EntitlementRequirement<TestEntitlement>(
-            preferredEntitlement: .lifetime,
-            entitlements: [.lifetime, .pro]
-        )
+        let requirement = EntitlementRequirement<TestEntitlement>(.lifetime, or: [.pro])
 
         let data = try JSONEncoder().encode(requirement)
         let decoded = try JSONDecoder().decode(EntitlementRequirement<TestEntitlement>.self, from: data)
@@ -56,8 +53,8 @@ struct EntitlementRequirementTests {
     @Test("Single-entitlement initializers preserve equality, hashing, contains, and nil set storage")
     func singletonInitializersShareEqualityHashingAndRepresentation() {
         let single = EntitlementRequirement<TestEntitlement>(.pro)
-        let fromEmpty = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .pro, entitlements: [])
-        let fromSingleSet = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .pro, entitlements: [.pro])
+        let fromEmpty = EntitlementRequirement<TestEntitlement>(.pro, or: [])
+        let fromSingleSet = EntitlementRequirement<TestEntitlement>(.pro, or: [.pro])
 
         #expect(single == fromEmpty)
         #expect(single == fromSingleSet)
@@ -77,24 +74,18 @@ struct EntitlementRequirementTests {
 
     @Test("Multi-entitlement initializers preserve equality, hashing, preferred entitlement, and contains")
     func multiEntitlementInitializersShareEqualityHashingAndPreference() {
-        let repaired = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .lifetime, entitlements: [.pro])
-        let explicit = EntitlementRequirement<TestEntitlement>(
-            preferredEntitlement: .lifetime,
-            entitlements: [.lifetime, .pro]
-        )
-        let reversedPreference = EntitlementRequirement<TestEntitlement>(
-            preferredEntitlement: .pro,
-            entitlements: [.lifetime, .pro]
-        )
+        let implicitPreferred = EntitlementRequirement<TestEntitlement>(.lifetime, or: [.pro])
+        let explicitPreferred = EntitlementRequirement<TestEntitlement>(.lifetime, or: [.lifetime, .pro])
+        let reversedPreference = EntitlementRequirement<TestEntitlement>(.pro, or: [.lifetime])
 
-        #expect(repaired == explicit)
-        #expect(repaired.hashValue == explicit.hashValue)
-        #expect(Set([repaired, explicit]).count == 1)
-        #expect(repaired != reversedPreference)
-        #expect(repaired.allEntitlements == [.lifetime, .pro])
-        #expect(repaired.entitlements == [.lifetime, .pro])
-        #expect(repaired.contains(.lifetime))
-        #expect(repaired.contains(.pro))
+        #expect(implicitPreferred == explicitPreferred)
+        #expect(implicitPreferred.hashValue == explicitPreferred.hashValue)
+        #expect(Set([implicitPreferred, explicitPreferred]).count == 1)
+        #expect(implicitPreferred != reversedPreference)
+        #expect(implicitPreferred.allEntitlements == [.lifetime, .pro])
+        #expect(implicitPreferred.entitlements == [.lifetime, .pro])
+        #expect(implicitPreferred.contains(.lifetime))
+        #expect(implicitPreferred.contains(.pro))
     }
 
     @Test("Encoding a single-entitlement requirement preserves the exact JSON wire format and round-trips")
@@ -132,7 +123,7 @@ struct EntitlementRequirementTests {
         let preferredKeyPath: KeyPath<EntitlementRequirement<TestEntitlement>, TestEntitlement> = \.preferredEntitlement
 
         let singleton = EntitlementRequirement<TestEntitlement>(.pro)
-        let multi = EntitlementRequirement<TestEntitlement>(preferredEntitlement: .lifetime, entitlements: [.pro])
+        let multi = EntitlementRequirement<TestEntitlement>(.lifetime, or: [.pro])
 
         #expect(singleton[keyPath: entitlementsKeyPath] == [.pro])
         #expect(singleton[keyPath: preferredKeyPath] == .pro)

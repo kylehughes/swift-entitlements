@@ -12,42 +12,43 @@ import Testing
 @MainActor
 @Suite("Entitlement Authority Provenance and Confirmation", .timeLimit(.minutes(1)))
 struct EntitlementAuthorityProvenanceTests {
-    @Test("Confirmation starts false for cached, in-progress, and failed initial states")
+    @Test("Confirmation starts false for cached and in-progress initial states")
     func confirmationStartsFalseAcrossInitialStates() {
         let cached = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+            configuration: makeConfiguration(cachedEntitlements: [.pro])
         )
         let inProgress = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .inProgress)
-        )
-        let failed = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.failure(TestFailure())))
+            configuration: makeConfiguration(cachedEntitlements: nil)
         )
 
         #expect(!cached.hasConfirmedEntitlements)
         #expect(!inProgress.hasConfirmedEntitlements)
-        #expect(!failed.hasConfirmedEntitlements)
 
         #expect(cached.ownershipTypes(for: TestProductIdentifier.yearly).isEmpty)
         #expect(cached.ownershipTypes(for: TestEntitlement.pro).isEmpty)
-        #expect(!cached.hasAccess(from: TestProductIdentifier.yearly, ownership: .purchased))
         #expect(!cached.isFamilyShared(.pro))
         #expect(cached.expirationDate(for: TestProductIdentifier.yearly) == nil)
     }
 
     #if DEBUG
-    @Test("Debug locked and unlocked authorities start unconfirmed with no provenance")
-    func debugAuthoritiesStartUnconfirmedWithoutProvenance() {
-        let locked = EntitlementAuthority<TestEntitlement>.locked(configuration: makeConfiguration())
-        let unlocked = EntitlementAuthority<TestEntitlement>.unlocked(with: [.pro], configuration: makeConfiguration())
+    @Test("Preview authorities report confirmed state and seed provenance accurately")
+    func previewAuthoritiesReportConfirmedStateAndSeedProvenance() {
+        let expiration = Date(timeIntervalSince1970: 50_000)
+        let empty = EntitlementAuthority<TestEntitlement>.preview()
+        let familyShared = EntitlementAuthority<TestEntitlement>.preview(
+            purchases: [
+                .init(.yearly, granting: .pro, ownership: .familyShared, expirationDate: expiration),
+            ]
+        )
 
-        #expect(!locked.hasConfirmedEntitlements)
-        #expect(!unlocked.hasConfirmedEntitlements)
-        #expect(unlocked.ownershipTypes(for: TestProductIdentifier.yearly).isEmpty)
-        #expect(unlocked.ownershipTypes(for: TestEntitlement.pro).isEmpty)
-        #expect(!unlocked.hasAccess(from: TestProductIdentifier.yearly, ownership: .purchased))
-        #expect(!unlocked.isFamilyShared(.pro))
-        #expect(unlocked.expirationDate(for: TestProductIdentifier.yearly) == nil)
+        #expect(empty.hasConfirmedEntitlements)
+        #expect(familyShared.hasConfirmedEntitlements)
+        #expect(familyShared.has(.pro))
+        #expect(!familyShared.hasActivePurchase(of: .yearly))
+        #expect(familyShared.ownershipTypes(for: TestProductIdentifier.yearly) == [.familyShared])
+        #expect(familyShared.ownershipTypes(for: TestEntitlement.pro) == [.familyShared])
+        #expect(familyShared.isFamilyShared(.pro))
+        #expect(familyShared.expirationDate(for: TestProductIdentifier.yearly) == expiration)
     }
     #endif
 
@@ -55,7 +56,7 @@ struct EntitlementAuthorityProvenanceTests {
     func directDeliveryAndSkippedRefreshLeaveUnconfirmed() async {
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(
-                cachedEntitlements: .inProgress,
+                cachedEntitlements: nil,
                 shouldLoadCurrentEntitlementsFromStoreKit: { false }
             )
         )
@@ -68,7 +69,7 @@ struct EntitlementAuthorityProvenanceTests {
 
         authority.resolve(yearly, mappedTo: .pro)
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .yearly))
         #expect(!authority.hasConfirmedEntitlements)
 
         await authority.refreshEntitlements()
@@ -87,7 +88,7 @@ struct EntitlementAuthorityProvenanceTests {
         let firstWaiting = TestSignal()
         let secondWaiting = TestSignal()
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .completed(.success([.pro])))
+            configuration: makeConfiguration(cachedEntitlements: [.pro])
         )
 
         let firstStream = GatedAsyncSequence<TestTransactionResult>(onConsumerWaiting: { firstWaiting.signal() })
@@ -127,7 +128,7 @@ struct EntitlementAuthorityProvenanceTests {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(
-                cachedEntitlements: .completed(.success([.pro])),
+                cachedEntitlements: [.pro],
                 recorder: recorder
             )
         )
@@ -149,7 +150,7 @@ struct EntitlementAuthorityProvenanceTests {
 
         let purchaseChanged = Mutex(0)
         withObservationTracking {
-            _ = authority.hasPurchased(.yearly)
+            _ = authority.hasActivePurchase(of: .yearly)
         } onChange: {
             purchaseChanged.withLock { $0 += 1 }
         }
@@ -199,7 +200,7 @@ struct EntitlementAuthorityProvenanceTests {
     func ownershipQueriesReportAllOwnershipTypes() async {
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(
-                cachedEntitlements: .inProgress,
+                cachedEntitlements: nil,
                 shouldLoadCurrentEntitlementsFromStoreKit: { false }
             )
         )
@@ -214,10 +215,8 @@ struct EntitlementAuthorityProvenanceTests {
 
         #expect(authority.ownershipTypes(for: TestProductIdentifier.yearly) == [.familyShared])
         #expect(authority.ownershipTypes(for: TestEntitlement.pro) == [.familyShared])
-        #expect(authority.hasAccess(from: TestProductIdentifier.yearly, ownership: .familyShared))
-        #expect(!authority.hasAccess(from: TestProductIdentifier.yearly, ownership: .purchased))
         #expect(authority.isFamilyShared(.pro))
-        #expect(!authority.hasPurchased(.yearly))
+        #expect(!authority.hasActivePurchase(of: .yearly))
 
         // Adding a non-purchased, non-family-shared ownership keeps isFamilyShared true.
         let assignedMonthly = TransactionFixture(
@@ -230,7 +229,6 @@ struct EntitlementAuthorityProvenanceTests {
 
         #expect(authority.ownershipTypes(for: TestProductIdentifier.monthly) == [.assigned])
         #expect(authority.ownershipTypes(for: TestEntitlement.pro) == [.familyShared, .assigned])
-        #expect(authority.hasAccess(from: TestProductIdentifier.monthly, ownership: .assigned))
         #expect(authority.isFamilyShared(.pro))
 
         // Adding a personal purchase on another product for the same entitlement makes isFamilyShared false.
@@ -245,14 +243,14 @@ struct EntitlementAuthorityProvenanceTests {
         #expect(authority.ownershipTypes(for: TestProductIdentifier.monthly) == [.assigned, .purchased])
         #expect(authority.ownershipTypes(for: TestEntitlement.pro) == [.familyShared, .assigned, .purchased])
         #expect(!authority.isFamilyShared(.pro))
-        #expect(authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of: .monthly))
 
         // Revoking the personal purchase restores isFamilyShared to true while preserving access.
         purchasedMonthly.revocationDate = Date(timeIntervalSince1970: 500)
         authority.resolve(purchasedMonthly, mappedTo: .pro)
 
         #expect(authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(!authority.hasActivePurchase(of: .monthly))
         #expect(authority.ownershipTypes(for: TestProductIdentifier.monthly) == [.assigned])
         #expect(authority.isFamilyShared(.pro))
 
@@ -280,7 +278,7 @@ struct EntitlementAuthorityProvenanceTests {
         )
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(
-                cachedEntitlements: .inProgress,
+                cachedEntitlements: nil,
                 shouldLoadCurrentEntitlementsFromStoreKit: { false }
             ),
             store: store
@@ -299,7 +297,7 @@ struct EntitlementAuthorityProvenanceTests {
 
         #expect(authority.hasConfirmedEntitlements)
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .yearly))
         #expect(authority.ownershipTypes(for: TestProductIdentifier.yearly) == [.purchased])
         #expect(authority.expirationDate(for: TestProductIdentifier.yearly) == pastExpiration)
 
@@ -311,7 +309,7 @@ struct EntitlementAuthorityProvenanceTests {
         )
 
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .yearly))
         #expect(authority.expirationDate(for: TestProductIdentifier.yearly) == pastExpiration)
         #expect(authority.has(.lifetime))
         #expect(authority.expirationDate(for: TestProductIdentifier.lifetime) == nil)
@@ -331,7 +329,7 @@ struct EntitlementAuthorityProvenanceTests {
         )
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(
-                cachedEntitlements: .inProgress,
+                cachedEntitlements: nil,
                 shouldLoadCurrentEntitlementsFromStoreKit: { false }
             ),
             store: store
@@ -368,7 +366,7 @@ struct EntitlementAuthorityProvenanceTests {
         let later = Date(timeIntervalSince1970: 20_000_000_000)
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(
-                cachedEntitlements: .inProgress,
+                cachedEntitlements: nil,
                 shouldLoadCurrentEntitlementsFromStoreKit: { false }
             )
         )
@@ -417,7 +415,7 @@ struct EntitlementAuthorityProvenanceTests {
     @Test("Simultaneous access changes fire multi-key-path observers once with coherent pre- and post-change snapshots")
     func simultaneousAccessChangesFireMultiKeyPathObserverOnceWithCoherentSnapshot() async {
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .inProgress)
+            configuration: makeConfiguration(cachedEntitlements: nil)
         )
         let expiration = Date(timeIntervalSince1970: 15_000_000_000)
 
@@ -435,7 +433,7 @@ struct EntitlementAuthorityProvenanceTests {
         withObservationTracking {
             _ = authority.has(.pro)
             _ = authority.hasConfirmedEntitlements
-            _ = authority.hasPurchased(.yearly)
+            _ = authority.hasActivePurchase(of: .yearly)
             _ = authority.ownershipTypes(for: TestProductIdentifier.yearly)
             _ = authority.isFamilyShared(.pro)
             _ = authority.expirationDate(for: TestProductIdentifier.yearly)
@@ -446,7 +444,7 @@ struct EntitlementAuthorityProvenanceTests {
                     confirmed: authority.hasConfirmedEntitlements,
                     expiration: authority.expirationDate(for: TestProductIdentifier.yearly),
                     hasPro: authority.has(.pro),
-                    hasPurchasedYearly: authority.hasPurchased(.yearly),
+                    hasPurchasedYearly: authority.hasActivePurchase(of: .yearly),
                     isFamilyShared: authority.isFamilyShared(.pro),
                     productOwnerships: authority.ownershipTypes(for: TestProductIdentifier.yearly)
                 )
@@ -474,7 +472,7 @@ struct EntitlementAuthorityProvenanceTests {
         )
         #expect(authority.has(.pro))
         #expect(authority.hasConfirmedEntitlements)
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of: .yearly))
         #expect(authority.ownershipTypes(for: TestProductIdentifier.yearly) == [.purchased])
         #expect(!authority.isFamilyShared(.pro))
         #expect(authority.expirationDate(for: TestProductIdentifier.yearly) == expiration)
@@ -485,7 +483,7 @@ struct EntitlementAuthorityProvenanceTests {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(
-                cachedEntitlements: .inProgress,
+                cachedEntitlements: nil,
                 recorder: recorder,
                 shouldLoadCurrentEntitlementsFromStoreKit: { false }
             )
@@ -512,7 +510,7 @@ struct EntitlementAuthorityProvenanceTests {
 
         withObservationTracking { _ = authority.entitlements } onChange: { entitlementsCount.withLock { $0 += 1 } }
         withObservationTracking { _ = authority.hasConfirmedEntitlements } onChange: { confirmationCount.withLock { $0 += 1 } }
-        withObservationTracking { _ = authority.hasPurchased(.yearly) } onChange: { purchasesCount.withLock { $0 += 1 } }
+        withObservationTracking { _ = authority.hasActivePurchase(of: .yearly) } onChange: { purchasesCount.withLock { $0 += 1 } }
         withObservationTracking { _ = authority.ownershipTypes(for: TestProductIdentifier.yearly) } onChange: {
             productOwnershipCount.withLock { $0 += 1 }
         }

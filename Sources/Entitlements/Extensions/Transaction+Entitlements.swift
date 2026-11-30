@@ -2,7 +2,7 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-import StoreKit
+public import StoreKit
 
 extension Transaction {
     /// Returns all transactions for a typed product identifier.
@@ -59,34 +59,5 @@ extension Transaction {
             return nil
         }
         return transaction
-    }
-}
-
-extension EntitlementAuthority {
-    /// Returns the latest verified transaction for a product identifier.
-    ///
-    /// Forwards to `Transaction.verifiedLatest(for:)`, returning `nil` if no transaction exists or the latest
-    /// transaction is unverified.
-    ///
-    /// - Parameter productIdentifier: The product identifier whose latest verified transaction should be fetched.
-    /// - Returns: The latest verified `Transaction`, or `nil` if no verified transaction exists.
-    public func latestTransaction(
-        for productIdentifier: Entitlement.ProductIdentifier
-    ) async -> Transaction? {
-        await Transaction.verifiedLatest(for: productIdentifier)
-    }
-
-    /// Returns the latest verified transaction for an entitlement's preferred product identifier.
-    ///
-    /// Forwards `entitlement.preferredProductIdentifier` to `latestTransaction(for:)`, returning `nil` if no
-    /// transaction exists or the latest transaction is unverified.
-    ///
-    /// - Parameter entitlement: The entitlement whose preferred product's latest verified transaction should be
-    ///   fetched.
-    /// - Returns: The latest verified `Transaction`, or `nil` if no verified transaction exists.
-    public func latestTransaction(
-        for entitlement: Entitlement
-    ) async -> Transaction? {
-        await latestTransaction(for: entitlement.preferredProductIdentifier)
     }
 }

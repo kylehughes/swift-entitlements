@@ -14,104 +14,39 @@ import Testing
 @MainActor
 @Suite("AppKit Conveniences")
 struct AppKitConvenienceTests {
-    @Test("NSWindow purchases without loaded products report unavailable product names across all overloads")
-    func windowPurchasesWithoutLoadedProductsReportUnavailableProductNames() async {
+    @Test("NSWindow purchases without loaded products throw productUnavailable across all overloads")
+    func windowPurchasesWithoutLoadedProductsThrowUnavailableProductIDs() async {
         let authority = makeAuthority()
         let window = NSWindow()
         let options: Set<Product.PurchaseOption> = [.appAccountToken(UUID())]
 
-        let featureResult: EntitlementPurchaseResult = await authority.purchase(
-            TestFeature.export,
-            confirmIn: window
-        )
-        expectProductUnavailable(featureResult, productName: "Lifetime")
-
-        let featureResultWithOptions: EntitlementPurchaseResult = await authority.purchase(
-            TestFeature.export,
-            confirmIn: window,
-            options: options
-        )
-        expectProductUnavailable(featureResultWithOptions, productName: "Lifetime")
-
-        await expectThrowsProductUnavailable(productName: "Lifetime") {
-            try await authority.purchase(
-                TestFeature.export,
-                confirmIn: window
-            )
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.lifetime.id) {
+            try await authority.purchase(TestFeature.export, confirmIn: window)
         }
-
-        await expectThrowsProductUnavailable(productName: "Lifetime") {
-            try await authority.purchase(
-                TestFeature.export,
-                confirmIn: window,
-                options: options
-            )
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.lifetime.id) {
+            try await authority.purchase(TestFeature.export, confirmIn: window, options: options)
         }
-
-        let entitlementResult: EntitlementPurchaseResult = await authority.purchase(
-            TestEntitlement.pro,
-            confirmIn: window
-        )
-        expectProductUnavailable(entitlementResult, productName: "Pro")
-
-        let entitlementResultWithOptions: EntitlementPurchaseResult = await authority.purchase(
-            TestEntitlement.pro,
-            confirmIn: window,
-            options: options
-        )
-        expectProductUnavailable(entitlementResultWithOptions, productName: "Pro")
-
-        await expectThrowsProductUnavailable(productName: "Pro") {
-            try await authority.purchase(
-                TestEntitlement.pro,
-                confirmIn: window
-            )
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
+            try await authority.purchase(TestEntitlement.pro, confirmIn: window)
         }
-
-        await expectThrowsProductUnavailable(productName: "Pro") {
-            try await authority.purchase(
-                TestEntitlement.pro,
-                confirmIn: window,
-                options: options
-            )
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
+            try await authority.purchase(TestEntitlement.pro, confirmIn: window, options: options)
         }
-
-        let productResult: EntitlementPurchaseResult = await authority.purchase(
-            TestProductIdentifier.yearly,
-            confirmIn: window
-        )
-        expectProductUnavailable(productResult, productName: "com.example.entitlements.yearly")
-
-        let productResultWithOptions: EntitlementPurchaseResult = await authority.purchase(
-            TestProductIdentifier.yearly,
-            confirmIn: window,
-            options: options
-        )
-        expectProductUnavailable(productResultWithOptions, productName: "com.example.entitlements.yearly")
-
-        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
-            try await authority.purchase(
-                TestProductIdentifier.yearly,
-                confirmIn: window
-            )
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
+            try await authority.purchase(TestProductIdentifier.yearly, confirmIn: window)
         }
-
-        await expectThrowsProductUnavailable(productName: "com.example.entitlements.yearly") {
-            try await authority.purchase(
-                TestProductIdentifier.yearly,
-                confirmIn: window,
-                options: options
-            )
+        await expectThrowsProductUnavailable(productID: TestProductIdentifier.yearly.id) {
+            try await authority.purchase(TestProductIdentifier.yearly, confirmIn: window, options: options)
         }
     }
 
-    @Test("Alert factory formats product-unavailable errors with localized title, message, and OK button")
+    @Test("Alert factory formats product-unavailable errors with AppKit's default dismiss button")
     func alertFactoryFormatsProductUnavailableErrors() {
-        let alert = NSAlert.purchaseError(.productUnavailable(productName: "Pro"))
+        let alert = NSAlert.purchaseError(.productUnavailable(productID: TestProductIdentifier.yearly.id))
 
         #expect(alert.alertStyle == .warning)
         #expect(alert.messageText == "Product Unavailable")
-        #expect(alert.informativeText == "Pro is not available for purchase right now. Try again in a moment.")
+        #expect(alert.informativeText == "This purchase isn't available right now. Try again in a moment.")
         #expect(alert.buttons.count == 1)
         #expect(alert.buttons.first?.title == "OK")
     }
@@ -119,10 +54,10 @@ struct AppKitConvenienceTests {
     @Test("Alert factory formats StoreKit purchase and general errors using LocalizedError fields")
     func alertFactoryFormatsStoreKitErrors() {
         let errors: [EntitlementPurchaseError] = [
-            .storeKit(.purchase(.productUnavailable)),
-            .storeKit(.purchase(.purchaseNotAllowed)),
-            .storeKit(.store(.unknown)),
-            .storeKit(.store(.networkError(URLError(.notConnectedToInternet)))),
+            .purchase(.productUnavailable),
+            .purchase(.purchaseNotAllowed),
+            .storeKit(.unknown),
+            .storeKit(.networkError(URLError(.notConnectedToInternet))),
         ]
 
         for error in errors {
@@ -158,21 +93,6 @@ struct AppKitConvenienceTests {
         #expect(alert.buttons.first?.title == "OK")
     }
 
-    @Test("Alert factory for purchase results hides successes and builds alerts for failures")
-    func alertFactoryForPurchaseResultsHidesSuccessesAndBuildsFailures() throws {
-        #expect(NSAlert.purchaseError(for: .success(.pending)) == nil)
-        #expect(NSAlert.purchaseError(for: .success(.userCancelled)) == nil)
-
-        let alert = try #require(
-            NSAlert.purchaseError(for: .failure(.productUnavailable(productName: "Lifetime")))
-        )
-        #expect(alert.alertStyle == .warning)
-        #expect(alert.messageText == "Product Unavailable")
-        #expect(alert.informativeText == "Lifetime is not available for purchase right now. Try again in a moment.")
-        #expect(alert.buttons.count == 1)
-        #expect(alert.buttons.first?.title == "OK")
-    }
-
     @Test("Typed NSViewController refund request helper compiles with expected signature")
     func viewControllerRefundRequestHelperCompiles() {
         let verifyRefundRequest: @MainActor (
@@ -184,7 +104,7 @@ struct AppKitConvenienceTests {
         _ = verifyRefundRequest
     }
 
-    @Test("Offer-code redemption sheet helper compiles for NSWindow on macOS 27+")
+    @Test("Offer-code redemption sheet helper compiles for NSWindow on macOS 27+ and is discardable")
     func offerCodeRedeemSheetHelperCompilesForWindow() {
         if #available(macOS 27.0, *) {
             let verifyOfferCode: @MainActor (
@@ -192,7 +112,7 @@ struct AppKitConvenienceTests {
                 NSWindow,
                 Set<RedeemOption>
             ) async throws -> VerificationResult<Transaction> = { authority, window, options in
-                _ = try await authority.presentOfferCodeRedeemSheet(from: window)
+                try await authority.presentOfferCodeRedeemSheet(from: window)
                 return try await authority.presentOfferCodeRedeemSheet(from: window, options: options)
             }
             _ = verifyOfferCode

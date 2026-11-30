@@ -17,7 +17,7 @@ struct EntitlementAuthorityFinishingTests {
         let checkpoint = TestSignal()
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
@@ -34,14 +34,14 @@ struct EntitlementAuthorityFinishingTests {
 
         #expect(await inFlight.value.count == 1)
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
     }
 
     @Test("A delivered purchase finishes exactly once, after its access is published")
     func deliveredPurchaseFinishesOnceAfterPublishing() async {
         var finishCount = 0
         var finishSawAccess = false
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let purchase = TransactionFixture(onFinish: {
             finishCount += 1
             finishSawAccess = authority.has(.pro)
@@ -65,7 +65,7 @@ struct EntitlementAuthorityFinishingTests {
         let checkpoint = TestSignal()
         var finishCount = 0
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
         let update = TransactionFixture(
@@ -94,7 +94,7 @@ struct EntitlementAuthorityFinishingTests {
         let checkpoint = TestSignal()
         var finishCount = 0
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
         let update = TransactionFixture(
@@ -127,7 +127,7 @@ struct EntitlementAuthorityFinishingTests {
     @Test("A past-expiry subscription update stays unfinished when reconciliation cannot verify its product")
     func pastExpiryUpdateStaysUnfinishedWhenItsProductIsUnverified() async {
         var finishCount = 0
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let update = TransactionFixture(
             expirationDate: .now.addingTimeInterval(-60),
             id: 7,
@@ -147,7 +147,7 @@ struct EntitlementAuthorityFinishingTests {
     @Test("A lapsed subscription update is finished once a committed reconciliation omits it")
     func lapsedSubscriptionUpdateIsFinishedByCommittedReconciliation() async {
         var finishCount = 0
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let update = TransactionFixture(
             expirationDate: .now.addingTimeInterval(-60),
             id: 7,
@@ -170,7 +170,7 @@ struct EntitlementAuthorityFinishingTests {
     @Test("A past-expiry subscription update finishes once reconciliation verifies the same transaction")
     func pastExpiryUpdateFinishesAfterConfirmation() async {
         var eventFinishCount = 0
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let expiration = Date.now.addingTimeInterval(-60)
         let update = TransactionFixture(
             expirationDate: expiration,
@@ -196,7 +196,7 @@ struct EntitlementAuthorityFinishingTests {
     @Test("A past-expiry subscription update is finished when reconciliation settles access through another purchase")
     func pastExpiryUpdateIsFinishedWhenAnotherPurchaseGrants() async {
         var finishCount = 0
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         let update = TransactionFixture(
             expirationDate: .now.addingTimeInterval(-60),
             id: 7,
@@ -214,7 +214,7 @@ struct EntitlementAuthorityFinishingTests {
         }
 
         #expect(authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
         #expect(finishCount == 1)
     }
 
@@ -247,7 +247,7 @@ struct EntitlementAuthorityFinishingTests {
     func refundWithCancelledReconciliationWithdrawsAccess() async {
         let checkpoint = TestSignal()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
         let lifetime = TransactionFixture(productID: TestProductIdentifier.lifetime.id)
@@ -274,7 +274,7 @@ struct EntitlementAuthorityFinishingTests {
         let checkpoint = TestSignal()
         var finishCount = 0
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             logDebug: { if $0.contains("transaction-checkpoint") { checkpoint.signal() } }
         ))
         let purchase = TransactionFixture(onFinish: { finishCount += 1 })
@@ -322,21 +322,21 @@ struct EntitlementAuthorityFinishingTests {
 
     @Test("Observers of access and purchase state never see a mixed snapshot")
     func observerNeverSeesMixedAccessSnapshot() async throws {
-        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: .inProgress))
+        let authority = EntitlementAuthority(configuration: makeConfiguration(cachedEntitlements: nil))
         var observedFromAccess: (hasAccess: Bool, hasPurchased: Bool)?
         var observedFromPurchase: (hasAccess: Bool, hasPurchased: Bool)?
         withObservationTracking {
             _ = authority.has(.pro)
         } onChange: {
             MainActor.assumeIsolated {
-                observedFromAccess = (authority.has(.pro), authority.hasPurchased(.yearly))
+                observedFromAccess = (authority.has(.pro), authority.hasActivePurchase(of:.yearly))
             }
         }
         withObservationTracking {
-            _ = authority.hasPurchased(.yearly)
+            _ = authority.hasActivePurchase(of:.yearly)
         } onChange: {
             MainActor.assumeIsolated {
-                observedFromPurchase = (authority.has(.pro), authority.hasPurchased(.yearly))
+                observedFromPurchase = (authority.has(.pro), authority.hasActivePurchase(of:.yearly))
             }
         }
 
@@ -349,7 +349,7 @@ struct EntitlementAuthorityFinishingTests {
         #expect(accessSnapshot.hasAccess == accessSnapshot.hasPurchased)
         #expect(purchaseSnapshot.hasAccess == purchaseSnapshot.hasPurchased)
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
+        #expect(authority.hasActivePurchase(of:.yearly))
     }
 
     @Test("Stopping from the startup log leaves no transaction or status observation running")
@@ -398,31 +398,11 @@ struct EntitlementAuthorityFinishingTests {
         #expect(!authority.has(.pro))
     }
 
-    @Test("Cancelling a state observation releases its update's captures")
-    func cancellingObservationReleasesCaptures() {
-        let authority = makeAuthority()
-        var owner: ObservationOwner? = ObservationOwner()
-        weak let weakOwner = owner
-        let observation = authority.observeState { [owner] _ in
-            owner?.observedCount += 1
-        }
-
-        #expect(owner?.observedCount == 1)
-        owner = nil
-        #expect(weakOwner != nil)
-
-        observation.cancel()
-        #expect(weakOwner == nil)
-        withExtendedLifetime(observation) {}
-    }
-
     @Test("Configurations accept a non-renewing subscription cutoff")
     func configurationsAcceptNonRenewingSubscriptionCutoff() {
         let cutoff: @Sendable (Transaction) -> Date? = { $0.purchaseDate.addingTimeInterval(30 * 24 * 60 * 60) }
 
-        _ = EntitlementAuthorityConfiguration<TestEntitlement>(
-            loadCachedEntitlements: { .inProgress },
-            storeCachedEntitlements: { _ in },
+        _ = EntitlementAuthorityConfiguration<TestEntitlement>.ephemeral(
             nonRenewingSubscriptionExpirationDate: cutoff
         )
         _ = EntitlementAuthorityConfiguration<TestEntitlement>.cached(

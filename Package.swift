@@ -1,9 +1,16 @@
-// swift-tools-version: 6.3
+// swift-tools-version: 6.4
 
 import PackageDescription
 
+let swiftSettings: [SwiftSetting] = [
+    .treatAllWarnings(as: .error),
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+    .enableUpcomingFeature("ExistentialAny"),
+]
+
 let package = Package(
-    name: "Entitlements",
+    name: "swift-entitlements",
     defaultLocalization: "en",
     platforms: [.iOS(.v26), .macOS(.v26), .tvOS(.v26), .watchOS(.v26), .visionOS(.v26)],
     products: [
@@ -16,20 +23,22 @@ let package = Package(
     targets: [
         .target(
             name: "Entitlements",
-            dependencies: [.product(name: "AsyncResult", package: "swift-async-result")]
+            dependencies: [.product(name: "AsyncResult", package: "swift-async-result")],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "EntitlementsUI",
             dependencies: [.target(name: "Entitlements")],
-            resources: [.process("Resources/Localizable.xcstrings")]
+            resources: [.process("Resources/Localizable.xcstrings")],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "EntitlementsTests",
             dependencies: [
                 .target(name: "Entitlements"),
                 .target(name: "EntitlementsUI"),
-                .product(name: "AsyncResult", package: "swift-async-result"),
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
     ]
 )

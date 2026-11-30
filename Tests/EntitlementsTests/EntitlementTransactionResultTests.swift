@@ -279,9 +279,9 @@ struct EntitlementTransactionResultTests {
         }
 
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.monthly))
+        #expect(authority.hasActivePurchase(of:.monthly))
         #expect(activeFinishTasks.count == 1)
         #expect(activeFinishCount == 1)
-        #expect(recorder.values.last?.completedEntitlements == [.pro])
+        #expect(recorder.values.last == [.pro])
     }
 }

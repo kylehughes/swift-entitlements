@@ -16,7 +16,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         let liveWaiting = TestSignal()
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(
-            configuration: makeConfiguration(cachedEntitlements: .inProgress, recorder: recorder),
+            configuration: makeConfiguration(cachedEntitlements: nil, recorder: recorder),
             store: makeStoreBoundary()
         )
         let monthly = TransactionFixture(id: 1, productID: TestProductIdentifier.monthly.id)
@@ -27,7 +27,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         )
         await authority.processCurrentEntitlements(transactionResults([.verified(monthly, mappedTo: .pro)]))
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
 
         var refundMonthly = monthly
         refundMonthly.revocationDate = Date(timeIntervalSince1970: 150)
@@ -49,7 +49,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         await cancelledRefresh.value
 
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
 
         liveStream.yield(.verified(yearly, mappedTo: .pro))
         liveStream.finish()
@@ -58,9 +58,9 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         }
 
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
-        #expect(!authority.hasPurchased(.monthly))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(authority.hasActivePurchase(of:.yearly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
+        #expect(recorder.values == [[.pro]])
     }
 
     @Test("Cancelling an older superseded pass does not publish a newer live pass's deferred withdrawal")
@@ -69,7 +69,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         let newerWaiting = TestSignal()
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder
         ))
         let monthly = TransactionFixture(id: 1, productID: TestProductIdentifier.monthly.id)
@@ -104,7 +104,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         olderStream.finish()
         #expect(await olderPass.value.isEmpty)
         #expect(authority.has(.pro))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(recorder.values == [[.pro]])
 
         newerStream.yield(.verified(yearly, mappedTo: .pro))
         newerStream.finish()
@@ -113,9 +113,9 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         }
 
         #expect(authority.has(.pro))
-        #expect(authority.hasPurchased(.yearly))
-        #expect(!authority.hasPurchased(.monthly))
-        #expect(recorder.values.map(\.completedEntitlements) == [[.pro]])
+        #expect(authority.hasActivePurchase(of:.yearly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
+        #expect(recorder.values == [[.pro]])
     }
 
     @Test(
@@ -127,7 +127,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         let policy = DynamicPolicy(isEnabled: true)
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder,
             shouldLoadCurrentEntitlementsFromStoreKit: { policy.isEnabled }
         ))
@@ -180,12 +180,12 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         }
 
         #expect(!authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
+        #expect(!authority.hasActivePurchase(of:.monthly))
         if kind == .grantingPreserve {
             #expect(authority.has(.lifetime))
-            #expect(recorder.values.last?.completedEntitlements == [.lifetime])
+            #expect(recorder.values.last == [.lifetime])
         } else {
-            #expect(recorder.values.last?.completedEntitlements == [])
+            #expect(recorder.values.last == [])
         }
 
         liveStream.finish()
@@ -199,7 +199,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
     func alreadyCancelledWithdrawalEventPublishesWithdrawal() async {
         let recorder = EntitlementStateRecorder()
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             recorder: recorder
         ))
         let monthly = TransactionFixture(id: 1, productID: TestProductIdentifier.monthly.id)
@@ -220,8 +220,8 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         }
 
         #expect(!authority.has(.pro))
-        #expect(!authority.hasPurchased(.monthly))
-        #expect(recorder.values.last?.completedEntitlements == [])
+        #expect(!authority.hasActivePurchase(of:.monthly))
+        #expect(recorder.values.last == [])
     }
 
     @Test(
@@ -231,7 +231,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
     func redeliveredPastExpiryUpdateStaysUnfinishedUntilSettled(settlesAsGrace: Bool) async throws {
         let policy = DynamicPolicy(isEnabled: false)
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             shouldLoadCurrentEntitlementsFromStoreKit: { policy.isEnabled }
         ))
         let initial = TransactionFixture(
@@ -351,7 +351,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
     @Test("A distinct past-expiry transaction with the same purchase date does not reuse another transaction's confirmation hold")
     func distinctPastExpiryTransactionWithTiedPurchaseDateFinishesNormally() async {
         let authority = EntitlementAuthority(configuration: makeConfiguration(
-            cachedEntitlements: .inProgress,
+            cachedEntitlements: nil,
             shouldLoadCurrentEntitlementsFromStoreKit: { false }
         ))
         let initial = TransactionFixture(

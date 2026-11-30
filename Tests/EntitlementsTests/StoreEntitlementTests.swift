@@ -2,19 +2,16 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
+import Entitlements
 import Testing
 
 @Suite("Store Entitlement")
 struct StoreEntitlementTests {
-    @Test("Entitlements expose identity, purchase preference, and title")
-    func entitlementsExposeDisplayAndPurchaseMetadata() {
-        #expect(TestEntitlement.pro.id == .pro)
+    @Test("Entitlements expose purchase preference without requiring Codable, Identifiable, or title")
+    func entitlementsExposePurchasePreference() {
         #expect(TestEntitlement.pro.preferredProductIdentifier == .yearly)
-        #expect(TestEntitlement.pro.title == "Pro")
-
-        #expect(TestEntitlement.lifetime.id == .lifetime)
         #expect(TestEntitlement.lifetime.preferredProductIdentifier == .lifetime)
-        #expect(TestEntitlement.lifetime.title == "Lifetime")
+        #expect(EmptyEntitlement.placeholder.preferredProductIdentifier == .unused)
     }
 
     @Test("Product identifiers expose every StoreKit identifier")
@@ -29,5 +26,6 @@ struct StoreEntitlementTests {
     @Test("Raw product identifiers expose their raw value as id through protocol defaults")
     func rawProductIdentifiersUseProtocolDefaults() {
         #expect(TestProductIdentifier.yearly.id == "com.example.entitlements.yearly")
+        #expect(TestProductIdentifier(rawValue: "com.example.entitlements.yearly") == .yearly)
     }
 }

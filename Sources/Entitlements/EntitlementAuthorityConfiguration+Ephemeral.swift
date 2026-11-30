@@ -2,7 +2,9 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-import StoreKit
+import AsyncResult
+public import Foundation
+public import StoreKit
 
 extension EntitlementAuthorityConfiguration {
     /// Creates an ephemeral configuration that stores no cached entitlements.
@@ -17,11 +19,11 @@ extension EntitlementAuthorityConfiguration {
     /// - Parameter logDebug: The closure that records debug-level diagnostic messages synchronously on the main actor.
     ///   Defaults to ignoring messages.
     /// - Parameter syncPurchasesWithAppStore: The closure that asks the App Store to sync purchases during
-    ///   `syncPurchases()` and `restorePurchases()`. Defaults to calling `AppStore.sync()`.
+    ///   `restorePurchases()`. Defaults to calling `AppStore.sync()`.
     /// - Parameter nonRenewingSubscriptionExpirationDate: The closure that returns when a verified, mapped
     ///   non-renewing subscription transaction stops granting access, or `nil` to leave an otherwise active purchase
     ///   undelivered and unfinished (revoked or upgraded transactions still settle and are scheduled to finish).
-    ///   Defaults to `{ _ in nil }`, so apps that sell non-renewing subscriptions must supply this closure. It is
+    ///   Defaults to `{ _ in nil }`, so apps selling non-renewing subscriptions must supply this closure. It is
     ///   synchronous and may run off the main actor.
     public static func ephemeral(
         shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
@@ -37,15 +39,5 @@ extension EntitlementAuthorityConfiguration {
             syncPurchasesWithAppStore: syncPurchasesWithAppStore,
             nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate
         )
-    }
-}
-
-extension EntitlementAuthority {
-    /// Creates an authority with an ephemeral configuration that does not persist cached entitlements.
-    ///
-    /// Entitlements and products both start as `.inProgress`, no cached state is written, and StoreKit observation
-    /// does not start until `start()` is called.
-    public convenience init() {
-        self.init(configuration: .ephemeral())
     }
 }
