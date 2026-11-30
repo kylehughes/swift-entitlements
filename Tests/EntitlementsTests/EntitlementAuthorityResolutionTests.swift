@@ -3,8 +3,8 @@
 //
 
 import Entitlements
-import StoreKit
 import Foundation
+import StoreKit
 import Testing
 
 @MainActor
@@ -24,7 +24,7 @@ struct EntitlementAuthorityResolutionTests {
         let granted = authority.resolve(transaction, mappedTo: TestEntitlement.pro)
 
         #expect(granted == .pro)
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
     }
 
     @Test("Resolving a mapped, unrevoked transaction adds the entitlement to existing entitlements")
@@ -36,7 +36,7 @@ struct EntitlementAuthorityResolutionTests {
         let granted = authority.resolve(TransactionFixture(), mappedTo: TestEntitlement.pro)
 
         #expect(granted == .pro)
-        #expect(authority.entitlements.completedEntitlements == [.lifetime, .pro])
+        #expect(authority.entitlements.value == [.lifetime, .pro])
     }
 
     @Test("Resolving an unmapped transaction is a no-op from an in-progress state and does not finish")
@@ -76,7 +76,7 @@ struct EntitlementAuthorityResolutionTests {
         )
 
         #expect(finishTasks.isEmpty)
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
 
         #expect(counter.count == 0)
     }
@@ -92,7 +92,7 @@ struct EntitlementAuthorityResolutionTests {
         )
 
         #expect(finishTasks.isEmpty)
-        #expect(authority.entitlements.completedEntitlements == [])
+        #expect(authority.entitlements.value == [])
 
         #expect(counter.count == 0)
     }
@@ -130,7 +130,7 @@ struct EntitlementAuthorityResolutionTests {
         let granted = authority.resolve(transaction, mappedTo: TestEntitlement.pro)
 
         #expect(granted == nil)
-        #expect(authority.entitlements.completedEntitlements == [])
+        #expect(authority.entitlements.value == [])
     }
 
     @Test("Resolving an upgraded transaction leaves entitlements unchanged, returns no entitlement, and finishes")
@@ -146,7 +146,7 @@ struct EntitlementAuthorityResolutionTests {
         )
 
         #expect(granted == nil)
-        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.entitlements.value == [.lifetime])
 
         #expect(await counter.finished.wait())
         #expect(counter.count == 1)
@@ -169,7 +169,7 @@ struct EntitlementAuthorityResolutionTests {
         )
 
         #expect(granted == nil)
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
 
         #expect(await counter.finished.wait())
         #expect(counter.count == 1)
@@ -223,7 +223,7 @@ struct EntitlementAuthorityResolutionTests {
 
         authority.resolveUnverified(error: TestFailure())
 
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
     }
 
     @Test("Settling prunes entitlements missing from the granted set")
@@ -234,7 +234,7 @@ struct EntitlementAuthorityResolutionTests {
             .verified(TransactionFixture(), mappedTo: .pro),
         ]))
 
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
     }
 
     @Test("Settling with an empty pass clears entitlements")
@@ -243,7 +243,7 @@ struct EntitlementAuthorityResolutionTests {
 
         await authority.processCurrentEntitlements(transactionResults([]))
 
-        #expect(authority.entitlements.completedEntitlements == [])
+        #expect(authority.entitlements.value == [])
     }
 
     @Test("Settling preserves previously held entitlements whose transactions failed verification")
@@ -255,7 +255,7 @@ struct EntitlementAuthorityResolutionTests {
             .unverified(TransactionFixture(), mappedTo: .pro, error: TestFailure()),
         ]))
 
-        #expect(authority.entitlements.completedEntitlements == [.lifetime, .pro])
+        #expect(authority.entitlements.value == [.lifetime, .pro])
     }
 
     @Test("Settling does not resurrect unverified entitlements that were not previously held")
@@ -266,7 +266,7 @@ struct EntitlementAuthorityResolutionTests {
             .unverified(TransactionFixture(), mappedTo: .pro, error: TestFailure()),
         ]))
 
-        #expect(authority.entitlements.completedEntitlements == [])
+        #expect(authority.entitlements.value == [])
     }
 
     @Test("Settling adopts the granted set from an in-progress state")
@@ -277,7 +277,7 @@ struct EntitlementAuthorityResolutionTests {
             .verified(TransactionFixture(), mappedTo: .pro),
         ]))
 
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
     }
 }
 

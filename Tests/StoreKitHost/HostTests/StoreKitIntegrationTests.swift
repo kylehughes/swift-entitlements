@@ -364,6 +364,7 @@ struct StoreKitIntegrationTests {
             let grantWaiter = ObservationWaiter(authority: authority) {
                 $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
             }
+            try #require(await grantWaiter.waitUntilAttached())
             try session.approveAskToBuyTransaction(identifier: pending.identifier)
             try #require(await grantWaiter.wait())
             let verification = try #require(await StoreKit.Transaction.latest(for: productID))
@@ -375,6 +376,7 @@ struct StoreKitIntegrationTests {
             let refundWaiter = ObservationWaiter(authority: authority) {
                 !$0.has(.lifetime) && !$0.hasActivePurchase(of: .lifetime)
             }
+            try #require(await refundWaiter.waitUntilAttached())
             try session.refundTransaction(identifier: UInt(transaction.id))
 
             try #require(await refundWaiter.wait())
@@ -447,6 +449,7 @@ struct StoreKitIntegrationTests {
             let expiryWaiter = ObservationWaiter(authority: authority) {
                 !$0.has(.pro) && !$0.hasActivePurchase(of: .monthly)
             }
+            try #require(await expiryWaiter.waitUntilAttached())
             try session.expireSubscription(productIdentifier: productID)
 
             try #require(await waitForStoreEntitlement(productID, present: false))
@@ -594,6 +597,7 @@ struct StoreKitIntegrationTests {
             let confirmedWaiter = ObservationWaiter(authority: cachedAuthority) {
                 $0.hasConfirmedEntitlements
             }
+            try #require(await confirmedWaiter.waitUntilAttached())
             await cachedAuthority.refreshEntitlements()
             try #require(await confirmedWaiter.wait())
             #expect(cachedAuthority.hasConfirmedEntitlements)
@@ -952,6 +956,7 @@ struct StoreKitIntegrationTests {
             let refundWaiter = ObservationWaiter(authority: defaultAuthority) {
                 $0.value(for: HostQuotaCapability.exportLimit) == 1_000
             }
+            try #require(await refundWaiter.waitUntilAttached())
             try session.refundTransaction(identifier: UInt(lifetimeTransaction.id))
             try #require(await waitForStoreEntitlement(lifetimeTransaction.productID, present: false))
             await defaultAuthority.refreshEntitlements()
@@ -996,6 +1001,7 @@ struct StoreKitIntegrationTests {
             let subscribedStatusWaiter = ObservationWaiter(authority: authority) {
                 $0.subscriptionStatus(for: HostProductIdentifier.monthly) != nil
             }
+            try #require(await subscribedStatusWaiter.waitUntilAttached())
             let purchaseResult = try await purchase(HostProductIdentifier.monthly, with: authority)
             let transaction = try await requireVerifiedAndFinished(
                 purchaseResult,
@@ -1017,6 +1023,7 @@ struct StoreKitIntegrationTests {
             let autoRenewOffWaiter = ObservationWaiter(authority: authority) {
                 $0.subscriptionStatus(for: HostProductIdentifier.monthly)?.renewalInfo?.willAutoRenew == false
             }
+            try #require(await autoRenewOffWaiter.waitUntilAttached())
             try session.disableAutoRenewForTransaction(identifier: UInt(transaction.id))
             try #require(await autoRenewOffWaiter.wait())
             let updatedStatus = try #require(authority.subscriptionStatus(for: HostProductIdentifier.monthly))
@@ -1222,6 +1229,7 @@ final class AuthorityReference<Entitlement: StoreEntitlement> {
 
 @MainActor
 final class ObservationWaiter<Entitlement: StoreEntitlement> {
+    private let attached = HostSignal()
     private var continuation: CheckedContinuation<Bool, Never>?
     private var observationTask: Task<Void, Never>?
     private var result: Bool?
@@ -1233,9 +1241,11 @@ final class ObservationWaiter<Entitlement: StoreEntitlement> {
     ) {
         if predicate(authority) {
             result = true
+            attached.signal()
             return
         }
         observationTask = Task { @MainActor [weak self, weak authority] in
+            var sawInitial = false
             for await matched in Observations({
                 guard let authority else {
                     return false
@@ -1244,6 +1254,10 @@ final class ObservationWaiter<Entitlement: StoreEntitlement> {
             }) {
                 guard let self, !Task.isCancelled else {
                     return
+                }
+                if !sawInitial {
+                    sawInitial = true
+                    attached.signal()
                 }
                 if matched {
                     resolve(matched: true)
@@ -1256,6 +1270,18 @@ final class ObservationWaiter<Entitlement: StoreEntitlement> {
     isolated deinit {
         timeoutTask?.cancel()
         observationTask?.cancel()
+    }
+
+    func waitUntilAttached(timeout: Duration = .seconds(30)) async -> Bool {
+        await attached.wait(timeout: timeout)
+    }
+
+    func cancel() async {
+        resolve(matched: false)
+        if let task = observationTask {
+            observationTask = nil
+            await task.value
+        }
     }
 
     func wait(timeout: Duration = .seconds(30)) async -> Bool {

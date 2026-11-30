@@ -16,25 +16,6 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
     /// source as well as any already-held unattributed cached entitlement it maps to.
     case unverified(any EntitlementTransaction, mappedTo: Entitlement?, error: any Error)
 
-    /// Maps a StoreKit verification result, applying the app's cutoff to verified, mapped non-renewing subscriptions.
-    ///
-    /// Unverified transactions, unmapped transactions, and other product types do not invoke
-    /// `nonRenewingSubscriptionExpirationDate`.
-    ///
-    /// - Parameter result: The StoreKit verification result to map.
-    /// - Parameter nonRenewingSubscriptionExpirationDate: The app's cutoff calculation for verified, mapped
-    ///   non-renewing subscriptions.
-    init(
-        _ result: VerificationResult<Transaction>,
-        nonRenewingSubscriptionExpirationDate: @Sendable (Transaction) -> Date?
-    ) {
-        self.init(
-            result,
-            nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate,
-            mapEntitlement: Entitlement.init(transaction:)
-        )
-    }
-
     /// Maps a verification result over an entitlement transaction, applying the cutoff to verified, mapped
     /// non-renewing subscriptions.
     ///
@@ -65,6 +46,25 @@ package enum EntitlementTransactionResult<Entitlement>: Sendable where Entitleme
         case let .unverified(transaction, error):
             self = .unverified(transaction, mappedTo: mapEntitlement(transaction), error: error)
         }
+    }
+
+    /// Maps a StoreKit verification result, applying the app's cutoff to verified, mapped non-renewing subscriptions.
+    ///
+    /// Unverified transactions, unmapped transactions, and other product types do not invoke
+    /// `nonRenewingSubscriptionExpirationDate`.
+    ///
+    /// - Parameter result: The StoreKit verification result to map.
+    /// - Parameter nonRenewingSubscriptionExpirationDate: The app's cutoff calculation for verified, mapped
+    ///   non-renewing subscriptions.
+    init(
+        _ result: VerificationResult<Transaction>,
+        nonRenewingSubscriptionExpirationDate: @Sendable (Transaction) -> Date?
+    ) {
+        self.init(
+            result,
+            nonRenewingSubscriptionExpirationDate: nonRenewingSubscriptionExpirationDate,
+            mapEntitlement: Entitlement.init(transaction:)
+        )
     }
 
     private static func normalized<Base: EntitlementTransaction>(

@@ -150,7 +150,7 @@ SwiftUI's `PurchaseAction` overloads, `ProductView(for:)`, `StoreView(for:)`, `S
 
 - `View.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)` compiles for iOS, iPadOS, Mac Catalyst, and visionOS, and is unavailable on native macOS, tvOS, and watchOS. Because macOS 26 does not display StoreKit's manage-subscriptions sheet in Mac Catalyst or in iOS apps running on Mac (`ProcessInfo.processInfo.isiOSAppOnMac`), hide that control there.
 - UIKit purchase and alert helpers (`EntitlementAuthority.purchase(_:confirmIn:options:)` for `UIViewController` and `some UIScene`, `UIAlertController.purchaseError(_:onDismiss:)`, and `UIViewController.presentPurchaseError(_:animated:onDismiss:)`) compile for iOS, iPadOS, Mac Catalyst, tvOS, and visionOS 26.0+.
-- `AppStore.showManageSubscriptions(in:subscriptionGroupID:)` compiles for iOS, iPadOS, Mac Catalyst, and visionOS 26.0+ (unavailable on native macOS, tvOS, and watchOS).
+- `AppStore.showManageSubscriptions(in:subscriptionGroupID:)` compiles for iOS, iPadOS, Mac Catalyst, and visionOS 26.0+ (unavailable on native macOS, tvOS, and watchOS); hide that control in Mac Catalyst and when `ProcessInfo.processInfo.isiOSAppOnMac` is `true` for the same macOS 26 reason.
 - AppKit helpers (`EntitlementAuthority.purchase(_:confirmIn:options:)` for `NSWindow`, and `NSAlert.purchaseError(_:)`) compile for native macOS 26.0+.
 - `Transaction.beginRefundRequest(for:in:)` takes a `UIWindowScene` on iOS, iPadOS, Mac Catalyst, and visionOS, and an `NSViewController` on native macOS (unavailable on tvOS and watchOS).
 - `View.offerCodeRedemption(options:isPresented:with:onCompletion:)`, `View.offerCodeRedemption(options:isPresented:for:onCompletion:)`, and `EntitlementAuthority.presentOfferCodeRedeemSheet(from:options:)` (taking a `UIViewController` on iOS, iPadOS, Mac Catalyst, and visionOS, or an `NSWindow` on native macOS) require OS 27.0+ and are unavailable on tvOS and watchOS. All process the redeemed `VerificationResult<Transaction>` through `EntitlementAuthority.process(_:)`.
@@ -247,7 +247,7 @@ In SwiftUI, `@EntitledCapability(WorkspaceLimit()) private var workspaceLimit` r
 
 `EntitlementAuthority` is a `@MainActor`, `@Observable` class exposing:
 
-- `entitlements` (`AsyncResult<Set<Entitlement>, Never>`, loaded synchronously from `loadCachedEntitlements`), where `.inProgress` evaluates as not entitled.
+- `entitlements` (`AsyncResult<Set<Entitlement>, Never>`, loaded synchronously from your `.cached(loadEntitlements:storeEntitlements:)` `loadEntitlements` closure, or starting `.inProgress` under `.ephemeral(...)`), where `.inProgress` evaluates as not entitled.
 - `hasConfirmedEntitlements`, starting `false` (even when cached entitlements were loaded) and flipping to `true` only once a StoreKit reconciliation commits a completed snapshot, tracked independently from `entitlements` without triggering cache writes.
 - `products` (`AsyncResult<[Product], any Error>`, starting `.inProgress`), `isStarted`, and in-flight purchase state (`isPurchasing`, `isPurchasing(_:)` for a product identifier, entitlement, or feature, tracked on its own Observation key path for purchases routed through `EntitlementsUI`'s `PurchaseAction` and `EntitlementAuthority.purchase(_:confirmIn:options:)` helpers).
 - `subscriptionStatuses` and `subscriptionStatus(for:)` (by product identifier or entitlement), returning `EntitlementSubscriptionStatus` snapshots seeded at launch from `Product.SubscriptionInfo.Status.all` and kept current from `Product.SubscriptionInfo.Status.updates`. Each snapshot exposes `entitlement`, `state`, `ownershipType`, `subscriptionGroupID`, `productIdentifier`, nested `renewalInfo: RenewalInfo?` (`willAutoRenew`, `autoRenewPreferenceProductID`, typed `autoRenewPreference`, `renewalDate`, `gracePeriodExpirationDate`, `isInBillingRetry`, `expirationReason`), `isInBillingGracePeriod`, and `isPendingRenewalChange`. Snapshots are tracked per subscription group and ownership type so in-group plan changes supersede the previous product while separate groups and personal vs. Family Sharing subscriptions coexist independently.
@@ -311,7 +311,7 @@ Install one matching `EntitlementAuthority` in the environment above any view re
 
 - Use `.entitlementAuthority(authority)` when SwiftUI owns lifecycle. It counts mounted views sharing an authority so multi-window scenes start it on the first mount and stop it on the last unmount, and cancels a scheduled startup if all mounts disappear before startup runs. Replacing the authority on a visible view unmounts the old authority before mounting the new one without resetting content identity.
 - Use `.environment(authority)` when an app delegate, scene controller, or root model calls `start()` and `stop()`.
-- In `#Preview` blocks (which compile under `#if DEBUG`), pass an inert preview authority directly through `.entitlementAuthority(.preview(entitlements: [.pro]))` — StoreKit observation never starts.
+- In `#Preview` blocks wrapped in `#if DEBUG` (because `#Preview` bodies compile in Release builds), pass an inert preview authority directly through `.entitlementAuthority(.preview(entitlements: [.pro]))` — lifecycle, refresh, restore, and transaction processing are no-ops and never contact StoreKit.
 
 Read features with `@EntitledFeature(AppFeature.export)`, entitlements with `@Entitled(AppEntitlement.pro)`, and valued capabilities with `@EntitledCapability(WorkspaceLimit())`. Check access with `export.isEntitled` (or `export.isEntitled(given:)` when the feature declares an `AlternativeCondition`); `@EntitledCapability` projects `Capability.Value` directly.
 
@@ -494,7 +494,7 @@ Collection and table cells re-track authority reads automatically across reuse i
 
 For system subscription, refund, and offer-code sheets:
 
-- `AppStore.showManageSubscriptions(in:subscriptionGroupID:)` accepts any `StoreSubscriptionGroupIdentifier` on a `UIWindowScene` on iOS, iPadOS, Mac Catalyst, and visionOS 26.0+ (omit or hide that control when `ProcessInfo.processInfo.isiOSAppOnMac` is `true`).
+- `AppStore.showManageSubscriptions(in:subscriptionGroupID:)` accepts any `StoreSubscriptionGroupIdentifier` on a `UIWindowScene` on iOS, iPadOS, Mac Catalyst, and visionOS 26.0+ (omit or hide that control in Mac Catalyst or when `ProcessInfo.processInfo.isiOSAppOnMac` is `true`).
 - `Transaction.beginRefundRequest(for:in:)` presents StoreKit's refund sheet for a typed product identifier in a `UIWindowScene` on iOS, iPadOS, Mac Catalyst, and visionOS 26.0+.
 - `entitlementAuthority.presentOfferCodeRedeemSheet(from:options:)` presents StoreKit's offer-code sheet from a `UIViewController` on iOS, iPadOS, Mac Catalyst, and visionOS 27.0+ and awaits `process(_:)` before returning.
 
@@ -510,6 +510,7 @@ cell.configurationUpdateHandler = { cell, state in
 }
 
 if !ProcessInfo.processInfo.isiOSAppOnMac,
+   !ProcessInfo.processInfo.isMacCatalystApp,
    let windowScene = viewIfLoaded?.window?.windowScene
 {
     Task { @MainActor in
@@ -605,7 +606,7 @@ Symbol comments in `Sources/` document individual declarations. Five core rules 
 - **Billing grace stays entitled.** A past `expirationDate` on an auto-renewable subscription does not remove access on its own because StoreKit keeps grace-period subscriptions in `Transaction.currentEntitlements`. `expirationDate(for:)` still reports that date for display without enforcing a local cutoff. While started, the authority seeds `subscriptionStatuses` from `Product.SubscriptionInfo.Status.all` at launch, observes `Product.SubscriptionInfo.Status.updates` for live status changes, and triggers reconciliation when grace ends.
 - **Unverified transactions never grant or revoke access.** A transient verification failure preserves previously verified support for that exact product and ownership source (and already-held unattributed cached access for its mapped entitlement) without locking out existing users.
 - **Non-renewing cutoffs are app-owned.** Returning `nil` from `nonRenewingSubscriptionExpirationDate` leaves an otherwise active non-renewing purchase undelivered and unfinished, while revoked or upgraded transactions still settle. The authority rechecks verified cutoffs whenever access publishes and runs no internal timer.
-- **Access, confirmation, and provenance commit together, tracked separately.** `entitlements`, `hasConfirmedEntitlements`, `hasActivePurchase(of:)`, ownership provenance, and `expirationDate(for:)` publish from one snapshot so observers never see a mixed state, while Observation tracks each domain separately (alongside independent key paths for `subscriptionStatuses` and `isPurchasing`). `storeCachedEntitlements` runs only when the published entitlement set changes.
+- **Access, confirmation, and provenance commit together, tracked separately.** `entitlements`, `hasConfirmedEntitlements`, `hasActivePurchase(of:)`, ownership provenance, and `expirationDate(for:)` publish from one snapshot so observers never see a mixed state, while Observation tracks each domain separately (alongside independent key paths for `subscriptionStatuses` and `isPurchasing`). `storeEntitlements` runs only when the published entitlement set changes.
 
 Read [`Documentation/StoreKit-Semantics.md`](Documentation/StoreKit-Semantics.md) for the complete lookup reference on rare StoreKit edge cases.
 

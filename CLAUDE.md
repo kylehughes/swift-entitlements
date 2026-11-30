@@ -363,7 +363,7 @@ Treat StoreKit as the source of truth for purchases and transactions, but keep a
   `stop()` cancels all observer tasks without cancelling caller-initiated refreshes or already-begun startup refreshes,
   and a reentrant `stop()` before startup tasks begin skips them.
 - `hasConfirmedEntitlements` starts `false` and transitions to `true` only when a StoreKit reconciliation commits a
-  completed snapshot, without triggering `storeCachedEntitlements` when the entitlement set is unchanged.
+  completed snapshot, without triggering `storeEntitlements` when the entitlement set is unchanged.
 - `expirationDate(for:)` reports the transaction's `expirationDate` for auto-renewable subscriptions (even during
   billing grace, completely separate from non-renewing cutoff enforcement) and the app-supplied cutoff for non-renewing
   subscriptions.
@@ -378,8 +378,8 @@ Install exactly one matching `EntitlementAuthority` in the SwiftUI environment b
 Use `.entitlementAuthority(authority)` when a view owns lifecycle. It counts mounted views sharing one authority so
 multi-window scenes start it on the first mount and stop it on the last unmount. A visible authority replacement
 unmounts the old authority before mounting the new one without replacing the content's identity. Use
-`.environment(authority)` when lifecycle is managed outside SwiftUI. In `#Preview`, pass
-`.entitlementAuthority(.preview(...))` directly since preview authorities are inert.
+`.environment(authority)` when lifecycle is managed outside SwiftUI. In `#if DEBUG`-wrapped `#Preview` blocks (since `#Preview` bodies compile in Release builds), pass
+`.entitlementAuthority(.preview(...))` directly since preview authorities are inert and never contact StoreKit.
 
 Keep SwiftUI conveniences in `Sources/EntitlementsUI/Extensions/SwiftUI/`. Keep UIKit conveniences in
 `Sources/EntitlementsUI/Extensions/UIKit/` gated with `#if os(iOS) || os(tvOS) || os(visionOS)`. Keep AppKit

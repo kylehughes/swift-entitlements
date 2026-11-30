@@ -212,7 +212,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
                 },
                 currentSubscriptionStatuses: {
                     AsyncStream { continuation in
-                        continuation.yield([initialStatus])
+                        continuation.yield([.verified(initialStatus)])
                         continuation.finish()
                     }
                 }
@@ -227,6 +227,76 @@ struct EntitlementAuthoritySubscriptionStatusTests {
         #expect(refreshCalls.withLock { $0 } == 1)
     }
 
+    @Test("Restart reseeding prunes omitted subscription lanes while preserving unverified lanes")
+    func restartReseedingPrunesOmittedLanesAndPreservesUnverifiedLanes() async {
+        let personalStatus = TestSubscriptionStatus(
+            productIdentifier: .yearly,
+            entitlement: .pro,
+            state: .subscribed,
+            ownershipType: .purchased,
+            subscriptionGroupID: "group.pro",
+            renewalInfo: .init(willAutoRenew: true, autoRenewPreferenceProductID: TestProductIdentifier.yearly.rawValue)
+        )
+        let familyStatus = TestSubscriptionStatus(
+            productIdentifier: .monthly,
+            entitlement: .pro,
+            state: .subscribed,
+            ownershipType: .familyShared,
+            subscriptionGroupID: "group.pro",
+            renewalInfo: .init(willAutoRenew: true)
+        )
+        let seedCall = Mutex(0)
+
+        let authority = EntitlementAuthority(
+            configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),
+            store: makeStoreBoundary(
+                currentSubscriptionStatuses: {
+                    let attempt = seedCall.withLock { count -> Int in
+                        count += 1
+                        return count
+                    }
+                    return AsyncStream { continuation in
+                        if attempt == 1 {
+                            continuation.yield([.verified(personalStatus), .verified(familyStatus)])
+                        } else {
+                            // Personal lane vanished on restart; family lane is transiently unverified.
+                            continuation.yield([
+                                .unverified(subscriptionGroupID: "group.pro", ownershipType: .familyShared),
+                            ])
+                        }
+                        continuation.finish()
+                    }
+                }
+            )
+        )
+        defer { authority.stop() }
+
+        await authority.start()
+        #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == personalStatus)
+        #expect(authority.subscriptionStatus(for: TestProductIdentifier.monthly) == familyStatus)
+
+        authority.stop()
+        await authority.start()
+
+        #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == nil)
+        #expect(authority.subscriptionStatus(for: TestProductIdentifier.monthly) == familyStatus)
+        #expect(authority.subscriptionStatus(for: TestEntitlement.pro) == familyStatus)
+    }
+
+    @Test("Empty autoRenewPreferenceProductID is not reported as a pending renewal change")
+    func emptyAutoRenewPreferenceIsNotPendingRenewalChange() {
+        let status = TestSubscriptionStatus(
+            productIdentifier: .yearly,
+            entitlement: .pro,
+            state: .subscribed,
+            subscriptionGroupID: "group.pro",
+            renewalInfo: .init(willAutoRenew: true, autoRenewPreferenceProductID: "")
+        )
+
+        #expect(status.renewalInfo?.autoRenewPreference == nil)
+        #expect(!status.isPendingRenewalChange)
+    }
+
     @Test("Live status updates delivered during startup are never overwritten by a lagging Status.all seed")
     func liveStatusUpdateOutranksLaggingSeed() async throws {
         let seedReady = TestSignal()
@@ -234,7 +304,7 @@ struct EntitlementAuthoritySubscriptionStatusTests {
         let liveSettled = TestSignal()
         let liveWaitCount = Mutex(0)
 
-        let seedSequence = GatedAsyncSequence<[TestSubscriptionStatus]>(
+        let seedSequence = GatedAsyncSequence<[EntitlementAuthority<TestEntitlement>.StoreBoundary.StatusSeedEntry]>(
             onConsumerWaiting: { seedReady.signal() }
         )
         let statusSequence = GatedAsyncSequence<TestSubscriptionStatus?>(
@@ -258,39 +328,44 @@ struct EntitlementAuthoritySubscriptionStatusTests {
                 statusUpdates: { statusSequence }
             )
         )
-        defer {
+        let startTask = Task { await authority.start() }
+        do {
+            try #require(await seedReady.wait())
+            try #require(await liveReady.wait())
+
+            let liveGrace = TestSubscriptionStatus(
+                productIdentifier: .yearly,
+                entitlement: .pro,
+                state: .inGracePeriod,
+                subscriptionGroupID: "group.pro",
+                renewalInfo: .init(willAutoRenew: true, isInBillingRetry: true)
+            )
+            statusSequence.yield(liveGrace)
+            try #require(await liveSettled.wait())
+            #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == liveGrace)
+
+            let staleSeed = TestSubscriptionStatus(
+                productIdentifier: .yearly,
+                entitlement: .pro,
+                state: .subscribed,
+                subscriptionGroupID: "group.pro",
+                renewalInfo: .init(willAutoRenew: true)
+            )
+            seedSequence.yield([.verified(staleSeed)])
+            seedSequence.finish()
+            await startTask.value
+
+            #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == liveGrace)
+            authority.stop()
+            statusSequence.finish()
+        } catch {
+            startTask.cancel()
             authority.stop()
             seedSequence.finish()
             statusSequence.finish()
+            await startTask.value
+            throw error
         }
-
-        let startTask = Task { await authority.start() }
-        try #require(await seedReady.wait())
-        try #require(await liveReady.wait())
-
-        let liveGrace = TestSubscriptionStatus(
-            productIdentifier: .yearly,
-            entitlement: .pro,
-            state: .inGracePeriod,
-            subscriptionGroupID: "group.pro",
-            renewalInfo: .init(willAutoRenew: true, isInBillingRetry: true)
-        )
-        statusSequence.yield(liveGrace)
-        try #require(await liveSettled.wait())
-        #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == liveGrace)
-
-        let staleSeed = TestSubscriptionStatus(
-            productIdentifier: .yearly,
-            entitlement: .pro,
-            state: .subscribed,
-            subscriptionGroupID: "group.pro",
-            renewalInfo: .init(willAutoRenew: true)
-        )
-        seedSequence.yield([staleSeed])
-        seedSequence.finish()
-        await startTask.value
-
-        #expect(authority.subscriptionStatus(for: TestProductIdentifier.yearly) == liveGrace)
     }
 
     @Test("Status updates record snapshots, trigger reconciliation, and isolate observation")

@@ -20,7 +20,7 @@ extension ProductView where Icon == EmptyView, PlaceholderIcon == EmptyView {
         for entitlement: Entitlement,
         prefersPromotionalIcon: Bool = false
     ) where Entitlement: StoreEntitlement {
-        self.init(id: entitlement.preferredProductIdentifier.id, prefersPromotionalIcon: prefersPromotionalIcon)
+        self.init(id: entitlement.preferredProductIdentifier.rawValue, prefersPromotionalIcon: prefersPromotionalIcon)
     }
 
     /// Creates a product view for a feature's preferred entitlement product.
@@ -55,7 +55,7 @@ extension ProductView where Icon == EmptyView, PlaceholderIcon == EmptyView {
         for productIdentifier: some StoreProductIdentifier,
         prefersPromotionalIcon: Bool = false
     ) {
-        self.init(id: productIdentifier.id, prefersPromotionalIcon: prefersPromotionalIcon)
+        self.init(id: productIdentifier.rawValue, prefersPromotionalIcon: prefersPromotionalIcon)
     }
 }
 
@@ -76,7 +76,7 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
         @ViewBuilder icon: () -> Icon
     ) where Entitlement: StoreEntitlement {
         self.init(
-            id: entitlement.preferredProductIdentifier.id,
+            id: entitlement.preferredProductIdentifier.rawValue,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon
         )
@@ -120,7 +120,7 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
         @ViewBuilder icon: () -> Icon
     ) {
         self.init(
-            id: productIdentifier.id,
+            id: productIdentifier.rawValue,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon
         )
@@ -143,7 +143,7 @@ extension ProductView {
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) where Entitlement: StoreEntitlement {
         self.init(
-            id: entitlement.preferredProductIdentifier.id,
+            id: entitlement.preferredProductIdentifier.rawValue,
             icon: icon,
             placeholderIcon: placeholderIcon
         )
@@ -167,7 +167,7 @@ extension ProductView {
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) where Entitlement: StoreEntitlement {
         self.init(
-            id: entitlement.preferredProductIdentifier.id,
+            id: entitlement.preferredProductIdentifier.rawValue,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon,
             placeholderIcon: placeholderIcon
@@ -236,7 +236,7 @@ extension ProductView {
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) {
         self.init(
-            id: productIdentifier.id,
+            id: productIdentifier.rawValue,
             icon: icon,
             placeholderIcon: placeholderIcon
         )
@@ -260,7 +260,7 @@ extension ProductView {
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) {
         self.init(
-            id: productIdentifier.id,
+            id: productIdentifier.rawValue,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon,
             placeholderIcon: placeholderIcon

@@ -144,15 +144,6 @@ final class EntitlementStateRecorder {
     }
 }
 
-extension AsyncResult where Success == Set<TestEntitlement>, Failure == Never {
-    var completedEntitlements: Set<TestEntitlement>? {
-        switch self {
-        case let .completed(.success(entitlements)): entitlements
-        case .inProgress: nil
-        }
-    }
-}
-
 @MainActor
 func makeConfiguration(
     cachedEntitlements: Set<TestEntitlement>? = [],
@@ -253,7 +244,10 @@ final class TestSignal: Sendable {
         }
     }
 
-    func wait(timeout: Duration = .seconds(30)) async -> Bool {
+    func wait(
+        timeout: Duration = .seconds(30),
+        onSuspended: (@Sendable () -> Void)? = nil
+    ) async -> Bool {
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -271,6 +265,7 @@ final class TestSignal: Sendable {
                 case let .immediate(result):
                     continuation.resume(returning: result)
                 case .suspended:
+                    onSuspended?()
                     let timeoutTask = Task { [weak self] in
                         do {
                             try await Task.sleep(for: timeout)
@@ -356,6 +351,7 @@ func makeStoreBoundary<Entitlement: StoreEntitlement>(
         AsyncStream { $0.finish() }
     },
     loadProducts: @escaping @Sendable (Set<String>) async throws -> [Product] = { _ in [] },
+    now: @escaping @Sendable () -> Date = { .now },
     statusUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.StatusStream = {
         AsyncStream { $0.finish() }
     },
@@ -370,26 +366,9 @@ func makeStoreBoundary<Entitlement: StoreEntitlement>(
         currentEntitlements: currentEntitlements,
         currentSubscriptionStatuses: currentSubscriptionStatuses,
         loadProducts: loadProducts,
+        now: now,
         statusUpdates: statusUpdates,
         storefrontUpdates: storefrontUpdates,
-        transactionUpdates: transactionUpdates
-    )
-}
-
-func makeStoreBoundary<Entitlement: StoreEntitlement>(
-    currentEntitlements: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.EntitlementStream = {
-        AsyncStream { $0.finish() }
-    },
-    loadProducts: @escaping @Sendable (Set<String>) async throws -> [Product] = { _ in [] },
-    statusUpdates: @escaping @Sendable () -> GatedAsyncSequence<Void>,
-    transactionUpdates: @escaping @Sendable () -> EntitlementAuthority<Entitlement>.StoreBoundary.TransactionUpdateStream = {
-        AsyncStream { $0.finish() }
-    }
-) -> EntitlementAuthority<Entitlement>.StoreBoundary {
-    .init(
-        currentEntitlements: currentEntitlements,
-        loadProducts: loadProducts,
-        statusUpdates: { statusUpdates().map { nil as EntitlementSubscriptionStatus<Entitlement>? } },
         transactionUpdates: transactionUpdates
     )
 }
@@ -508,24 +487,25 @@ struct TestSignalTests {
     func preCancelledTaskReturnsFalseImmediately() async {
         let signal = TestSignal()
         let task = Task {
-            await signal.wait(timeout: .seconds(30))
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await signal.wait(timeout: .seconds(30))
         }
-        task.cancel()
 
         #expect(await !task.value)
         signal.signal()
     }
 
     @Test("Cancelling an active wait returns false promptly and ignores a later signal")
-    func cancellingActiveWaitReturnsFalseAndIgnoresLaterSignal() async {
+    func cancellingActiveWaitReturnsFalseAndIgnoresLaterSignal() async throws {
         let signal = TestSignal()
-        let started = TestSignal()
+        let suspended = TestSignal()
         let waiter = Task {
-            started.signal()
-            return await signal.wait(timeout: .seconds(30))
+            await signal.wait(timeout: .seconds(30)) {
+                suspended.signal()
+            }
         }
 
-        #expect(await started.wait())
+        try #require(await suspended.wait())
         waiter.cancel()
 
         #expect(await !waiter.value)

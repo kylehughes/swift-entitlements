@@ -24,7 +24,7 @@ struct EntitlementAuthorityConfigurationTests {
             syncPurchasesWithAppStore: { didSyncPurchases = true }
         )
 
-        #expect(configuration.loadCachedEntitlements().completedEntitlements == [.pro])
+        #expect(configuration.loadCachedEntitlements().value == [.pro])
         #expect(!configuration.shouldLoadCurrentEntitlementsFromStoreKit())
 
         configuration.storeCachedEntitlements([.lifetime])
@@ -72,7 +72,7 @@ struct EntitlementAuthorityConfigurationTests {
             ])
         )
 
-        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.entitlements.value == [.lifetime])
         #expect(authority.hasActivePurchase(of: .lifetime))
         #expect(storedEntitlements == [[.pro, .lifetime], [.lifetime]])
     }
@@ -149,7 +149,7 @@ struct EntitlementAuthorityConfigurationTests {
             ])
         )
 
-        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.entitlements.value == [.lifetime])
         #expect(authority.hasActivePurchase(of: .lifetime))
     }
 }

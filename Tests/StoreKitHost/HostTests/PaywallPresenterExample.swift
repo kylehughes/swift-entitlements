@@ -37,7 +37,14 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
             self.sheet = sheet
             self.window = window
         }
+
+        deinit {
+            observationTask?.cancel()
+        }
     }
+
+    var onEntitlementGrantHandled: (@MainActor () -> Void)?
+    var onObservationEnded: (@MainActor () -> Void)?
 
     private var activePresentation: ActivePresentation?
 
@@ -110,9 +117,13 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
             releasePresentation(presentation)
             return
         }
+        guard activePresentation === presentation else {
+            return
+        }
         presentation.presentationOwner = presentationOwner
 
-        let task = Task { @MainActor [weak self, weak presentation, weak authority] in
+        presentation.observationTask = Task { @MainActor [weak self, weak presentation, weak authority] in
+            defer { self?.onObservationEnded?() }
             for await isEntitled in Observations({
                 authority?.isEntitled(to: feature) ?? false
             }) {
@@ -124,11 +135,6 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
                     return
                 }
             }
-        }
-        if activePresentation === presentation, presentation.phase != .presentingPendingDismissal {
-            presentation.observationTask = task
-        } else {
-            task.cancel()
         }
     }
 
@@ -169,6 +175,7 @@ final class PaywallPresenter: NSObject, UISheetPresentationControllerDelegate {
         case .presented:
             dismissTrackedSheet(presentation, animated: animated)
         }
+        onEntitlementGrantHandled?()
     }
 
     private func dismissTrackedSheet(_ presentation: ActivePresentation, animated: Bool) {

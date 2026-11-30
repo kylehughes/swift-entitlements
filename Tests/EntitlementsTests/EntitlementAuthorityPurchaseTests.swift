@@ -164,7 +164,7 @@ struct EntitlementAuthorityPurchaseTests {
 
         #expect(probe.counts == (entitlement: 0, purchase: 1, dual: 1))
         #expect(authority.hasActivePurchase(of: .monthly))
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
     }
 
     @Test("Confirming cached access via attribution-only update skips entitlement observers and cache writes", arguments: [false, true])
@@ -320,6 +320,10 @@ struct EntitlementAuthorityPurchaseTests {
         let cancelledProbe = SplitObservationProbe()
         cancelledProbe.track(on: authority)
         let pass = Task { await authority.processCurrentEntitlements(stream) }
+        defer {
+            pass.cancel()
+            continuation.finish()
+        }
         continuation.yield(.verified(TransactionFixture(id: 1, productID: TestProductIdentifier.yearly.id), mappedTo: .pro))
         continuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         try #require(await checkpoint.wait())
@@ -348,6 +352,10 @@ struct EntitlementAuthorityPurchaseTests {
 
         let withdrawOp = Task {
             await withdrawAuthority.processTransactionEvent(.verified(revoked, mappedTo: .pro), refreshingWith: withdrawStream)
+        }
+        defer {
+            withdrawOp.cancel()
+            withdrawContinuation.finish()
         }
         withdrawContinuation.yield(.unverified(TransactionFixture(), mappedTo: nil, error: TransactionCheckpoint()))
         try #require(await withdrawCheckpoint.wait())

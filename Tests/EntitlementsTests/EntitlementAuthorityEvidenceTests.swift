@@ -341,12 +341,8 @@ struct EntitlementAuthorityEvidenceTests {
         let start = Date(timeIntervalSince1970: 1_000)
         let cutoff = start.addingTimeInterval(60)
         let clock = Mutex(start)
-        let store = EntitlementAuthority<TestEntitlement>.StoreBoundary(
-            currentEntitlements: { AsyncStream { $0.finish() } },
-            loadProducts: { _ in [] },
-            now: { clock.withLock { $0 } },
-            statusUpdates: { AsyncStream { $0.finish() } },
-            transactionUpdates: { AsyncStream { $0.finish() } }
+        let store: EntitlementAuthority<TestEntitlement>.StoreBoundary = makeStoreBoundary(
+            now: { clock.withLock { $0 } }
         )
         let authority = EntitlementAuthority(
             configuration: makeConfiguration(shouldLoadCurrentEntitlementsFromStoreKit: { false }),

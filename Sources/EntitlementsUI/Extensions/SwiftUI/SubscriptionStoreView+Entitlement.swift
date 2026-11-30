@@ -33,7 +33,7 @@ extension SubscriptionStoreView where Content == AutomaticSubscriptionStoreMarke
     public nonisolated init<ProductIdentifiers>(
         for productIdentifiers: ProductIdentifiers
     ) where ProductIdentifiers: Collection, ProductIdentifiers.Element: StoreProductIdentifier {
-        self.init(productIDs: productIdentifiers.map(\.id))
+        self.init(productIDs: productIdentifiers.map(\.rawValue))
     }
 }
 
@@ -72,6 +72,6 @@ extension SubscriptionStoreView {
         for productIdentifiers: ProductIdentifiers,
         @ViewBuilder marketingContent: () -> Content
     ) where ProductIdentifiers: Collection, ProductIdentifiers.Element: StoreProductIdentifier {
-        self.init(productIDs: productIdentifiers.map(\.id), marketingContent: marketingContent)
+        self.init(productIDs: productIdentifiers.map(\.rawValue), marketingContent: marketingContent)
     }
 }

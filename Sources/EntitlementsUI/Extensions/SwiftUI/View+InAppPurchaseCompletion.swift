@@ -67,8 +67,8 @@ extension View {
 @MainActor
 private struct EnvironmentInAppPurchaseCompletionModifier<Entitlement>: ViewModifier
 where Entitlement: StoreEntitlement {
-    let presentsErrorAlert: Bool
     let onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)?
+    let presentsErrorAlert: Bool
 
     @Environment(EntitlementAuthority<Entitlement>.self)
     private var entitlementAuthority
@@ -94,8 +94,8 @@ where Entitlement: StoreEntitlement {
 private struct InAppPurchaseCompletionModifier<Entitlement>: ViewModifier
 where Entitlement: StoreEntitlement {
     let entitlementAuthority: EntitlementAuthority<Entitlement>
-    let presentsErrorAlert: Bool
     let onCompletion: (@MainActor (Product, Result<Product.PurchaseResult, EntitlementPurchaseError>) -> Void)?
+    let presentsErrorAlert: Bool
 
     @State
     private var purchaseError: EntitlementPurchaseError?

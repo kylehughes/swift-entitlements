@@ -37,7 +37,7 @@ struct EntitlementAuthorityReconciliationTests {
             .verified(TransactionFixture(productType: .consumable), mappedTo: .pro),
             .verified(TransactionFixture(), mappedTo: nil),
         ]))
-        #expect(authority.entitlements.completedEntitlements == [])
+        #expect(authority.entitlements.value == [])
     }
 
     @Test("A current pass selects the newest transaction for a product even when it cannot grant", arguments: [false, true])
@@ -120,9 +120,9 @@ struct EntitlementAuthorityReconciliationTests {
             .unverified(TransactionFixture(), mappedTo: .pro, error: TestFailure()),
             .unverified(TransactionFixture(productID: TestProductIdentifier.lifetime.id), mappedTo: .lifetime, error: TestFailure()),
         ]))
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
         await authority.processCurrentEntitlements(transactionResults([]))
-        #expect(authority.entitlements.completedEntitlements == [])
+        #expect(authority.entitlements.value == [])
     }
 
     @Test("Newer renewal evidence prevents older refunds and grants from changing product support")
@@ -267,7 +267,7 @@ struct EntitlementAuthorityReconciliationTests {
             #expect(authority.entitlements.isInProgress)
             #expect(recorder.values.isEmpty)
         } else {
-            #expect(authority.entitlements.completedEntitlements == [.lifetime])
+            #expect(authority.entitlements.value == [.lifetime])
             #expect(recorder.values == [[.lifetime]])
         }
     }
@@ -292,7 +292,7 @@ struct EntitlementAuthorityReconciliationTests {
             .verified(TransactionFixture(id: 2, productID: "lifetime"), mappedTo: .lifetime),
             refreshingWith: transactionResults([])
         )
-        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.entitlements.value == [.lifetime])
         #expect(policyCalls == 1)
         continuation.finish()
         let finishTasks = await operation.value
@@ -300,7 +300,7 @@ struct EntitlementAuthorityReconciliationTests {
         for finishTask in finishTasks {
             await finishTask.value
         }
-        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.entitlements.value == [.lifetime])
         #expect(recorder.values == [[.lifetime]])
     }
 
@@ -435,7 +435,7 @@ struct EntitlementAuthorityReconciliationTests {
         #expect(finishTasks.isEmpty)
         #expect(firstFinishCount == 0)
         #expect(!loggedMessages.contains { $0.contains("late-superseded-error") })
-        #expect(authority.entitlements.completedEntitlements == [.lifetime])
+        #expect(authority.entitlements.value == [.lifetime])
         #expect(recorder.values == [[.lifetime]])
     }
 

@@ -18,7 +18,7 @@ import Testing
 struct EntitlementAuthorityLifecycleTests {
     @Test("Visible authority replacements transfer lifecycle ownership without resetting content")
     func replacementsTransferOwnershipWithoutResettingContent() async throws {
-        let fixture = LifecycleFixture()
+        let fixture = try await LifecycleFixture.make()
 
         do {
             let originalIdentity = try await fixture.renderedIdentity(for: fixture.first, revision: 0)
@@ -76,7 +76,7 @@ struct EntitlementAuthorityLifecycleTests {
 
     @Test("Old suspended startups cannot stop an authority after it is installed again")
     func suspendedStartupsCannotStopNewOwnership() async throws {
-        let fixture = LifecycleFixture(holdsStartupCompletions: true)
+        let fixture = try await LifecycleFixture.make(holdsStartupCompletions: true)
         let firstID = ObjectIdentifier(fixture.first)
         let secondID = ObjectIdentifier(fixture.second)
 
@@ -293,7 +293,25 @@ private final class LifecycleFixture {
     private var observationTasks: [Task<Void, Never>] = []
     private let host: HostedViewWindow
 
-    init(holdsStartupCompletions: Bool = false) {
+    private init(
+        events: LifecycleMailbox,
+        first: EntitlementAuthority<EmptyEntitlement>,
+        second: EntitlementAuthority<EmptyEntitlement>,
+        model: LifecycleModel,
+        startups: LifecycleStartups,
+        observationTasks: [Task<Void, Never>],
+        host: HostedViewWindow
+    ) {
+        self.events = events
+        self.first = first
+        self.second = second
+        self.model = model
+        self.startups = startups
+        self.observationTasks = observationTasks
+        self.host = host
+    }
+
+    static func make(holdsStartupCompletions: Bool = false) async throws -> LifecycleFixture {
         let events = LifecycleMailbox()
         let first = EntitlementAuthority<EmptyEntitlement>(
             configuration: makeEmptyConfiguration(),
@@ -303,24 +321,41 @@ private final class LifecycleFixture {
             configuration: makeEmptyConfiguration(),
             store: makeStoreBoundary()
         )
-        self.events = events
-        self.first = first
-        self.second = second
-        model = LifecycleModel(authority: first)
-        startups = LifecycleStartups(authorities: [first, second], events: events)
+        let model = LifecycleModel(authority: first)
+        let startups = LifecycleStartups(authorities: [first, second], events: events)
 
+        var observationTasks: [Task<Void, Never>] = []
+        var initialSignals: [TestSignal] = []
         for authority in [first, second] {
             let identifier = ObjectIdentifier(authority)
+            let attached = TestSignal()
+            initialSignals.append(attached)
             observationTasks.append(
                 Task { @MainActor in
+                    var sawInitial = false
                     for await isStarted in Observations({ authority.isStarted }) {
                         events.record(.started(authority: identifier, value: isStarted))
+                        if !sawInitial {
+                            sawInitial = true
+                            attached.signal()
+                        }
                     }
                 }
             )
         }
+        for signal in initialSignals {
+            let attached = await signal.wait()
+            if !attached {
+                for task in observationTasks {
+                    task.cancel()
+                }
+                for task in observationTasks {
+                    await task.value
+                }
+                try #require(attached)
+            }
+        }
 
-        let startups = startups
         let start: (@MainActor (EntitlementAuthority<EmptyEntitlement>) async -> Void)?
         if holdsStartupCompletions {
             start = { @MainActor authority in
@@ -329,7 +364,16 @@ private final class LifecycleFixture {
         } else {
             start = nil
         }
-        host = HostedViewWindow(rootView: LifecycleHarness(model: model, events: events, start: start))
+        let host = HostedViewWindow(rootView: LifecycleHarness(model: model, events: events, start: start))
+        return LifecycleFixture(
+            events: events,
+            first: first,
+            second: second,
+            model: model,
+            startups: startups,
+            observationTasks: observationTasks,
+            host: host
+        )
     }
 
     func close() async {
@@ -341,6 +385,8 @@ private final class LifecycleFixture {
             for authority in [first, second] where authority.isStarted {
                 try await stopped(authority, after: baseline)
             }
+        } catch is CancellationError {
+            // Cleanup can run after the test task is cancelled; continue tearing down synchronously.
         } catch {
             Issue.record("The hosted view did not disappear during cleanup: \(error)")
         }
@@ -348,10 +394,14 @@ private final class LifecycleFixture {
         await startups.finish()
         first.stop()
         second.stop()
-        for task in observationTasks {
+        let tasks = observationTasks
+        observationTasks.removeAll()
+        for task in tasks {
             task.cancel()
         }
-        observationTasks.removeAll()
+        for task in tasks {
+            await task.value
+        }
         events.cancelWaiters()
     }
 
@@ -561,8 +611,11 @@ private final class LifecycleStartups {
         }
         for (authority, gates) in pending {
             for number in 1...gates.count {
+                let exitWait = Task { @MainActor in
+                    try await self.waitForExit(authority: authority, number: number)
+                }
                 do {
-                    try await waitForExit(authority: authority, number: number)
+                    try await exitWait.value
                 } catch {
                     Issue.record("A hosted startup did not finish during cleanup: \(error)")
                 }

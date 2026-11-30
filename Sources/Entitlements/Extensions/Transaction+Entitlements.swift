@@ -7,7 +7,7 @@ public import StoreKit
 extension Transaction {
     /// Returns all transactions for a typed product identifier.
     ///
-    /// Forwards `productIdentifier.id` to StoreKit's `Transaction.all(for:)`.
+    /// Forwards `productIdentifier.rawValue` to StoreKit's `Transaction.all(for:)`.
     ///
     /// - Parameter productIdentifier: The product identifier whose transactions should be fetched.
     /// - Returns: An asynchronous sequence of verification results for the product's transactions.
@@ -15,12 +15,12 @@ extension Transaction {
     public static func all<ProductIdentifier>(
         for productIdentifier: ProductIdentifier
     ) -> Transaction.Transactions where ProductIdentifier: StoreProductIdentifier {
-        all(for: productIdentifier.id)
+        all(for: productIdentifier.rawValue)
     }
 
     /// Returns the current entitlement transactions for a typed product identifier.
     ///
-    /// Forwards `productIdentifier.id` to StoreKit's `Transaction.currentEntitlements(for:)`.
+    /// Forwards `productIdentifier.rawValue` to StoreKit's `Transaction.currentEntitlements(for:)`.
     ///
     /// - Parameter productIdentifier: The product identifier whose current entitlements should be fetched.
     /// - Returns: An asynchronous sequence of verification results for the product's current entitlements.
@@ -28,12 +28,12 @@ extension Transaction {
     public static func currentEntitlements<ProductIdentifier>(
         for productIdentifier: ProductIdentifier
     ) -> Transaction.Transactions where ProductIdentifier: StoreProductIdentifier {
-        currentEntitlements(for: productIdentifier.id)
+        currentEntitlements(for: productIdentifier.rawValue)
     }
 
     /// Returns the latest transaction verification result for a typed product identifier.
     ///
-    /// Forwards `productIdentifier.id` to StoreKit's `Transaction.latest(for:)`.
+    /// Forwards `productIdentifier.rawValue` to StoreKit's `Transaction.latest(for:)`.
     ///
     /// - Parameter productIdentifier: The product identifier whose latest transaction should be fetched.
     /// - Returns: The latest `VerificationResult<Transaction>`, or `nil` if no transaction exists for the product.
@@ -41,7 +41,7 @@ extension Transaction {
     public static func latest<ProductIdentifier>(
         for productIdentifier: ProductIdentifier
     ) async -> VerificationResult<Transaction>? where ProductIdentifier: StoreProductIdentifier {
-        await latest(for: productIdentifier.id)
+        await latest(for: productIdentifier.rawValue)
     }
 
     /// Returns the latest verified transaction for a typed product identifier.

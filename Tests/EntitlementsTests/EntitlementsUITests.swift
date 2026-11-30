@@ -220,7 +220,7 @@ struct EntitlementsUITests {
             Issue.record("Expected a user-cancelled purchase result.")
             return
         }
-        #expect(authority.entitlements.completedEntitlements == [.pro])
+        #expect(authority.entitlements.value == [.pro])
         #expect(recorder.values.isEmpty)
     }
 

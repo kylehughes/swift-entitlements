@@ -360,7 +360,7 @@ struct EntitlementAuthorityFinishingTests {
         let transactionSequence = GatedAsyncSequence<@Sendable () -> TestTransactionResult>(
             onIteratorDeinit: { transactionLoopExited.signal() }
         )
-        let statusSequence = GatedAsyncSequence<Void>(
+        let statusSequence = GatedAsyncSequence<TestSubscriptionStatus?>(
             onIteratorDeinit: { statusLoopExited.signal() }
         )
         let box = AuthorityBox()
@@ -390,7 +390,7 @@ struct EntitlementAuthorityFinishingTests {
             mappedCount.withLock { $0 += 1 }
             return .verified(TransactionFixture(), mappedTo: .pro)
         }
-        statusSequence.yield(())
+        statusSequence.yield(nil)
 
         try #require(await transactionLoopExited.wait())
         try #require(await statusLoopExited.wait())

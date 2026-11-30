@@ -22,10 +22,10 @@ public struct EntitlementAuthorityConfiguration<Entitlement>: Sendable where Ent
     init(
         loadCachedEntitlements: @escaping @MainActor () -> AsyncResult<Set<Entitlement>, Never>,
         storeCachedEntitlements: @escaping @MainActor (Set<Entitlement>) -> Void,
-        shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool = { true },
-        logDebug: @escaping @MainActor (String) -> Void = { _ in },
-        syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void = { try await AppStore.sync() },
-        nonRenewingSubscriptionExpirationDate: @escaping @Sendable (Transaction) -> Date? = { _ in nil }
+        shouldLoadCurrentEntitlementsFromStoreKit: @escaping @MainActor () -> Bool,
+        logDebug: @escaping @MainActor (String) -> Void,
+        syncPurchasesWithAppStore: @escaping @MainActor () async throws -> Void,
+        nonRenewingSubscriptionExpirationDate: @escaping @Sendable (Transaction) -> Date?
     ) {
         self.loadCachedEntitlements = loadCachedEntitlements
         self.logDebug = logDebug

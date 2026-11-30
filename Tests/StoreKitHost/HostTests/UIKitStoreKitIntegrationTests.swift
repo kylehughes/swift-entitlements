@@ -441,6 +441,8 @@ extension StoreKitIntegrationTests.UIKit {
                 defer { presenter.releaseAllHeldPresentationCompletions() }
 
                 let presentedSignal = HostSignal()
+                let grantHandled = HostSignal()
+                paywallPresenter.onEntitlementGrantHandled = { grantHandled.signal() }
 
                 paywallPresenter.presentUpgradeSheet(
                     for: HostFeature.export,
@@ -458,6 +460,7 @@ extension StoreKitIntegrationTests.UIKit {
                     confirmIn: context.windowScene
                 )
                 try await requireVerifiedAndFinished(purchaseResult, productID: HostProductIdentifier.lifetime.id)
+                try #require(await grantHandled.wait())
 
                 #expect(presenter.presentedViewController === sheet)
 
@@ -534,6 +537,8 @@ extension StoreKitIntegrationTests.UIKit {
                     let interactiveAuthority = await makeLoadedHostAuthority(clearing: session)
                     weakInteractiveAuthority = interactiveAuthority
                     let interactivePresented = HostSignal()
+                    let interactiveObservationEnded = HostSignal()
+                    paywallPresenter.onObservationEnded = { interactiveObservationEnded.signal() }
 
                     paywallPresenter.presentUpgradeSheet(
                         for: HostFeature.export,
@@ -549,17 +554,13 @@ extension StoreKitIntegrationTests.UIKit {
                     #expect(presentationController.delegate === paywallPresenter)
 
                     paywallPresenter.presentationControllerDidDismiss(presentationController)
+                    try #require(await interactiveObservationEnded.wait())
 
-                    let interactiveGrantObserved = ObservationWaiter(authority: interactiveAuthority) {
-                        $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
-                    }
                     let interactiveGrant = try await interactiveAuthority.purchase(
                         HostEntitlement.lifetime,
                         confirmIn: context.windowScene
                     )
                     try await requireVerifiedAndFinished(interactiveGrant, productID: HostProductIdentifier.lifetime.id)
-                    try #require(await interactiveGrantObserved.wait())
-                    await Task.yield()
 
                     #expect(presenter.presentedViewController === interactiveSheet)
                     #expect(!interactiveSheet.isBeingDismissed)
@@ -576,6 +577,8 @@ extension StoreKitIntegrationTests.UIKit {
                     let programmaticAuthority = await makeLoadedHostAuthority(clearing: session)
                     weakProgrammaticAuthority = programmaticAuthority
                     let programmaticPresented = HostSignal()
+                    let programmaticObservationEnded = HostSignal()
+                    paywallPresenter.onObservationEnded = { programmaticObservationEnded.signal() }
 
                     paywallPresenter.presentUpgradeSheet(
                         for: HostFeature.export,
@@ -589,14 +592,12 @@ extension StoreKitIntegrationTests.UIKit {
                     #expect(presenter.presentedViewController != nil)
 
                     try await dismissAndWait(from: presenter)
+                    try #require(await programmaticObservationEnded.wait())
                     #expect(presenter.presentedViewController == nil)
 
                     let modalAfterProgrammatic = UIViewController()
                     try await presentAndWait(modalAfterProgrammatic, from: presenter)
 
-                    let programmaticGrantObserved = ObservationWaiter(authority: programmaticAuthority) {
-                        $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
-                    }
                     let programmaticGrant = try await programmaticAuthority.purchase(
                         HostEntitlement.lifetime,
                         confirmIn: context.windowScene
@@ -605,8 +606,6 @@ extension StoreKitIntegrationTests.UIKit {
                         programmaticGrant,
                         productID: HostProductIdentifier.lifetime.id
                     )
-                    try #require(await programmaticGrantObserved.wait())
-                    await Task.yield()
                     #expect(presenter.presentedViewController === modalAfterProgrammatic)
 
                     try await dismissAndWait(from: presenter)
@@ -752,6 +751,9 @@ extension StoreKitIntegrationTests.UIKit {
             try await withTemporaryWindow(rootViewController: presenter, in: context) { _ in
                 let topModalAuthority = await makeLoadedHostAuthority(clearing: session)
                 let topPresented = HostSignal()
+                let topGrantHandled = HostSignal()
+                paywallPresenter.onEntitlementGrantHandled = { topGrantHandled.signal() }
+
                 paywallPresenter.presentUpgradeSheet(
                     for: HostFeature.export,
                     from: presenter,
@@ -767,16 +769,12 @@ extension StoreKitIntegrationTests.UIKit {
                 try await presentAndWait(unrelatedTopModal, from: trackedSheet)
                 #expect(trackedSheet.presentedViewController === unrelatedTopModal)
 
-                let topGrantObserved = ObservationWaiter(authority: topModalAuthority) {
-                    $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
-                }
                 let topGrant = try await topModalAuthority.purchase(
                     HostEntitlement.lifetime,
                     confirmIn: context.windowScene
                 )
                 try await requireVerifiedAndFinished(topGrant, productID: HostProductIdentifier.lifetime.id)
-                try #require(await topGrantObserved.wait())
-                await Task.yield()
+                try #require(await topGrantHandled.wait())
 
                 #expect(presenter.presentedViewController === trackedSheet)
                 #expect(trackedSheet.presentedViewController === unrelatedTopModal)
@@ -792,6 +790,9 @@ extension StoreKitIntegrationTests.UIKit {
                     presenter.releaseAllHeldPresentationCompletions()
                 }
 
+                let replacedGrantHandled = HostSignal()
+                paywallPresenter.onEntitlementGrantHandled = { replacedGrantHandled.signal() }
+
                 paywallPresenter.presentUpgradeSheet(
                     for: HostFeature.export,
                     from: presenter,
@@ -802,15 +803,12 @@ extension StoreKitIntegrationTests.UIKit {
                 let replacedSheet = try #require(presenter.presentedViewController)
                 try #require(await presenter.waitForPresentation(of: replacedSheet))
 
-                let replacedGrantObserved = ObservationWaiter(authority: replacedAuthority) {
-                    $0.has(.lifetime) && $0.hasActivePurchase(of: .lifetime)
-                }
                 let replacedGrant = try await replacedAuthority.purchase(
                     HostEntitlement.lifetime,
                     confirmIn: context.windowScene
                 )
                 try await requireVerifiedAndFinished(replacedGrant, productID: HostProductIdentifier.lifetime.id)
-                try #require(await replacedGrantObserved.wait())
+                try #require(await replacedGrantHandled.wait())
 
                 presenter.holdPresentationCompletion = false
                 try await dismissAndWait(from: presenter)
@@ -818,7 +816,6 @@ extension StoreKitIntegrationTests.UIKit {
                 try await presentAndWait(unrelatedReplacementModal, from: presenter)
 
                 presenter.releaseHeldPresentationCompletion(for: replacedSheet)
-                await Task.yield()
 
                 #expect(presenter.presentedViewController === unrelatedReplacementModal)
                 #expect(!unrelatedReplacementModal.isBeingDismissed)
@@ -1198,7 +1195,7 @@ private func dismissAndWait(
 }
 
 @MainActor
-private final class HostSignal {
+final class HostSignal {
     private var isSignalled = false
     private var waiters: [UUID: (continuation: CheckedContinuation<Bool, Never>, timeout: Task<Void, Never>)] = [:]
 

@@ -112,24 +112,10 @@ extension PurchaseAction {
     /// - Returns: StoreKit's `Product.PurchaseResult`.
     /// - Throws: An `EntitlementPurchaseError` if the product is not loaded or the purchase fails.
     @discardableResult
-    @inlinable
     public func callAsFunction<Entitlement>(
         _ productIdentifier: Entitlement.ProductIdentifier,
         with entitlementAuthority: EntitlementAuthority<Entitlement>,
         options: Set<Product.PurchaseOption> = []
-    ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
-        try await purchaseProduct(
-            productIdentifier,
-            with: entitlementAuthority,
-            options: options
-        )
-    }
-
-    @usableFromInline
-    func purchaseProduct<Entitlement>(
-        _ productIdentifier: Entitlement.ProductIdentifier,
-        with entitlementAuthority: EntitlementAuthority<Entitlement>,
-        options: Set<Product.PurchaseOption>
     ) async throws(EntitlementPurchaseError) -> Product.PurchaseResult where Entitlement: StoreEntitlement {
         try await EntitlementPurchase.purchase(
             productIdentifier,

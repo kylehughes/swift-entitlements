@@ -6,6 +6,11 @@
 
 public import AppKit
 
+@available(iOS, unavailable)
+@available(macCatalyst, unavailable)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+@available(visionOS, unavailable)
 extension NSAlert {
     /// Creates an alert describing an entitlement purchase error.
     ///

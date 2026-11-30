@@ -5,8 +5,8 @@
 @testable import Entitlements
 import EntitlementsUI
 import Observation
-import SwiftUI
 import StoreKit
+import SwiftUI
 import Testing
 
 @MainActor
@@ -71,7 +71,7 @@ struct EntitlementCapabilityTests {
     }
 
     @Test("Reading capability values inside Observations tracks entitlement changes")
-    func readingCapabilityValuesInsideObservationsTracksEntitlementChanges() async {
+    func readingCapabilityValuesInsideObservationsTracksEntitlementChanges() async throws {
         let authority = makeAuthority(holding: [], shouldLoadCurrentEntitlementsFromStoreKit: { false })
         let initialSeen = TestSignal()
         let updated = TestSignal()
@@ -88,18 +88,24 @@ struct EntitlementCapabilityTests {
                 }
             }
         }
-        defer { task.cancel() }
+        do {
+            try #require(await initialSeen.wait())
+            #expect(observedQuotas == [3])
 
-        #expect(await initialSeen.wait())
-        #expect(observedQuotas == [3])
+            authority.resolve(
+                TransactionFixture(productID: TestProductIdentifier.monthly.id),
+                mappedTo: .pro
+            )
 
-        authority.resolve(
-            TransactionFixture(productID: TestProductIdentifier.monthly.id),
-            mappedTo: .pro
-        )
-
-        #expect(await updated.wait())
-        #expect(observedQuotas == [3, 100])
+            try #require(await updated.wait())
+            #expect(observedQuotas == [3, 100])
+            task.cancel()
+            await task.value
+        } catch {
+            task.cancel()
+            await task.value
+            throw error
+        }
     }
 }
 

@@ -7,12 +7,12 @@
 /// Any active entitlement in `entitlements` unlocks the feature. `entitlements` always includes `preferredEntitlement`,
 /// so feature purchase and feature access cannot drift into separate entitlement sets.
 public struct EntitlementRequirement<Entitlement>: Hashable, Sendable where Entitlement: StoreEntitlement {
+    /// The preferred entitlement to display or purchase for the feature.
+    public let preferredEntitlement: Entitlement
+
     // Stored as `nil` for single-entitlement requirements so common singleton features avoid allocating a `Set`.
     @usableFromInline
     let allEntitlements: Set<Entitlement>?
-
-    /// The preferred entitlement to display or purchase for the feature.
-    public let preferredEntitlement: Entitlement
 
     /// The entitlements that unlock the feature.
     ///
@@ -52,7 +52,9 @@ public struct EntitlementRequirement<Entitlement>: Hashable, Sendable where Enti
         }
         return entitlement == preferredEntitlement
     }
+}
 
+extension EntitlementRequirement {
     private enum CodingKeys: String, CodingKey {
         case entitlements
         case preferredEntitlement

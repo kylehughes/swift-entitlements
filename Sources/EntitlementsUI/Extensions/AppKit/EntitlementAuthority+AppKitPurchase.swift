@@ -8,6 +8,11 @@ public import AppKit
 public import Entitlements
 public import StoreKit
 
+@available(iOS, unavailable)
+@available(macCatalyst, unavailable)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+@available(visionOS, unavailable)
 extension EntitlementAuthority {
     /// Purchases the preferred product for a feature's preferred entitlement in a window.
     ///

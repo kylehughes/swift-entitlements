@@ -18,6 +18,26 @@ struct EntitlementRequirementTests {
         #expect(decoded == requirement)
     }
 
+    @Test("Decoding fixed historical JSON payloads preserves singleton and multi-entitlement requirements")
+    func decodingFixedHistoricalPayloadsPreservesRequirements() throws {
+        let singletonJSON = #"{"preferredEntitlement":"pro","entitlements":["pro"]}"#
+        let multiJSON = #"{"preferredEntitlement":"lifetime","entitlements":["lifetime","pro"]}"#
+
+        let decodedSingleton = try JSONDecoder().decode(
+            EntitlementRequirement<TestEntitlement>.self,
+            from: Data(singletonJSON.utf8)
+        )
+        let decodedMulti = try JSONDecoder().decode(
+            EntitlementRequirement<TestEntitlement>.self,
+            from: Data(multiJSON.utf8)
+        )
+
+        #expect(decodedSingleton == EntitlementRequirement(.pro))
+        #expect(decodedSingleton.allEntitlements == nil)
+        #expect(decodedMulti == EntitlementRequirement(.lifetime, or: [.pro]))
+        #expect(decodedMulti.allEntitlements == [.lifetime, .pro])
+    }
+
     @Test("Decoding a payload missing the preferred entitlement from its set repairs the invariant")
     func decodingRepairsMissingPreferredEntitlement() throws {
         let json = """

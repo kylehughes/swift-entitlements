@@ -32,10 +32,10 @@ extension StoreProductIdentifier {
     }
 }
 
-extension StoreProductIdentifier where Self: CaseIterable, AllCases: Collection, AllCases.Element == Self {
+extension StoreProductIdentifier where Self: CaseIterable {
     /// All product identifier strings that should be loaded from StoreKit.
     @inlinable
     public static var allIDs: Set<String> {
-        Set(allCases.map(\.id))
+        Set(allCases.map(\.rawValue))
     }
 }

@@ -4,10 +4,10 @@
 
 import Entitlements
 @testable import EntitlementsUI
+import Foundation
 import Observation
 import StoreKit
 import Synchronization
-import Foundation
 import Testing
 
 @MainActor

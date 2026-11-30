@@ -68,10 +68,6 @@ public enum EntitlementPurchaseError: LocalizedError {
 }
 
 extension EntitlementPurchaseError {
-    var alertTitle: String {
-        errorDescription ?? String.somethingWentWrongTitle
-    }
-
     var alertMessage: String? {
         switch (failureReason, recoverySuggestion) {
         case let (reason?, suggestion?) where !reason.isEmpty && !suggestion.isEmpty:
@@ -83,6 +79,10 @@ extension EntitlementPurchaseError {
         default:
             nil
         }
+    }
+
+    var alertTitle: String {
+        errorDescription ?? String.somethingWentWrongTitle
     }
 }
 

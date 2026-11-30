@@ -35,12 +35,6 @@ extension EntitlementAuthority {
     public func value<Capability>(
         for capability: Capability
     ) -> Capability.Value where Capability: EntitlementCapability, Capability.Entitlement == Entitlement {
-        let activeEntitlements: Set<Entitlement>
-        if case let .completed(.success(entitlements)) = entitlements {
-            activeEntitlements = entitlements
-        } else {
-            activeEntitlements = []
-        }
-        return capability.value(for: activeEntitlements)
+        capability.value(for: entitlements.value ?? [])
     }
 }

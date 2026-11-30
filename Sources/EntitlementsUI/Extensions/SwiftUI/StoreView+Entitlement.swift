@@ -20,7 +20,7 @@ extension StoreView where Icon == EmptyView, PlaceholderIcon == EmptyView {
         for productIdentifiers: ProductIdentifiers,
         prefersPromotionalIcon: Bool = false
     ) where ProductIdentifiers: Collection, ProductIdentifiers.Element: StoreProductIdentifier {
-        self.init(ids: productIdentifiers.map(\.id), prefersPromotionalIcon: prefersPromotionalIcon)
+        self.init(ids: productIdentifiers.map(\.rawValue), prefersPromotionalIcon: prefersPromotionalIcon)
     }
 }
 
@@ -40,7 +40,7 @@ extension StoreView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
         prefersPromotionalIcon: Bool = false,
         @ViewBuilder icon: @escaping (Product) -> Icon
     ) where ProductIdentifiers: Collection, ProductIdentifiers.Element: StoreProductIdentifier {
-        self.init(ids: productIdentifiers.map(\.id), prefersPromotionalIcon: prefersPromotionalIcon, icon: icon)
+        self.init(ids: productIdentifiers.map(\.rawValue), prefersPromotionalIcon: prefersPromotionalIcon, icon: icon)
     }
 }
 
@@ -60,7 +60,7 @@ extension StoreView {
         @ViewBuilder icon: @escaping (Product, ProductIconPhase) -> Icon,
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) where ProductIdentifiers: Collection, ProductIdentifiers.Element: StoreProductIdentifier {
-        self.init(ids: productIdentifiers.map(\.id), icon: icon, placeholderIcon: placeholderIcon)
+        self.init(ids: productIdentifiers.map(\.rawValue), icon: icon, placeholderIcon: placeholderIcon)
     }
 
     /// Creates a store view for a collection of typed product identifiers with custom icon and placeholder views.
@@ -81,7 +81,7 @@ extension StoreView {
         @ViewBuilder placeholderIcon: () -> PlaceholderIcon
     ) where ProductIdentifiers: Collection, ProductIdentifiers.Element: StoreProductIdentifier {
         self.init(
-            ids: productIdentifiers.map(\.id),
+            ids: productIdentifiers.map(\.rawValue),
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon,
             placeholderIcon: placeholderIcon

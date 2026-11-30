@@ -453,7 +453,7 @@ struct EntitlementAuthorityCancellationAndConfirmationTests {
         let transactionStream = GatedAsyncSequence<@Sendable () -> TestTransactionResult>(
             onIteratorDeinit: { transactionIteratorExited.signal() }
         )
-        let statusStream = GatedAsyncSequence<Void>(
+        let statusStream = GatedAsyncSequence<TestSubscriptionStatus?>(
             onIteratorDeinit: { statusIteratorExited.signal() }
         )
         let authority = EntitlementAuthority(

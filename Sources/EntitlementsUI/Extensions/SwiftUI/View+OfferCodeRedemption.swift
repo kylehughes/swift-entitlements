@@ -80,9 +80,11 @@ extension View {
 @MainActor
 private struct EnvironmentOfferCodeRedemptionModifier<Entitlement>: ViewModifier
 where Entitlement: StoreEntitlement {
-    let options: Set<RedeemOption>
-    @Binding var isPresented: Bool
     let onCompletion: (@MainActor (Result<VerificationResult<StoreKit.Transaction>, any Error>) -> Void)?
+    let options: Set<RedeemOption>
+
+    @Binding
+    var isPresented: Bool
 
     @Environment(EntitlementAuthority<Entitlement>.self)
     private var entitlementAuthority

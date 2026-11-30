@@ -20,7 +20,72 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     public typealias Configuration = EntitlementAuthorityConfiguration<Entitlement>
 
     private let configuration: Configuration
+    private let isInert: Bool
+    private let keyPaths: KeyPaths
     private let store: StoreBoundary
+
+    @ObservationIgnored
+    private var entitlementRefreshGeneration = 0
+
+    @ObservationIgnored
+    private var lastAppliedProductGeneration = 0
+
+    @ObservationIgnored
+    private var lifecycleMountCount = 0
+
+    @ObservationIgnored
+    private var lifecycleStartupTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var liveStatusKeysSinceStart: Set<SubscriptionStatusKey> = []
+
+    @ObservationIgnored
+    private var observationTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var opaqueEntitlements: Set<Entitlement>
+
+    @ObservationIgnored
+    private var pendingRetention: [PurchaseKey: Revision] = [:]
+
+    @ObservationIgnored
+    private var productRefreshGeneration = 0
+
+    @ObservationIgnored
+    private var productsByID: [String: Product] = [:]
+
+    @ObservationIgnored
+    private var reconciliationPass: ReconciliationPass = .idle
+
+    @ObservationIgnored
+    private var records: [PurchaseKey: ProductRecord] = [:]
+
+    @ObservationIgnored
+    private var statusObservationTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var statusSeedGeneration = 0
+
+    @ObservationIgnored
+    private var storedAccess: Access
+
+    @ObservationIgnored
+    private var storedActivePurchaseCounts: [String: Int] = [:]
+
+    @ObservationIgnored
+    private var storedIsStarted = false
+
+    @ObservationIgnored
+    private var storedProducts: AsyncResult<[Product], any Swift.Error>
+
+    @ObservationIgnored
+    private var storedSubscriptionStatuses: [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>] = [:]
+
+    @ObservationIgnored
+    private var storefrontObservationTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var subscriptionStatusRecords: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>] = [:]
 
     /// The currently known entitlement state.
     ///
@@ -49,7 +114,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Participates in Observation on its own key path so purchase activity does not invalidate entitlement or product
     /// observers.
     public var isPurchasing: Bool {
-        !purchasingProductIDs.isEmpty
+        !activePurchaseCounts.isEmpty
     }
 
     /// Whether the authority is observing StoreKit transaction, subscription status, and storefront updates.
@@ -81,11 +146,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         set {
             withMutation(keyPath: keyPaths.products) {
                 storedProducts = newValue
-                if case let .completed(.success(loadedProducts)) = newValue {
-                    productsByID = Self.indexProducts(loadedProducts)
-                } else {
-                    productsByID = [:]
-                }
+                productsByID = newValue.success.map(Self.indexProducts) ?? [:]
             }
         }
     }
@@ -100,6 +161,20 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     public var subscriptionStatuses: [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>] {
         access(keyPath: keyPaths.subscriptionStatuses)
         return storedSubscriptionStatuses
+    }
+
+    /// Whether the authority currently holds a transaction observation task, for package-level lifecycle tests.
+    package var isObservingTransactionUpdates: Bool {
+        observationTask != nil
+    }
+
+    private var activeEntitlements: Set<Entitlement> {
+        entitlements.value ?? []
+    }
+
+    private var activePurchaseCounts: [String: Int] {
+        access(keyPath: keyPaths.activePurchaseCounts)
+        return storedActivePurchaseCounts
     }
 
     private var entitlementOwnerships: [Entitlement: Set<Transaction.OwnershipType>] {
@@ -122,80 +197,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         return storedAccess.purchasedProductIDs
     }
 
-    private var purchasingProductIDs: Set<String> {
-        access(keyPath: keyPaths.purchasingProductIDs)
-        return storedPurchasingProductIDs
-    }
-
-    @ObservationIgnored
-    private let keyPaths: KeyPaths
-
-    @ObservationIgnored
-    private var activePurchaseCounts: [String: Int] = [:]
-
-    @ObservationIgnored
-    private var storedAccess: Access
-
-    @ObservationIgnored
-    private var storedIsStarted = false
-
-    @ObservationIgnored
-    private var storedProducts: AsyncResult<[Product], any Swift.Error>
-
-    @ObservationIgnored
-    private var storedPurchasingProductIDs: Set<String> = []
-
-    @ObservationIgnored
-    private var storedSubscriptionStatuses: [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>] = [:]
-
-    @ObservationIgnored
-    private var subscriptionStatusRecords: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>] = [:]
-
-    @ObservationIgnored
-    private var productsByID: [String: Product] = [:]
-
-    @ObservationIgnored
-    private var entitlementRefreshGeneration = 0
-
-    @ObservationIgnored
-    private var observationTask: Task<Void, Never>?
-
-    @ObservationIgnored
-    private var opaqueEntitlements: Set<Entitlement>
-
-    @ObservationIgnored
-    private var pendingRetention: [PurchaseKey: Revision] = [:]
-
-    @ObservationIgnored
-    private var lastAppliedProductGeneration = 0
-
-    @ObservationIgnored
-    private var lifecycleMountCount = 0
-
-    @ObservationIgnored
-    private var lifecycleStartupTask: Task<Void, Never>?
-
-    @ObservationIgnored
-    private var liveStatusKeysSinceStart: Set<SubscriptionStatusKey> = []
-
-    @ObservationIgnored
-    private var productRefreshGeneration = 0
-
-    @ObservationIgnored
-    private var reconciliationPass: ReconciliationPass = .idle
-
-    @ObservationIgnored
-    private var records: [PurchaseKey: ProductRecord] = [:]
-
-    @ObservationIgnored
-    private var statusObservationTask: Task<Void, Never>?
-
-    @ObservationIgnored
-    private var statusSeedGeneration = 0
-
-    @ObservationIgnored
-    private var storefrontObservationTask: Task<Void, Never>?
-
     /// Creates an authority with app-specific persistence, logging, and StoreKit policy.
     ///
     /// Defaults to `.ephemeral()`, which starts with `.inProgress` entitlements and discards cache writes. Loads
@@ -215,18 +216,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
 
     package convenience init(configuration: Configuration, store: StoreBoundary) {
         self.init(
-            access: Access(
-                entitlements: configuration.loadCachedEntitlements(),
-                entitlementOwnerships: [:],
-                hasConfirmedEntitlements: false,
-                productExpirations: [:],
-                productOwnerships: [:],
-                purchasedProductIDs: []
-            ),
+            access: Access(initialEntitlements: configuration.loadCachedEntitlements()),
             products: .inProgress,
             subscriptionStatusRecords: [:],
             configuration: configuration,
-            store: store
+            store: store,
+            isInert: false
         )
     }
 
@@ -235,23 +230,21 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         products: AsyncResult<[Product], any Swift.Error>,
         subscriptionStatusRecords: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>],
         configuration: Configuration,
-        store: StoreBoundary
+        store: StoreBoundary,
+        isInert: Bool
     ) {
         self.configuration = configuration
+        self.isInert = isInert
         self.store = store
         keyPaths = KeyPaths()
         storedAccess = access
         storedProducts = products
         self.subscriptionStatusRecords = subscriptionStatusRecords
         storedSubscriptionStatuses = Self.publishedSubscriptionStatuses(from: subscriptionStatusRecords)
-        if case let .completed(.success(loadedProducts)) = products {
+        if let loadedProducts = products.success {
             productsByID = Self.indexProducts(loadedProducts)
         }
-        if case let .completed(.success(cached)) = access.entitlements {
-            opaqueEntitlements = cached
-        } else {
-            opaqueEntitlements = []
-        }
+        opaqueEntitlements = access.entitlements.value ?? []
     }
 
     isolated deinit {
@@ -273,7 +266,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter productIdentifier: The product identifier to inspect.
     public func expirationDate(for productIdentifier: Entitlement.ProductIdentifier) -> Date? {
-        productExpirations[productIdentifier.id]
+        productExpirations[productIdentifier.rawValue]
     }
 
     /// Returns whether the entitlement is active.
@@ -309,74 +302,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter productIdentifier: The product to evaluate.
     public func hasActivePurchase(of productIdentifier: Entitlement.ProductIdentifier) -> Bool {
-        purchasedProductIDs.contains(productIdentifier.id)
-    }
-
-    /// Returns whether active attributed access for the entitlement comes from Family Sharing without a personal
-    /// purchase.
-    ///
-    /// Returns `true` when active attributed access for `entitlement` includes `.familyShared` and does not include
-    /// `.purchased`. Returns `false` when the entitlement is inactive, backed by a personal purchase (even alongside a
-    /// family-shared purchase), or backed only by unattributed cache. Reads participate in Observation on entitlement
-    /// ownership state and publish atomically with `entitlements`.
-    ///
-    /// - Parameter entitlement: The entitlement to evaluate.
-    public func isFamilyShared(_ entitlement: Entitlement) -> Bool {
-        let ownerships = ownershipTypes(for: entitlement)
-        return ownerships.contains(.familyShared) && !ownerships.contains(.purchased)
-    }
-
-    /// Returns whether a purchase of the supplied product identifier is currently in flight through this authority.
-    ///
-    /// Reads participate in Observation on the authority's in-flight purchase state.
-    ///
-    /// - Parameter productIdentifier: The product identifier to evaluate.
-    public func isPurchasing(_ productIdentifier: Entitlement.ProductIdentifier) -> Bool {
-        purchasingProductIDs.contains(productIdentifier.id)
-    }
-
-    /// Returns whether a purchase of the entitlement's preferred product is currently in flight through this authority.
-    ///
-    /// Reads participate in Observation on the authority's in-flight purchase state.
-    ///
-    /// - Parameter entitlement: The entitlement whose preferred product to evaluate.
-    @inlinable
-    public func isPurchasing(_ entitlement: Entitlement) -> Bool {
-        isPurchasing(entitlement.preferredProductIdentifier)
-    }
-
-    /// Returns whether a purchase of the feature's preferred entitlement's product is currently in flight through this
-    /// authority.
-    ///
-    /// Reads participate in Observation on the authority's in-flight purchase state.
-    ///
-    /// - Parameter feature: The feature whose preferred entitlement determines the product.
-    @inlinable
-    public func isPurchasing(_ feature: some EntitlementFeature<Entitlement>) -> Bool {
-        isPurchasing(feature.entitlementRequirement.preferredEntitlement)
-    }
-
-    /// Returns the active attributed ownership types currently granting access for the product.
-    ///
-    /// Returns an empty set when the product does not currently grant access or when access comes only from
-    /// unattributed cache. Reads participate in Observation on product ownership state and publish atomically with
-    /// `entitlements`.
-    ///
-    /// - Parameter productIdentifier: The product identifier to inspect.
-    public func ownershipTypes(
-        for productIdentifier: Entitlement.ProductIdentifier
-    ) -> Set<Transaction.OwnershipType> {
-        productOwnerships[productIdentifier.id] ?? []
-    }
-
-    /// Returns the active attributed ownership types currently granting the entitlement across all active records.
-    ///
-    /// Returns an empty set when the entitlement is inactive or when access comes only from unattributed cache. Reads
-    /// participate in Observation on entitlement ownership state and publish atomically with `entitlements`.
-    ///
-    /// - Parameter entitlement: The entitlement to inspect.
-    public func ownershipTypes(for entitlement: Entitlement) -> Set<Transaction.OwnershipType> {
-        entitlementOwnerships[entitlement] ?? []
+        purchasedProductIDs.contains(productIdentifier.rawValue)
     }
 
     /// Returns whether the feature is available through its StoreKit entitlements.
@@ -407,13 +333,71 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         hasStoreKitAccess(to: feature) || feature.isUnlocked(by: alternativeCondition)
     }
 
-    @usableFromInline
-    func hasStoreKitAccess(to feature: some EntitlementFeature<Entitlement>) -> Bool {
-        let requirement = feature.entitlementRequirement
-        if let entitlements = requirement.allEntitlements {
-            return has(anyOf: entitlements)
-        }
-        return has(requirement.preferredEntitlement)
+    /// Returns whether active attributed access for the entitlement comes from Family Sharing without a personal
+    /// purchase.
+    ///
+    /// Returns `true` when active attributed access for `entitlement` includes `.familyShared` and does not include
+    /// `.purchased`. Returns `false` when the entitlement is inactive, backed by a personal purchase (even alongside a
+    /// family-shared purchase), or backed only by unattributed cache. Reads participate in Observation on entitlement
+    /// ownership state and publish atomically with `entitlements`.
+    ///
+    /// - Parameter entitlement: The entitlement to evaluate.
+    public func isFamilyShared(_ entitlement: Entitlement) -> Bool {
+        let ownerships = ownershipTypes(for: entitlement)
+        return ownerships.contains(.familyShared) && !ownerships.contains(.purchased)
+    }
+
+    /// Returns whether a purchase of the entitlement's preferred product is currently in flight through this authority.
+    ///
+    /// Reads participate in Observation on the authority's in-flight purchase state.
+    ///
+    /// - Parameter entitlement: The entitlement whose preferred product to evaluate.
+    @inlinable
+    public func isPurchasing(_ entitlement: Entitlement) -> Bool {
+        isPurchasing(entitlement.preferredProductIdentifier)
+    }
+
+    /// Returns whether a purchase of the feature's preferred entitlement's product is currently in flight through this
+    /// authority.
+    ///
+    /// Reads participate in Observation on the authority's in-flight purchase state.
+    ///
+    /// - Parameter feature: The feature whose preferred entitlement determines the product.
+    @inlinable
+    public func isPurchasing(_ feature: some EntitlementFeature<Entitlement>) -> Bool {
+        isPurchasing(feature.entitlementRequirement.preferredEntitlement)
+    }
+
+    /// Returns whether a purchase of the supplied product identifier is currently in flight through this authority.
+    ///
+    /// Reads participate in Observation on the authority's in-flight purchase state.
+    ///
+    /// - Parameter productIdentifier: The product identifier to evaluate.
+    public func isPurchasing(_ productIdentifier: Entitlement.ProductIdentifier) -> Bool {
+        activePurchaseCounts[productIdentifier.rawValue] != nil
+    }
+
+    /// Returns the active attributed ownership types currently granting the entitlement across all active records.
+    ///
+    /// Returns an empty set when the entitlement is inactive or when access comes only from unattributed cache. Reads
+    /// participate in Observation on entitlement ownership state and publish atomically with `entitlements`.
+    ///
+    /// - Parameter entitlement: The entitlement to inspect.
+    public func ownershipTypes(for entitlement: Entitlement) -> Set<Transaction.OwnershipType> {
+        entitlementOwnerships[entitlement] ?? []
+    }
+
+    /// Returns the active attributed ownership types currently granting access for the product.
+    ///
+    /// Returns an empty set when the product does not currently grant access or when access comes only from
+    /// unattributed cache. Reads participate in Observation on product ownership state and publish atomically with
+    /// `entitlements`.
+    ///
+    /// - Parameter productIdentifier: The product identifier to inspect.
+    public func ownershipTypes(
+        for productIdentifier: Entitlement.ProductIdentifier
+    ) -> Set<Transaction.OwnershipType> {
+        productOwnerships[productIdentifier.rawValue] ?? []
     }
 
     /// Applies a StoreKit purchase result to the current entitlement state when the purchase completes successfully.
@@ -425,6 +409,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter purchaseResult: The purchase result returned by StoreKit.
     public func process(_ purchaseResult: Product.PurchaseResult) async {
+        guard !isInert else {
+            return
+        }
         switch purchaseResult {
         case .pending: break
         case let .success(result):
@@ -456,6 +443,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Parameter verificationResult: The transaction verification result returned by StoreKit.
     public func process(_ verificationResult: VerificationResult<Transaction>) async {
+        guard !isInert else {
+            return
+        }
         await processTransactionEvent(mapped(verificationResult), refreshingWith: store.currentEntitlements())
     }
 
@@ -492,7 +482,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// - Parameter productIdentifier: The product identifier to match.
     public func product(for productIdentifier: Entitlement.ProductIdentifier) -> Product? {
         access(keyPath: keyPaths.products)
-        return productsByID[productIdentifier.id]
+        return productsByID[productIdentifier.rawValue]
     }
 
     /// Returns the loaded StoreKit products matching the supplied product identifiers, preserving caller order.
@@ -503,47 +493,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// - Parameter productIdentifiers: The ordered product identifiers to look up.
     public func products(for productIdentifiers: some Collection<Entitlement.ProductIdentifier>) -> [Product] {
         access(keyPath: keyPaths.products)
-        return productIdentifiers.compactMap { productsByID[$0.id] }
-    }
-
-    /// Returns the latest passively observed subscription status snapshot for the product identifier, if any.
-    ///
-    /// Reads participate in Observation through `subscriptionStatuses`.
-    ///
-    /// - Parameter productIdentifier: The product identifier to inspect.
-    public func subscriptionStatus(
-        for productIdentifier: Entitlement.ProductIdentifier
-    ) -> EntitlementSubscriptionStatus<Entitlement>? {
-        subscriptionStatuses[productIdentifier]
-    }
-
-    /// Returns the latest passively observed subscription status snapshot for the entitlement, if any.
-    ///
-    /// Searches observed statuses whose `entitlement` matches, preferring active or recovering states (`.subscribed`,
-    /// `.inGracePeriod`, `.inBillingRetryPeriod`) over `.expired` and `.revoked`, and breaking ties by preferring
-    /// `entitlement.preferredProductIdentifier`, then personal (`.purchased`) ownership, then ascending
-    /// `productIdentifier.id`. Reads participate in Observation through `subscriptionStatuses`.
-    ///
-    /// - Parameter entitlement: The entitlement to inspect.
-    public func subscriptionStatus(
-        for entitlement: Entitlement
-    ) -> EntitlementSubscriptionStatus<Entitlement>? {
-        let preferredProductIdentifier = entitlement.preferredProductIdentifier
-        var best: EntitlementSubscriptionStatus<Entitlement>?
-        for status in subscriptionStatuses.values where status.entitlement == entitlement {
-            if let currentBest = best {
-                if Self.isHigherPrioritySubscriptionStatus(
-                    status,
-                    than: currentBest,
-                    preferredProductIdentifier: preferredProductIdentifier
-                ) {
-                    best = status
-                }
-            } else {
-                best = status
-            }
-        }
-        return best
+        return productIdentifiers.compactMap { productsByID[$0.rawValue] }
     }
 
     /// Reloads current StoreKit entitlements and publishes the completed snapshot in one update.
@@ -569,6 +519,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// cancelled or superseded before completion discards its snapshot without updating state, writing the cache, or
     /// scheduling finishes.
     public func refreshEntitlements() async {
+        guard !isInert else {
+            return
+        }
         guard configuration.shouldLoadCurrentEntitlementsFromStoreKit() else {
             configuration.logDebug("Skipped loading entitlements from StoreKit.")
             return
@@ -587,6 +540,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// load has already been applied. An older request completing after a newer applied result never replaces the newer
     /// state, while an unfinished or cancelled newer request does not block an older request from applying.
     public func refreshProducts() async {
+        guard !isInert else {
+            return
+        }
         guard !Task.isCancelled else {
             configuration.logDebug("Skipped a cancelled product load.")
             return
@@ -615,6 +571,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// - Throws: An error thrown while syncing purchases with the App Store.
     public func restorePurchases() async throws {
+        guard !isInert else {
+            return
+        }
         configuration.logDebug("Syncing purchases with the App Store...")
         try await configuration.syncPurchasesWithAppStore()
         await refreshEntitlements()
@@ -639,7 +598,7 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// Those observer tasks hold the authority weakly while waiting for updates (so deallocating the authority stops
     /// observation automatically) and retain it while processing an emitted update.
     public func start() async {
-        guard !storedIsStarted, !Task.isCancelled else {
+        guard !isInert, !storedIsStarted, !Task.isCancelled else {
             return
         }
 
@@ -671,11 +630,14 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     ///
     /// Safe to call when already stopped. Stopping does not clear loaded products, previously published entitlements,
     /// subscription statuses, or caller-initiated refreshes (including `start()`'s initial loads once they have begun).
-    /// Stopping cancels all observer tasks and any reconciliation currently running inside them, which discards an
-    /// unfinished snapshot while preserving already-published grants and publishing any deferred withdrawal that
-    /// cancelled pass owned. Calling `stop()` reentrantly during startup before those initial loads begin skips them.
-    /// Call `start()` again later to resume observation.
+    /// Stopping cancels all observer tasks along with any reconciliation or storefront-triggered product refresh
+    /// currently running inside them, discarding an unfinished entitlement snapshot while preserving already-published
+    /// grants and publishing any deferred withdrawal that cancelled pass owned. Calling `stop()` reentrantly during
+    /// startup before those initial loads begin skips them. Call `start()` again later to resume observation.
     public func stop() {
+        guard !isInert else {
+            return
+        }
         observationTask?.cancel()
         observationTask = nil
         statusObservationTask?.cancel()
@@ -685,8 +647,121 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         isStarted = false
     }
 
+    /// Returns the latest passively observed subscription status snapshot for the entitlement, if any.
+    ///
+    /// Searches observed statuses whose `entitlement` matches, preferring active or recovering states (`.subscribed`,
+    /// `.inGracePeriod`, `.inBillingRetryPeriod`) over `.expired` and `.revoked`, and breaking ties by preferring
+    /// `entitlement.preferredProductIdentifier`, then personal (`.purchased`) ownership, then ascending
+    /// `productIdentifier.rawValue`. Reads participate in Observation through `subscriptionStatuses`.
+    ///
+    /// - Parameter entitlement: The entitlement to inspect.
+    public func subscriptionStatus(
+        for entitlement: Entitlement
+    ) -> EntitlementSubscriptionStatus<Entitlement>? {
+        let preferredProductIdentifier = entitlement.preferredProductIdentifier
+        var best: EntitlementSubscriptionStatus<Entitlement>?
+        for status in subscriptionStatuses.values where status.entitlement == entitlement {
+            if let currentBest = best {
+                if Self.isHigherPrioritySubscriptionStatus(
+                    status,
+                    than: currentBest,
+                    preferredProductIdentifier: preferredProductIdentifier
+                ) {
+                    best = status
+                }
+            } else {
+                best = status
+            }
+        }
+        return best
+    }
+
+    /// Returns the latest passively observed subscription status snapshot for the product identifier, if any.
+    ///
+    /// Reads participate in Observation through `subscriptionStatuses`.
+    ///
+    /// - Parameter productIdentifier: The product identifier to inspect.
+    public func subscriptionStatus(
+        for productIdentifier: Entitlement.ProductIdentifier
+    ) -> EntitlementSubscriptionStatus<Entitlement>? {
+        subscriptionStatuses[productIdentifier]
+    }
+
+    /// Applies a completed product load unless a newer load has already been applied.
+    ///
+    /// A load that never completes, such as a cancelled one, does not block an older load from applying.
+    ///
+    /// - Parameter result: The outcome of the product request.
+    /// - Parameter generation: The generation reserved when the request started.
+    package func applyProductLoad(_ result: Result<[Product], any Swift.Error>, generation: Int) {
+        guard generation > lastAppliedProductGeneration else {
+            configuration.logDebug("Skipped applying a superseded product load.")
+            return
+        }
+        lastAppliedProductGeneration = generation
+        switch result {
+        case let .success(loadedProducts):
+            configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
+            products = .completed(.success(loadedProducts))
+        case let .failure(error):
+            guard storedProducts.isSuccess else {
+                configuration.logDebug("Failed to load products: \(error)")
+                products = .completed(.failure(error))
+                return
+            }
+            // A transient refresh failure must not break purchases for products already loaded this session.
+            configuration.logDebug("Failed to refresh products, keeping previously loaded products: \(error)")
+        }
+    }
+
+    /// Reserves the next product-load generation, for package-level product-loading tests.
+    ///
+    /// - Returns: The generation a completed load must present to be applied.
+    package func beginProductLoad() -> Int {
+        productRefreshGeneration += 1
+        return productRefreshGeneration
+    }
+
+    /// Records that a purchase for `productID` has started.
+    ///
+    /// Supports overlapping purchases of the same product via reference counting, publishing an Observation change only
+    /// when `productID` enters the in-flight set.
+    ///
+    /// - Parameter productID: The raw StoreKit product identifier being purchased.
+    package func beginPurchase(for productID: String) {
+        if let count = storedActivePurchaseCounts[productID] {
+            storedActivePurchaseCounts[productID] = count + 1
+        } else {
+            withMutation(keyPath: keyPaths.activePurchaseCounts) {
+                storedActivePurchaseCounts[productID] = 1
+            }
+        }
+    }
+
+    /// Records that a purchase for `productID` has finished.
+    ///
+    /// Safely clamps at zero if no purchase is recorded for `productID`, and publishes an Observation change only when
+    /// the last in-flight purchase for `productID` completes.
+    ///
+    /// - Parameter productID: The raw StoreKit product identifier whose purchase completed.
+    package func endPurchase(for productID: String) {
+        guard let count = storedActivePurchaseCounts[productID] else {
+            return
+        }
+        if count <= 1 {
+            withMutation(keyPath: keyPaths.activePurchaseCounts) {
+                _ = storedActivePurchaseCounts.removeValue(forKey: productID)
+            }
+        } else {
+            storedActivePurchaseCounts[productID] = count - 1
+        }
+    }
+
     /// Increments the active SwiftUI lifecycle mount count and schedules startup on the first mount.
     package func mountLifecycle(start: @escaping @MainActor (EntitlementAuthority<Entitlement>) async -> Void) {
+        guard !isInert else {
+            return
+        }
         lifecycleMountCount += 1
         guard lifecycleMountCount == 1 else {
             return
@@ -698,20 +773,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
             }
             await start(self)
         }
-    }
-
-    /// Decrements the active SwiftUI lifecycle mount count and stops the authority when the last mount disappears.
-    package func unmountLifecycle() {
-        guard lifecycleMountCount > 0 else {
-            return
-        }
-        lifecycleMountCount -= 1
-        guard lifecycleMountCount == 0 else {
-            return
-        }
-        lifecycleStartupTask?.cancel()
-        lifecycleStartupTask = nil
-        stop()
     }
 
     /// Processes a mapped current-entitlements sequence directly without checking the StoreKit loading policy or
@@ -728,7 +789,10 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ transactions: Transactions
     ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
         Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
-        await reconcile(transactions, alreadyFinished: [], confirming: nil)
+        guard !isInert else {
+            return []
+        }
+        return await reconcile(transactions, alreadyFinished: [], confirming: nil)
     }
 
     /// Handles one purchase or update delivery and samples the app's reconciliation policy once.
@@ -749,6 +813,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         refreshingWith transactions: Transactions
     ) async -> [Task<Void, Never>] where Transactions: AsyncSequence & Sendable,
         Transactions.Element == EntitlementTransactionResult<Entitlement>, Transactions.Failure == Never {
+        guard !isInert else {
+            return []
+        }
         let shouldReconcile = configuration.shouldLoadCurrentEntitlementsFromStoreKit()
         var finishTasks: [Task<Void, Never>] = []
         var finished: Set<UInt64> = []
@@ -792,6 +859,9 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         _ transaction: some EntitlementTransaction,
         mappedTo entitlement: Entitlement?
     ) -> Entitlement? {
+        guard !isInert else {
+            return nil
+        }
         let outcome = applyEvent(transaction, mappedTo: entitlement, reconciling: false)
         if outcome.finishing == .now {
             _ = Self.finish(transaction)
@@ -806,91 +876,111 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         logUnverified(error: error)
     }
 
-    /// Whether the authority currently holds a transaction observation task, for package-level lifecycle tests.
-    package var isObservingTransactionUpdates: Bool {
-        observationTask != nil
-    }
-
-    /// Records that a purchase for `productID` has started.
-    ///
-    /// Supports overlapping purchases of the same product via reference counting, publishing an Observation change only
-    /// when `productID` enters the in-flight set.
-    ///
-    /// - Parameter productID: The raw StoreKit product identifier being purchased.
-    package func beginPurchase(for productID: String) {
-        activePurchaseCounts[productID, default: 0] += 1
-        guard !storedPurchasingProductIDs.contains(productID) else {
+    /// Decrements the active SwiftUI lifecycle mount count and stops the authority when the last mount disappears.
+    package func unmountLifecycle() {
+        guard !isInert, lifecycleMountCount > 0 else {
             return
         }
-        withMutation(keyPath: keyPaths.purchasingProductIDs) {
-            _ = storedPurchasingProductIDs.insert(productID)
-        }
-    }
-
-    /// Records that a purchase for `productID` has finished.
-    ///
-    /// Safely clamps at zero if no purchase is recorded for `productID`, and publishes an Observation change only when
-    /// the last in-flight purchase for `productID` completes.
-    ///
-    /// - Parameter productID: The raw StoreKit product identifier whose purchase completed.
-    package func endPurchase(for productID: String) {
-        guard let currentCount = activePurchaseCounts[productID], currentCount > 0 else {
+        lifecycleMountCount -= 1
+        guard lifecycleMountCount == 0 else {
             return
         }
-        let nextCount = currentCount - 1
-        if nextCount == 0 {
-            activePurchaseCounts.removeValue(forKey: productID)
-            guard storedPurchasingProductIDs.contains(productID) else {
-                return
-            }
-            withMutation(keyPath: keyPaths.purchasingProductIDs) {
-                _ = storedPurchasingProductIDs.remove(productID)
-            }
-        } else {
-            activePurchaseCounts[productID] = nextCount
+        lifecycleStartupTask?.cancel()
+        lifecycleStartupTask = nil
+        stop()
+    }
+
+    @usableFromInline
+    func hasStoreKitAccess(to feature: some EntitlementFeature<Entitlement>) -> Bool {
+        let requirement = feature.entitlementRequirement
+        if let entitlements = requirement.allEntitlements {
+            return has(anyOf: entitlements)
+        }
+        return has(requirement.preferredEntitlement)
+    }
+
+    private nonisolated static func finish(_ transaction: any EntitlementTransaction) -> Task<Void, Never> {
+        Task {
+            await transaction.finish()
         }
     }
 
-    /// Reserves the next product-load generation, for package-level product-loading tests.
-    ///
-    /// - Returns: The generation a completed load must present to be applied.
-    package func beginProductLoad() -> Int {
-        productRefreshGeneration += 1
-        return productRefreshGeneration
+    private static func indexProducts(_ products: [Product]) -> [String: Product] {
+        var indexed: [String: Product] = [:]
+        indexed.reserveCapacity(products.count)
+        for product in products where indexed[product.id] == nil {
+            indexed[product.id] = product
+        }
+        return indexed
     }
 
-    /// Applies a completed product load unless a newer load has already been applied.
-    ///
-    /// A load that never completes, such as a cancelled one, does not block an older load from applying.
-    ///
-    /// - Parameter result: The outcome of the product request.
-    /// - Parameter generation: The generation reserved when the request started.
-    package func applyProductLoad(_ result: Result<[Product], any Swift.Error>, generation: Int) {
-        guard generation > lastAppliedProductGeneration else {
-            configuration.logDebug("Skipped applying a superseded product load.")
+    private static func insertIfHigherPriority<Key: Hashable>(
+        _ status: EntitlementSubscriptionStatus<Entitlement>,
+        for key: Key,
+        into statuses: inout [Key: EntitlementSubscriptionStatus<Entitlement>]
+    ) {
+        if let existing = statuses[key],
+            !isHigherPrioritySubscriptionStatus(status, than: existing, preferredProductIdentifier: nil) {
             return
         }
-        lastAppliedProductGeneration = generation
-        switch result {
-        case let .success(loadedProducts):
-            configuration.logDebug("Finished loading \(loadedProducts.count) product(s).")
-            products = .completed(.success(loadedProducts))
-        case let .failure(error):
-            guard case .completed(.success) = storedProducts else {
-                configuration.logDebug("Failed to load products: \(error)")
-                products = .completed(.failure(error))
-                return
+        statuses[key] = status
+    }
+
+    private static func isHigherPrioritySubscriptionStatus(
+        _ lhs: EntitlementSubscriptionStatus<Entitlement>,
+        than rhs: EntitlementSubscriptionStatus<Entitlement>,
+        preferredProductIdentifier: Entitlement.ProductIdentifier?
+    ) -> Bool {
+        let lhsState = subscriptionStatePriority(lhs.state)
+        let rhsState = subscriptionStatePriority(rhs.state)
+        if lhsState != rhsState {
+            return lhsState < rhsState
+        }
+        if let preferredProductIdentifier {
+            let lhsPreferred = lhs.productIdentifier == preferredProductIdentifier
+            let rhsPreferred = rhs.productIdentifier == preferredProductIdentifier
+            if lhsPreferred != rhsPreferred {
+                return lhsPreferred
             }
-            // A transient refresh failure must not break purchases for products already loaded this session.
-            configuration.logDebug("Failed to refresh products, keeping previously loaded products: \(error)")
+        }
+        let lhsOwnership = subscriptionOwnershipPriority(lhs.ownershipType)
+        let rhsOwnership = subscriptionOwnershipPriority(rhs.ownershipType)
+        if lhsOwnership != rhsOwnership {
+            return lhsOwnership < rhsOwnership
+        }
+        if lhs.productIdentifier.rawValue != rhs.productIdentifier.rawValue {
+            return lhs.productIdentifier.rawValue < rhs.productIdentifier.rawValue
+        }
+        return lhs.ownershipType.rawValue < rhs.ownershipType.rawValue
+    }
+
+    private static func publishedSubscriptionStatuses(
+        from records: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>]
+    ) -> [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>] {
+        var result: [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>] = [:]
+        for status in records.values {
+            insertIfHigherPriority(status, for: status.productIdentifier, into: &result)
+        }
+        return result
+    }
+
+    private static func subscriptionOwnershipPriority(_ ownershipType: Transaction.OwnershipType) -> Int {
+        switch ownershipType {
+        case .purchased: 0
+        case .familyShared: 1
+        default: 2
         }
     }
 
-    private var activeEntitlements: Set<Entitlement> {
-        guard case let .completed(.success(entitlements)) = entitlements else {
-            return []
+    private static func subscriptionStatePriority(_ state: Product.SubscriptionInfo.RenewalState) -> Int {
+        switch state {
+        case .subscribed: 0
+        case .inGracePeriod: 1
+        case .inBillingRetryPeriod: 2
+        case .expired: 3
+        case .revoked: 4
+        default: 5
         }
-        return entitlements
     }
 
     /// Discards a pass, and publishes its deferred withdrawal if it still owned the live reconciliation when cancelled.
@@ -981,12 +1071,6 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         reconciliationPass = reconciliationPass.hasDeferredWithdrawal ? .awaitingClaim : .idle
     }
 
-    private nonisolated static func finish(_ transaction: any EntitlementTransaction) -> Task<Void, Never> {
-        Task {
-            await transaction.finish()
-        }
-    }
-
     private func logUnsupported(_ transaction: any EntitlementTransaction) {
         configuration.logDebug(
             "Skipped non-renewing subscription \(transaction.productID) without an app-supplied expiration date."
@@ -1015,225 +1099,26 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         configuration.logDebug("Observing transaction updates...")
     }
 
-    private func seedSubscriptionStatuses(generation: Int) async {
-        guard !Task.isCancelled, generation == statusSeedGeneration else {
-            return
-        }
-        var seeded: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>] = [:]
-        for await batch in store.currentSubscriptionStatuses() {
-            guard !Task.isCancelled, generation == statusSeedGeneration else {
-                return
-            }
-            for status in batch {
-                let key = SubscriptionStatusKey(status)
-                if let existing = seeded[key] {
-                    if Self.isHigherPrioritySubscriptionStatus(
-                        status,
-                        than: existing,
-                        preferredProductIdentifier: nil
-                    ) {
-                        seeded[key] = status
-                    }
-                } else {
-                    seeded[key] = status
-                }
-            }
-        }
-        guard !Task.isCancelled, generation == statusSeedGeneration else {
-            return
-        }
-        var changed = false
-        for (key, status) in seeded where !liveStatusKeysSinceStart.contains(key) {
-            if subscriptionStatusRecords[key] != status {
-                subscriptionStatusRecords[key] = status
-                changed = true
-            }
-        }
-        guard changed else {
-            return
-        }
-        let updatedStatuses = Self.publishedSubscriptionStatuses(from: subscriptionStatusRecords)
-        if updatedStatuses != storedSubscriptionStatuses {
-            withMutation(keyPath: keyPaths.subscriptionStatuses) {
-                storedSubscriptionStatuses = updatedStatuses
-            }
-        }
-    }
-
-    private func startStatusObservation<Updates>(
-        _ updates: Updates
-    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
-        Updates.Element == EntitlementSubscriptionStatus<Entitlement>?, Updates.Failure == Never {
-        Task {
-            [weak self] in
-            // Billing grace and billing retry transitions surface as status changes, not as new transactions.
-            for await status in updates {
-                guard !Task.isCancelled, let self else {
-                    return
-                }
-                if let status {
-                    let key = SubscriptionStatusKey(status)
-                    liveStatusKeysSinceStart.insert(key)
-                    if subscriptionStatusRecords[key] != status {
-                        subscriptionStatusRecords[key] = status
-                        let updatedStatuses = Self.publishedSubscriptionStatuses(from: subscriptionStatusRecords)
-                        if updatedStatuses != storedSubscriptionStatuses {
-                            withMutation(keyPath: keyPaths.subscriptionStatuses) {
-                                storedSubscriptionStatuses = updatedStatuses
-                            }
-                        }
-                    }
-                }
-                await refreshEntitlements()
-            }
-        }
-    }
-
-    private func startStorefrontObservation<Updates>(
-        _ updates: Updates
-    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
-        Updates.Element == Void, Updates.Failure == Never {
-        Task {
-            [weak self] in
-            for await _ in updates {
-                guard !Task.isCancelled, let self else {
-                    return
-                }
-                await refreshProducts()
-            }
-        }
-    }
-
-    private func startTransactionObservation<Updates>(
-        _ updates: Updates
-    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
-        Updates.Element == @Sendable () -> EntitlementTransactionResult<Entitlement>, Updates.Failure == Never {
-        Task {
-            [weak self] in
-            for await mapTransaction in updates {
-                guard !Task.isCancelled, let self else {
-                    return
-                }
-                await processTransactionEvent(mapTransaction(), refreshingWith: store.currentEntitlements())
-            }
-        }
-    }
-
-    private static func indexProducts(_ products: [Product]) -> [String: Product] {
-        var indexed: [String: Product] = [:]
-        indexed.reserveCapacity(products.count)
-        for product in products where indexed[product.id] == nil {
-            indexed[product.id] = product
-        }
-        return indexed
-    }
-
-    private static func publishedSubscriptionStatuses(
-        from records: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>]
-    ) -> [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>] {
-        var result: [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>] = [:]
-        for status in records.values {
-            if let existing = result[status.productIdentifier] {
-                if isHigherPrioritySubscriptionStatus(status, than: existing, preferredProductIdentifier: nil) {
-                    result[status.productIdentifier] = status
-                }
-            } else {
-                result[status.productIdentifier] = status
-            }
-        }
-        return result
-    }
-
-    private static func isHigherPrioritySubscriptionStatus(
-        _ lhs: EntitlementSubscriptionStatus<Entitlement>,
-        than rhs: EntitlementSubscriptionStatus<Entitlement>,
-        preferredProductIdentifier: Entitlement.ProductIdentifier?
-    ) -> Bool {
-        let lhsState = subscriptionStatePriority(lhs.state)
-        let rhsState = subscriptionStatePriority(rhs.state)
-        if lhsState != rhsState {
-            return lhsState < rhsState
-        }
-        if let preferredProductIdentifier {
-            let lhsPreferred = lhs.productIdentifier == preferredProductIdentifier
-            let rhsPreferred = rhs.productIdentifier == preferredProductIdentifier
-            if lhsPreferred != rhsPreferred {
-                return lhsPreferred
-            }
-        }
-        let lhsOwnership = subscriptionOwnershipPriority(lhs.ownershipType)
-        let rhsOwnership = subscriptionOwnershipPriority(rhs.ownershipType)
-        if lhsOwnership != rhsOwnership {
-            return lhsOwnership < rhsOwnership
-        }
-        if lhs.productIdentifier.id != rhs.productIdentifier.id {
-            return lhs.productIdentifier.id < rhs.productIdentifier.id
-        }
-        return lhs.ownershipType.rawValue < rhs.ownershipType.rawValue
-    }
-
-    private static func subscriptionOwnershipPriority(_ ownershipType: Transaction.OwnershipType) -> Int {
-        switch ownershipType {
-        case .purchased: 0
-        case .familyShared: 1
-        default: 2
-        }
-    }
-
-    private static func subscriptionStatePriority(_ state: Product.SubscriptionInfo.RenewalState) -> Int {
-        switch state {
-        case .subscribed: 0
-        case .inGracePeriod: 1
-        case .inBillingRetryPeriod: 2
-        case .expired: 3
-        case .revoked: 4
-        default: 5
-        }
-    }
-
     private func publishAccess(confirming: Bool = false) {
         if case .awaitingClaim = reconciliationPass {
             reconciliationPass = .idle
         }
         let now = store.now()
-        var granted = opaqueEntitlements
-        var purchased: Set<String> = []
-        var updatedProductOwnerships: [String: Set<Transaction.OwnershipType>] = [:]
-        var updatedEntitlementOwnerships: [Entitlement: Set<Transaction.OwnershipType>] = [:]
-        var updatedProductExpirations: [String: Date] = [:]
-        var nonExpiringProductIDs: Set<String> = []
+        var builder = Access.Builder(baseEntitlements: opaqueEntitlements)
         for (key, record) in records {
             guard let entitlement = record.activeEntitlement(at: now) else {
                 continue
             }
-            granted.insert(entitlement)
-            if key.ownershipType == .purchased {
-                purchased.insert(key.productID)
-            }
-            updatedProductOwnerships[key.productID, default: []].insert(key.ownershipType)
-            updatedEntitlementOwnerships[entitlement, default: []].insert(key.ownershipType)
-            if let reportedExpirationDate = record.reportedExpirationDate {
-                if !nonExpiringProductIDs.contains(key.productID) {
-                    if let existing = updatedProductExpirations[key.productID] {
-                        updatedProductExpirations[key.productID] = max(existing, reportedExpirationDate)
-                    } else {
-                        updatedProductExpirations[key.productID] = reportedExpirationDate
-                    }
-                }
-            } else {
-                nonExpiringProductIDs.insert(key.productID)
-                updatedProductExpirations.removeValue(forKey: key.productID)
-            }
+            builder.record(
+                productID: key.productID,
+                entitlement: entitlement,
+                ownershipType: key.ownershipType,
+                expirationDate: record.reportedExpirationDate
+            )
         }
-        let updated = Access(
-            entitlements: .completed(.success(granted)),
-            entitlementOwnerships: updatedEntitlementOwnerships,
-            hasConfirmedEntitlements: storedAccess.hasConfirmedEntitlements || confirming,
-            productExpirations: updatedProductExpirations,
-            productOwnerships: updatedProductOwnerships,
-            purchasedProductIDs: purchased
-        )
-        let entitlementsChanged = !storedAccess.hasSameSuccessfulEntitlements(as: updated)
+        let granted = builder.entitlements
+        let updated = builder.build(hasConfirmedEntitlements: storedAccess.hasConfirmedEntitlements || confirming)
+        let entitlementsChanged = storedAccess.entitlements != updated.entitlements
         let confirmationChanged = storedAccess.hasConfirmedEntitlements != updated.hasConfirmedEntitlements
         let purchasesChanged = storedAccess.purchasedProductIDs != updated.purchasedProductIDs
         let productOwnershipsChanged = storedAccess.productOwnerships != updated.productOwnerships
@@ -1258,36 +1143,12 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
     }
 
-    private func withAccessMutations(
-        _ mutations: AccessMutations,
-        _ body: () -> Void
-    ) {
-        if mutations.contains(.entitlements) {
-            withMutation(keyPath: keyPaths.entitlements) {
-                withAccessMutations(mutations.subtracting(.entitlements), body)
+    private func publishSubscriptionStatuses() {
+        let updatedStatuses = Self.publishedSubscriptionStatuses(from: subscriptionStatusRecords)
+        if updatedStatuses != storedSubscriptionStatuses {
+            withMutation(keyPath: keyPaths.subscriptionStatuses) {
+                storedSubscriptionStatuses = updatedStatuses
             }
-        } else if mutations.contains(.hasConfirmedEntitlements) {
-            withMutation(keyPath: keyPaths.hasConfirmedEntitlements) {
-                withAccessMutations(mutations.subtracting(.hasConfirmedEntitlements), body)
-            }
-        } else if mutations.contains(.purchasedProductIDs) {
-            withMutation(keyPath: keyPaths.purchasedProductIDs) {
-                withAccessMutations(mutations.subtracting(.purchasedProductIDs), body)
-            }
-        } else if mutations.contains(.productOwnerships) {
-            withMutation(keyPath: keyPaths.productOwnerships) {
-                withAccessMutations(mutations.subtracting(.productOwnerships), body)
-            }
-        } else if mutations.contains(.entitlementOwnerships) {
-            withMutation(keyPath: keyPaths.entitlementOwnerships) {
-                withAccessMutations(mutations.subtracting(.entitlementOwnerships), body)
-            }
-        } else if mutations.contains(.productExpirations) {
-            withMutation(keyPath: keyPaths.productExpirations) {
-                withAccessMutations(mutations.subtracting(.productExpirations), body)
-            }
-        } else {
-            body()
         }
     }
 
@@ -1417,34 +1278,274 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         }
         return .withdraw
     }
+
+    private func seedSubscriptionStatuses(generation: Int) async {
+        guard !Task.isCancelled, generation == statusSeedGeneration else {
+            return
+        }
+        var seeded: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>] = [:]
+        var unverifiedKeys: Set<SubscriptionStatusKey> = []
+        for await batch in store.currentSubscriptionStatuses() {
+            guard !Task.isCancelled, generation == statusSeedGeneration else {
+                return
+            }
+            for entry in batch {
+                switch entry {
+                case let .verified(status):
+                    Self.insertIfHigherPriority(status, for: SubscriptionStatusKey(status), into: &seeded)
+                case let .unverified(subscriptionGroupID, ownershipType):
+                    unverifiedKeys.insert(
+                        SubscriptionStatusKey(ownershipType: ownershipType, subscriptionGroupID: subscriptionGroupID)
+                    )
+                }
+            }
+        }
+        guard !Task.isCancelled, generation == statusSeedGeneration else {
+            return
+        }
+        var changed = false
+        for key in Array(subscriptionStatusRecords.keys)
+            where seeded[key] == nil && !liveStatusKeysSinceStart.contains(key) && !unverifiedKeys.contains(key) {
+            subscriptionStatusRecords.removeValue(forKey: key)
+            changed = true
+        }
+        for (key, status) in seeded where !liveStatusKeysSinceStart.contains(key) {
+            if subscriptionStatusRecords[key] != status {
+                subscriptionStatusRecords[key] = status
+                changed = true
+            }
+        }
+        if changed {
+            publishSubscriptionStatuses()
+        }
+    }
+
+    private func startStatusObservation<Updates>(
+        _ updates: Updates
+    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
+        Updates.Element == EntitlementSubscriptionStatus<Entitlement>?, Updates.Failure == Never {
+        Task {
+            [weak self] in
+            // Billing grace and billing retry transitions surface as status changes, not as new transactions.
+            for await status in updates {
+                guard !Task.isCancelled, let self else {
+                    return
+                }
+                if let status {
+                    let key = SubscriptionStatusKey(status)
+                    liveStatusKeysSinceStart.insert(key)
+                    if subscriptionStatusRecords[key] != status {
+                        subscriptionStatusRecords[key] = status
+                        publishSubscriptionStatuses()
+                    }
+                }
+                await refreshEntitlements()
+            }
+        }
+    }
+
+    private func startStorefrontObservation<Updates>(
+        _ updates: Updates
+    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
+        Updates.Element == Void, Updates.Failure == Never {
+        Task {
+            [weak self] in
+            for await _ in updates {
+                guard !Task.isCancelled, let self else {
+                    return
+                }
+                await refreshProducts()
+            }
+        }
+    }
+
+    private func startTransactionObservation<Updates>(
+        _ updates: Updates
+    ) -> Task<Void, Never> where Updates: AsyncSequence & Sendable,
+        Updates.Element == @Sendable () -> EntitlementTransactionResult<Entitlement>, Updates.Failure == Never {
+        Task {
+            [weak self] in
+            for await mapTransaction in updates {
+                guard !Task.isCancelled, let self else {
+                    return
+                }
+                await processTransactionEvent(mapTransaction(), refreshingWith: store.currentEntitlements())
+            }
+        }
+    }
+
+    private func withAccessMutations(
+        _ mutations: AccessMutations,
+        _ body: () -> Void
+    ) {
+        if mutations.contains(.entitlements) {
+            withMutation(keyPath: keyPaths.entitlements) {
+                withAccessMutations(mutations.subtracting(.entitlements), body)
+            }
+        } else if mutations.contains(.hasConfirmedEntitlements) {
+            withMutation(keyPath: keyPaths.hasConfirmedEntitlements) {
+                withAccessMutations(mutations.subtracting(.hasConfirmedEntitlements), body)
+            }
+        } else if mutations.contains(.purchasedProductIDs) {
+            withMutation(keyPath: keyPaths.purchasedProductIDs) {
+                withAccessMutations(mutations.subtracting(.purchasedProductIDs), body)
+            }
+        } else if mutations.contains(.productOwnerships) {
+            withMutation(keyPath: keyPaths.productOwnerships) {
+                withAccessMutations(mutations.subtracting(.productOwnerships), body)
+            }
+        } else if mutations.contains(.entitlementOwnerships) {
+            withMutation(keyPath: keyPaths.entitlementOwnerships) {
+                withAccessMutations(mutations.subtracting(.entitlementOwnerships), body)
+            }
+        } else if mutations.contains(.productExpirations) {
+            withMutation(keyPath: keyPaths.productExpirations) {
+                withAccessMutations(mutations.subtracting(.productExpirations), body)
+            }
+        } else {
+            body()
+        }
+    }
 }
 
 extension EntitlementAuthority {
     /// The published entitlement state and the provenance behind it, updated atomically from one snapshot.
-    fileprivate struct Access {
-        let entitlements: AsyncResult<Set<Entitlement>, Never>
-        let entitlementOwnerships: [Entitlement: Set<Transaction.OwnershipType>]
-        let hasConfirmedEntitlements: Bool
-        let productExpirations: [String: Date]
-        let productOwnerships: [String: Set<Transaction.OwnershipType>]
-        let purchasedProductIDs: Set<String>
+    ///
+    /// Separating `.inProgress` from `.resolved` makes impossible states—such as confirmed entitlements or active
+    /// purchase provenance paired with `.inProgress`—unrepresentable.
+    fileprivate enum Access {
+        case inProgress
+        case resolved(Resolved)
 
-        func hasSameSuccessfulEntitlements(as other: Access) -> Bool {
-            switch (entitlements, other.entitlements) {
-            case let (.completed(.success(current)), .completed(.success(updated))): current == updated
-            default: false
+        struct Resolved {
+            let entitlements: Set<Entitlement>
+            let entitlementOwnerships: [Entitlement: Set<Transaction.OwnershipType>]
+            let hasConfirmedEntitlements: Bool
+            let productExpirations: [String: Date]
+            let productOwnerships: [String: Set<Transaction.OwnershipType>]
+            let purchasedProductIDs: Set<String>
+        }
+
+        struct Builder {
+            private(set) var entitlements: Set<Entitlement>
+            private var entitlementOwnerships: [Entitlement: Set<Transaction.OwnershipType>] = [:]
+            private var nonExpiringProductIDs: Set<String> = []
+            private var productExpirations: [String: Date] = [:]
+            private var productOwnerships: [String: Set<Transaction.OwnershipType>] = [:]
+            private var purchasedProductIDs: Set<String> = []
+
+            init(baseEntitlements: Set<Entitlement>) {
+                entitlements = baseEntitlements
+            }
+
+            mutating func record(
+                productID: String,
+                entitlement: Entitlement,
+                ownershipType: Transaction.OwnershipType,
+                expirationDate: Date?
+            ) {
+                entitlements.insert(entitlement)
+                if ownershipType == .purchased {
+                    purchasedProductIDs.insert(productID)
+                }
+                productOwnerships[productID, default: []].insert(ownershipType)
+                entitlementOwnerships[entitlement, default: []].insert(ownershipType)
+                if let expirationDate {
+                    if !nonExpiringProductIDs.contains(productID) {
+                        if let existing = productExpirations[productID] {
+                            productExpirations[productID] = max(existing, expirationDate)
+                        } else {
+                            productExpirations[productID] = expirationDate
+                        }
+                    }
+                } else {
+                    nonExpiringProductIDs.insert(productID)
+                    productExpirations.removeValue(forKey: productID)
+                }
+            }
+
+            func build(hasConfirmedEntitlements: Bool) -> Access {
+                .resolved(
+                    Resolved(
+                        entitlements: entitlements,
+                        entitlementOwnerships: entitlementOwnerships,
+                        hasConfirmedEntitlements: hasConfirmedEntitlements,
+                        productExpirations: productExpirations,
+                        productOwnerships: productOwnerships,
+                        purchasedProductIDs: purchasedProductIDs
+                    )
+                )
+            }
+        }
+
+        var entitlements: AsyncResult<Set<Entitlement>, Never> {
+            switch self {
+            case .inProgress: .inProgress
+            case let .resolved(resolved): .completed(.success(resolved.entitlements))
+            }
+        }
+
+        var entitlementOwnerships: [Entitlement: Set<Transaction.OwnershipType>] {
+            switch self {
+            case .inProgress: [:]
+            case let .resolved(resolved): resolved.entitlementOwnerships
+            }
+        }
+
+        var hasConfirmedEntitlements: Bool {
+            switch self {
+            case .inProgress: false
+            case let .resolved(resolved): resolved.hasConfirmedEntitlements
+            }
+        }
+
+        var productExpirations: [String: Date] {
+            switch self {
+            case .inProgress: [:]
+            case let .resolved(resolved): resolved.productExpirations
+            }
+        }
+
+        var productOwnerships: [String: Set<Transaction.OwnershipType>] {
+            switch self {
+            case .inProgress: [:]
+            case let .resolved(resolved): resolved.productOwnerships
+            }
+        }
+
+        var purchasedProductIDs: Set<String> {
+            switch self {
+            case .inProgress: []
+            case let .resolved(resolved): resolved.purchasedProductIDs
+            }
+        }
+
+        init(initialEntitlements: AsyncResult<Set<Entitlement>, Never>) {
+            if let cached = initialEntitlements.value {
+                self = .resolved(
+                    Resolved(
+                        entitlements: cached,
+                        entitlementOwnerships: [:],
+                        hasConfirmedEntitlements: false,
+                        productExpirations: [:],
+                        productOwnerships: [:],
+                        purchasedProductIDs: []
+                    )
+                )
+            } else {
+                self = .inProgress
             }
         }
     }
 }
 
 private struct AccessMutations: OptionSet {
+    static let entitlementOwnerships = Self(rawValue: 1 << 4)
     static let entitlements = Self(rawValue: 1 << 0)
     static let hasConfirmedEntitlements = Self(rawValue: 1 << 1)
-    static let purchasedProductIDs = Self(rawValue: 1 << 2)
-    static let productOwnerships = Self(rawValue: 1 << 3)
-    static let entitlementOwnerships = Self(rawValue: 1 << 4)
     static let productExpirations = Self(rawValue: 1 << 5)
+    static let productOwnerships = Self(rawValue: 1 << 3)
+    static let purchasedProductIDs = Self(rawValue: 1 << 2)
 
     let rawValue: UInt8
 }
@@ -1476,12 +1577,13 @@ extension EntitlementAuthority {
     /// Cached Observation key paths so hot generic property reads avoid reconstructing them dynamically.
     @MainActor
     private struct KeyPaths {
-        let entitlements: KeyPath<EntitlementAuthority<Entitlement>, AsyncResult<Set<Entitlement>, Never>> =
-            \.entitlements
+        let activePurchaseCounts: KeyPath<EntitlementAuthority<Entitlement>, [String: Int]> = \.activePurchaseCounts
         let entitlementOwnerships: KeyPath<
             EntitlementAuthority<Entitlement>,
             [Entitlement: Set<Transaction.OwnershipType>]
         > = \.entitlementOwnerships
+        let entitlements: KeyPath<EntitlementAuthority<Entitlement>, AsyncResult<Set<Entitlement>, Never>> =
+            \.entitlements
         let hasConfirmedEntitlements: KeyPath<EntitlementAuthority<Entitlement>, Bool> = \.hasConfirmedEntitlements
         let isStarted: KeyPath<EntitlementAuthority<Entitlement>, Bool> = \.isStarted
         let productExpirations: KeyPath<EntitlementAuthority<Entitlement>, [String: Date]> = \.productExpirations
@@ -1491,7 +1593,6 @@ extension EntitlementAuthority {
         > = \.productOwnerships
         let products: KeyPath<EntitlementAuthority<Entitlement>, AsyncResult<[Product], any Swift.Error>> = \.products
         let purchasedProductIDs: KeyPath<EntitlementAuthority<Entitlement>, Set<String>> = \.purchasedProductIDs
-        let purchasingProductIDs: KeyPath<EntitlementAuthority<Entitlement>, Set<String>> = \.purchasingProductIDs
         let subscriptionStatuses: KeyPath<
             EntitlementAuthority<Entitlement>,
             [Entitlement.ProductIdentifier: EntitlementSubscriptionStatus<Entitlement>]
@@ -1505,6 +1606,11 @@ extension EntitlementAuthority {
     fileprivate struct SubscriptionStatusKey: Hashable {
         let ownershipType: Transaction.OwnershipType
         let subscriptionGroupID: String
+
+        init(ownershipType: Transaction.OwnershipType, subscriptionGroupID: String) {
+            self.ownershipType = ownershipType
+            self.subscriptionGroupID = subscriptionGroupID
+        }
 
         init(_ status: EntitlementSubscriptionStatus<Entitlement>) {
             ownershipType = status.ownershipType
@@ -1711,10 +1817,17 @@ extension EntitlementAuthority {
 extension EntitlementAuthority {
     /// StoreKit I/O operations used by the authority.
     package struct StoreBoundary: Sendable {
+        /// One entry from a `Product.SubscriptionInfo.Status.all` group batch.
+        package enum StatusSeedEntry: Sendable {
+            /// An unverified status transaction whose lane should be preserved across reseeding.
+            case unverified(subscriptionGroupID: String, ownershipType: Transaction.OwnershipType)
+            /// A verified, mapped subscription status snapshot.
+            case verified(EntitlementSubscriptionStatus<Entitlement>)
+        }
+
         package typealias EntitlementStream = any AsyncSequence<EntitlementTransactionResult<Entitlement>, Never>
             & Sendable
-        package typealias StatusSeedStream = any AsyncSequence<[EntitlementSubscriptionStatus<Entitlement>], Never>
-            & Sendable
+        package typealias StatusSeedStream = any AsyncSequence<[StatusSeedEntry], Never> & Sendable
         package typealias StatusStream = any AsyncSequence<EntitlementSubscriptionStatus<Entitlement>?, Never>
             & Sendable
         package typealias StorefrontUpdateStream = any AsyncSequence<Void, Never> & Sendable
@@ -1765,7 +1878,19 @@ extension EntitlementAuthority {
                 currentEntitlements: { Transaction.currentEntitlements.map(map) },
                 currentSubscriptionStatuses: {
                     Product.SubscriptionInfo.Status.all.map { group in
-                        group.statuses.compactMap(EntitlementSubscriptionStatus.init)
+                        group.statuses.compactMap { status -> StatusSeedEntry? in
+                            if let mapped = EntitlementSubscriptionStatus<Entitlement>(status) {
+                                return .verified(mapped)
+                            }
+                            if case let .unverified(transaction, _) = status.transaction,
+                                let subscriptionGroupID = transaction.subscriptionGroupID {
+                                return .unverified(
+                                    subscriptionGroupID: subscriptionGroupID,
+                                    ownershipType: transaction.ownershipType
+                                )
+                            }
+                            return nil
+                        }
                     }
                 },
                 loadProducts: { try await Product.products(for: $0) },
@@ -1840,7 +1965,8 @@ extension EntitlementAuthority {
     ///
     /// Available only in `DEBUG` builds. Safe to install with `View.entitlementAuthority(_:)` or `.environment(_:)`
     /// inside `#Preview` blocks (wrap `#Preview` in `#if DEBUG` because preview bodies compile in Release builds).
-    /// Calling `start()`, `refreshEntitlements()`, or `restorePurchases()` never queries StoreKit or clears seeded
+    /// Calling `start()`, `stop()`, `refreshProducts()`, `refreshEntitlements()`, `restorePurchases()`, or
+    /// `process(_:)` is a no-op that never queries StoreKit, mutates `isStarted` or `products`, or alters seeded
     /// entitlements, purchases, or subscription statuses.
     ///
     /// - Parameter entitlements: Entitlements to make active in addition to those granted by `purchases`. Defaults to
@@ -1854,63 +1980,31 @@ extension EntitlementAuthority {
         purchases: [PreviewPurchase] = [],
         subscriptionStatuses: [EntitlementSubscriptionStatus<Entitlement>] = []
     ) -> EntitlementAuthority {
-        var activeEntitlements = entitlements
-        var purchasedProductIDs: Set<String> = []
-        var productOwnerships: [String: Set<Transaction.OwnershipType>] = [:]
-        var entitlementOwnerships: [Entitlement: Set<Transaction.OwnershipType>] = [:]
-        var productExpirations: [String: Date] = [:]
-        var nonExpiringProductIDs: Set<String> = []
-
+        var builder = Access.Builder(baseEntitlements: entitlements)
         for purchase in purchases {
-            activeEntitlements.insert(purchase.entitlement)
-            let productID = purchase.productIdentifier.id
-            if purchase.ownershipType == .purchased {
-                purchasedProductIDs.insert(productID)
-            }
-            productOwnerships[productID, default: []].insert(purchase.ownershipType)
-            entitlementOwnerships[purchase.entitlement, default: []].insert(purchase.ownershipType)
-            if let expirationDate = purchase.expirationDate {
-                if !nonExpiringProductIDs.contains(productID) {
-                    if let existing = productExpirations[productID] {
-                        productExpirations[productID] = max(existing, expirationDate)
-                    } else {
-                        productExpirations[productID] = expirationDate
-                    }
-                }
-            } else {
-                nonExpiringProductIDs.insert(productID)
-                productExpirations.removeValue(forKey: productID)
-            }
+            builder.record(
+                productID: purchase.productIdentifier.rawValue,
+                entitlement: purchase.entitlement,
+                ownershipType: purchase.ownershipType,
+                expirationDate: purchase.expirationDate
+            )
         }
 
         var statusRecords: [SubscriptionStatusKey: EntitlementSubscriptionStatus<Entitlement>] = [:]
         for status in subscriptionStatuses {
-            let key = SubscriptionStatusKey(status)
-            if let existing = statusRecords[key] {
-                if isHigherPrioritySubscriptionStatus(status, than: existing, preferredProductIdentifier: nil) {
-                    statusRecords[key] = status
-                }
-            } else {
-                statusRecords[key] = status
-            }
+            insertIfHigherPriority(status, for: SubscriptionStatusKey(status), into: &statusRecords)
         }
 
         return EntitlementAuthority(
-            access: Access(
-                entitlements: .completed(.success(activeEntitlements)),
-                entitlementOwnerships: entitlementOwnerships,
-                hasConfirmedEntitlements: true,
-                productExpirations: productExpirations,
-                productOwnerships: productOwnerships,
-                purchasedProductIDs: purchasedProductIDs
-            ),
+            access: builder.build(hasConfirmedEntitlements: true),
             products: .completed(.success([])),
             subscriptionStatusRecords: statusRecords,
             configuration: .ephemeral(
                 shouldLoadCurrentEntitlementsFromStoreKit: { false },
                 syncPurchasesWithAppStore: {}
             ),
-            store: .inert
+            store: .inert,
+            isInert: true
         )
     }
 }

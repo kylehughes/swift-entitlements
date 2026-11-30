@@ -37,12 +37,13 @@ public struct EntitlementSubscriptionStatus<Entitlement>: Hashable, Sendable whe
 
     /// Whether the subscription is scheduled to renew into a different product than `productIdentifier`.
     public var isPendingRenewalChange: Bool {
-        guard let renewalInfo else {
+        guard let renewalInfo,
+            renewalInfo.willAutoRenew,
+            let nextProductID = renewalInfo.autoRenewPreferenceProductID,
+            !nextProductID.isEmpty else {
             return false
         }
-        return renewalInfo.willAutoRenew
-            && renewalInfo.autoRenewPreferenceProductID != nil
-            && renewalInfo.autoRenewPreferenceProductID != productIdentifier.id
+        return nextProductID != productIdentifier.rawValue
     }
 
     /// Creates a subscription status snapshot.
@@ -133,20 +134,6 @@ extension EntitlementSubscriptionStatus {
 }
 
 extension EntitlementSubscriptionStatus {
-    init?(_ status: Product.SubscriptionInfo.Status) {
-        let verifiedRenewalInfo: RenewalInfo? = switch status.renewalInfo {
-        case let .verified(info): RenewalInfo(info)
-        case .unverified: nil
-        }
-        self.init(
-            state: status.state,
-            transaction: status.transaction,
-            renewalInfo: verifiedRenewalInfo,
-            mapEntitlement: Entitlement.init(transaction:),
-            mapProductIdentifier: Entitlement.ProductIdentifier.init(transaction:)
-        )
-    }
-
     package init?<Base: EntitlementTransaction>(
         state: Product.SubscriptionInfo.RenewalState,
         transaction: VerificationResult<Base>,
@@ -167,6 +154,20 @@ extension EntitlementSubscriptionStatus {
             ownershipType: verifiedTransaction.ownershipType,
             subscriptionGroupID: subscriptionGroupID,
             renewalInfo: renewalInfo
+        )
+    }
+
+    init?(_ status: Product.SubscriptionInfo.Status) {
+        let verifiedRenewalInfo: RenewalInfo? = switch status.renewalInfo {
+        case let .verified(info): RenewalInfo(info)
+        case .unverified: nil
+        }
+        self.init(
+            state: status.state,
+            transaction: status.transaction,
+            renewalInfo: verifiedRenewalInfo,
+            mapEntitlement: Entitlement.init(transaction:),
+            mapProductIdentifier: Entitlement.ProductIdentifier.init(transaction:)
         )
     }
 }

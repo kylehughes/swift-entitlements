@@ -5,8 +5,8 @@
 import Entitlements
 import Foundation
 import Observation
-import Synchronization
 import StoreKit
+import Synchronization
 import Testing
 
 @MainActor
@@ -80,12 +80,38 @@ struct EntitlementAuthorityTests {
         #expect(seeded.subscriptionStatus(for: TestProductIdentifier.yearly) == status)
         #expect(seeded.subscriptionStatus(for: TestEntitlement.pro) == status)
 
-        // Running lifecycle, refresh, and restore operations must preserve all seeded state.
+        // Lifecycle, refresh, restore, and transaction processing must stay completely inert without mutating state.
+        let observedMutation = Mutex(false)
+        withObservationTracking {
+            _ = seeded.isStarted
+            _ = seeded.products
+        } onChange: {
+            observedMutation.withLock { $0 = true }
+        }
+
+        let didFinish = Mutex(false)
+        let fixture = TransactionFixture(
+            id: 42,
+            onFinish: { didFinish.withLock { $0 = true } },
+            productID: TestProductIdentifier.lifetime.rawValue
+        )
+
         await seeded.start()
+        await seeded.refreshProducts()
         await seeded.refreshEntitlements()
         try await seeded.restorePurchases()
+        await seeded.process(.pending)
+        let finishTasks = await seeded.processTransactionEvent(
+            .verified(fixture, mappedTo: .lifetime),
+            refreshingWith: transactionResults([])
+        )
+        _ = seeded.resolve(fixture, mappedTo: .lifetime)
         seeded.stop()
 
+        #expect(!seeded.isStarted)
+        #expect(!observedMutation.withLock { $0 })
+        #expect(finishTasks.isEmpty)
+        #expect(!didFinish.withLock { $0 })
         #expect(seeded.hasConfirmedEntitlements)
         #expect(seeded.has(.lifetime))
         #expect(seeded.has(.pro))
@@ -110,7 +136,7 @@ struct EntitlementAuthorityTests {
     }
 
     @Test("Standard Observations tracks product state changes on EntitlementAuthority")
-    func observationsTracksProductStateChanges() async {
+    func observationsTracksProductStateChanges() async throws {
         let authority = EntitlementAuthority<EmptyEntitlement>(
             configuration: makeEmptyConfiguration(),
             store: makeStoreBoundary()
@@ -130,20 +156,27 @@ struct EntitlementAuthorityTests {
                 }
             }
         }
-        defer { task.cancel() }
+        do {
+            try #require(await initialSeen.wait())
+            #expect(states == [true])
 
-        #expect(await initialSeen.wait())
-        #expect(states == [true])
-
-        await authority.refreshProducts()
-        #expect(await changed.wait())
-        #expect(states == [true, false])
+            await authority.refreshProducts()
+            try #require(await changed.wait())
+            #expect(states == [true, false])
+            task.cancel()
+            await task.value
+        } catch {
+            task.cancel()
+            await task.value
+            throw error
+        }
     }
 
     @Test("Storefront updates refresh products while started and stop when stopped")
     func storefrontUpdatesRefreshProductsWhileStarted() async throws {
         let storefrontReady = TestSignal()
         let storefrontSecondWait = TestSignal()
+        let storefrontExited = TestSignal()
         let waitCount = Mutex(0)
         let productLoads = Mutex(0)
 
@@ -158,7 +191,8 @@ struct EntitlementAuthorityTests {
                 } else if count == 2 {
                     storefrontSecondWait.signal()
                 }
-            }
+            },
+            onIteratorDeinit: { storefrontExited.signal() }
         )
         let authority = EntitlementAuthority<EmptyEntitlement>(
             configuration: makeEmptyConfiguration(),
@@ -182,6 +216,11 @@ struct EntitlementAuthorityTests {
         storefrontSequence.yield(())
         try #require(await storefrontSecondWait.wait())
 
+        #expect(productLoads.withLock { $0 } == loadsAfterStart + 1)
+
+        authority.stop()
+        storefrontSequence.yield(())
+        try #require(await storefrontExited.wait())
         #expect(productLoads.withLock { $0 } == loadsAfterStart + 1)
     }
 
