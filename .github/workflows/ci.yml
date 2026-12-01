@@ -49,11 +49,35 @@ jobs:
           -scheme swift-entitlements-Package
           -destination 'generic/platform=macOS,variant=Mac Catalyst'
           SWIFT_SUPPRESS_WARNINGS=NO
+      - name: Boot iOS Simulator
+        run: |
+          SIMULATOR_UDID=$(python3 - <<'PY'
+          import json, subprocess
+
+          runtimes = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "available", "--json"], text=True))["runtimes"]
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"], text=True))["devices"]
+
+          ios_runtimes = sorted(
+              (r for r in runtimes if r.get("platform") == "iOS" and r.get("isAvailable")),
+              key=lambda r: tuple(int(p) for p in r["version"].split(".")),
+              reverse=True,
+          )
+          for runtime in ios_runtimes:
+              for dev in devices.get(runtime["identifier"], []):
+                  if dev.get("isAvailable") and dev.get("name") == "iPhone 17":
+                      print(dev["udid"])
+                      raise SystemExit(0)
+          raise SystemExit("No available iPhone 17 simulator found")
+          PY
+          )
+          echo "IOS_SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$SIMULATOR_UDID" -b
       - name: Test (iOS Simulator)
         run: >-
           xcodebuild test
           -scheme swift-entitlements-Package
-          -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
+          -destination "platform=iOS Simulator,id=${{ env.IOS_SIMULATOR_UDID }}"
+          -parallel-testing-enabled NO
           -enableCodeCoverage YES
           SWIFT_SUPPRESS_WARNINGS=NO
       - name: Test (StoreKit Host, iOS Simulator)
@@ -61,7 +85,7 @@ jobs:
           xcodebuild build-for-testing \
             -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
             -scheme StoreKitHost \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -destination "platform=iOS Simulator,id=${{ env.IOS_SIMULATOR_UDID }}" \
             SWIFT_SUPPRESS_WARNINGS=NO
           # On a fresh iOS 27 simulator, SKTestSession.init(contentsOf:) opens StoreKitServiceConnection
           # before saving the Octane config, so storekitd caches Sandbox for _processPayment on launch 1.
@@ -69,11 +93,11 @@ jobs:
           xcodebuild test-without-building \
             -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
             -scheme StoreKitHost \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -destination "platform=iOS Simulator,id=${{ env.IOS_SIMULATOR_UDID }}" \
             -parallel-testing-enabled NO \
             -only-testing:'HostTests/StoreKitIntegrationTests/loadProductsAndLookupOverloads()'
           xcodebuild test-without-building \
             -project Tests/StoreKitHost/StoreKitHost.xcodeproj \
             -scheme StoreKitHost \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -destination "platform=iOS Simulator,id=${{ env.IOS_SIMULATOR_UDID }}" \
             -parallel-testing-enabled NO
