@@ -12,7 +12,7 @@ Link `Entitlements` alone for UI-free models or custom UI code, or add `Entitlem
 
 ## Quick start
 
-Suppose an app gates `ExportView` behind an app-defined feature `AppFeature.export`, unlocked by a `pro` entitlement from monthly, annual, or lifetime products. In a descendant SwiftUI view, `@EntitledFeature` reads access from the environment and `@Environment(\.purchase)` runs the upgrade.
+Suppose an app gates `ExportView` behind an app-defined feature `AppFeature.export`, unlocked by either a `plus` entitlement (from monthly, annual, or lifetime products) or an `ultra` entitlement, while preferring `plus` for export upgrades. In a descendant SwiftUI view, `@EntitledFeature` reads access from the environment and `@Environment(\.purchase)` runs the upgrade.
 
 ```swift
 import EntitlementsUI
@@ -32,7 +32,7 @@ struct ContentView: View {
         if export.isEntitled {
             ExportView()
         } else {
-            Button("Upgrade to Pro") {
+            Button("Upgrade to Plus") {
                 Task {
                     await upgrade()
                 }
@@ -53,39 +53,57 @@ struct ContentView: View {
 
 When the user taps the upgrade button, `purchase(export)` buys the feature's preferred product and awaits `EntitlementAuthority.process(_:)` before returning. A verified, eligible purchase updates `export.isEntitled` immediately, writes your cache when the active entitlement set changes, and schedules `Transaction.finish()`. Pending, cancelled, and unverified outcomes return without throwing or showing an alert, while thrown `EntitlementPurchaseError` values present a localized alert through `.purchaseErrorAlert(for:)`.
 
-Define the product identifiers, entitlement mapping, and feature that back `ContentView`.
+Define the product identifiers, entitlement mapping, and features that back `ContentView`.
 
 ```swift
 import Entitlements
 import StoreKit
 
 enum AppProductIdentifier: String, CaseIterable, StoreProductIdentifier {
-    case proMonthly = "com.example.app.pro.monthly"
-    case proAnnual = "com.example.app.pro.annual"
-    case proLifetime = "com.example.app.pro.lifetime"
+    case plusMonthly = "com.example.app.plus.monthly"
+    case plusAnnual = "com.example.app.plus.annual"
+    case plusLifetime = "com.example.app.plus.lifetime"
+    case ultraMonthly = "com.example.app.ultra.monthly"
+    case ultraAnnual = "com.example.app.ultra.annual"
 }
 
 enum AppEntitlement: String, Codable, StoreEntitlement {
-    case pro
+    case plus
+    case ultra
 
     init?(transaction: Transaction) {
         switch AppProductIdentifier(transaction: transaction) {
-        case .proMonthly, .proAnnual, .proLifetime:
-            self = .pro
+        case .plusMonthly, .plusAnnual, .plusLifetime:
+            self = .plus
+        case .ultraMonthly, .ultraAnnual:
+            self = .ultra
         case nil:
             return nil
         }
     }
 
-    var preferredProductIdentifier: AppProductIdentifier { .proAnnual }
+    var preferredProductIdentifier: AppProductIdentifier {
+        switch self {
+        case .plus: .plusAnnual
+        case .ultra: .ultraAnnual
+        }
+    }
 }
 
 enum AppFeature: EntitlementFeature {
     typealias Entitlement = AppEntitlement
 
     case export
+    case cloudSync
 
-    var entitlementRequirement: EntitlementRequirement<AppEntitlement> { .init(.pro) }
+    var entitlementRequirement: EntitlementRequirement<AppEntitlement> {
+        switch self {
+        case .export:
+            .init(.plus, or: [.ultra])
+        case .cloudSync:
+            .init(.ultra)
+        }
+    }
 }
 ```
 
@@ -180,8 +198,8 @@ An enum conforming to `CaseIterable`, `RawRepresentable` (`RawValue == String`),
 Check entitlements on `EntitlementAuthority` with `has(_:)` and `has(anyOf:)`. When several products grant the same entitlement, call `hasActivePurchase(of:)` to tell them apart, for example when offering a lifetime upgrade only to active subscribers who do not already own it.
 
 ```swift
-if entitlementAuthority.hasActivePurchase(of: .proAnnual),
-   !entitlementAuthority.hasActivePurchase(of: .proLifetime)
+if entitlementAuthority.hasActivePurchase(of: .plusAnnual),
+   !entitlementAuthority.hasActivePurchase(of: .plusLifetime)
 {
     // Offer an upgrade to the lifetime purchase.
 }
@@ -204,26 +222,42 @@ Check StoreKit-backed access with `isEntitled(to:)`. Features without non-StoreK
 ```swift
 import Entitlements
 
-enum TeamFeature: EntitlementFeature {
-    typealias AlternativeCondition = Bool
+struct AccountContext: Sendable {
+    let isStaff: Bool
+    let purchasedV1: Bool
+}
+
+enum AccountFeature: EntitlementFeature {
+    typealias AlternativeCondition = AccountContext
     typealias Entitlement = AppEntitlement
 
     case export
+    case cloudSync
 
     var entitlementRequirement: EntitlementRequirement<AppEntitlement> {
-        .init(.pro)
+        switch self {
+        case .export:
+            .init(.plus, or: [.ultra])
+        case .cloudSync:
+            .init(.ultra)
+        }
     }
 
-    func isUnlocked(by alternativeCondition: Bool) -> Bool {
-        alternativeCondition
+    func isUnlocked(by account: AccountContext) -> Bool {
+        switch self {
+        case .export:
+            account.isStaff || account.purchasedV1
+        case .cloudSync:
+            account.isStaff
+        }
     }
 }
 ```
 
-Given an app-owned `account` value with `isStaff: Bool`, evaluate StoreKit entitlements or the alternative condition together with `isEntitled(to:given:)`.
+Given an app-owned `account: AccountContext`, evaluate StoreKit entitlements or the alternative condition together with `isEntitled(to:given:)`.
 
 ```swift
-let canExport = entitlementAuthority.isEntitled(to: TeamFeature.export, given: account.isStaff)
+let canExport = entitlementAuthority.isEntitled(to: AccountFeature.export, given: account)
 ```
 
 Both `EntitlementAuthority` and SwiftUI `@EntitledFeature` restrict `isEntitled(to:)` / `isEntitled` to `AlternativeCondition == Never` and require `isEntitled(to:given:)` / `isEntitled(given:)` whenever a feature declares an `AlternativeCondition`, so call sites cannot accidentally omit the condition.
@@ -239,7 +273,13 @@ struct WorkspaceLimit: EntitlementCapability {
     typealias Entitlement = AppEntitlement
 
     func value(for entitlements: Set<AppEntitlement>) -> Int {
-        entitlements.contains(.pro) ? 100 : 3
+        if entitlements.contains(.ultra) {
+            return 1_000
+        }
+        if entitlements.contains(.plus) {
+            return 100
+        }
+        return 3
     }
 }
 
@@ -316,9 +356,9 @@ Install one matching `EntitlementAuthority` in the environment above any view re
 
 - Use `.entitlementAuthority(authority)` when SwiftUI owns lifecycle. It counts mounted views sharing an authority so multi-window scenes start it on the first mount and stop it on the last unmount, and cancels a scheduled startup if all mounts disappear before startup runs. Replacing the authority on a visible view unmounts the old authority before mounting the new one without resetting content identity.
 - Use `.environment(authority)` when an app delegate, scene controller, or root model calls `start()` and `stop()`.
-- In `#Preview` blocks wrapped in `#if DEBUG` (because `#Preview` bodies compile in Release builds), pass an inert preview authority directly through `.entitlementAuthority(.preview(entitlements: [.pro]))` (importing `Entitlements` alongside `EntitlementsUI` when calling `.preview(...)` directly under `MemberImportVisibility`) — lifecycle, refresh, restore, and transaction processing are no-ops and never contact StoreKit.
+- In `#Preview` blocks wrapped in `#if DEBUG` (because `#Preview` bodies compile in Release builds), pass an inert preview authority directly through `.entitlementAuthority(.preview(entitlements: [.plus]))` (importing `Entitlements` alongside `EntitlementsUI` when calling `.preview(...)` directly under `MemberImportVisibility`) — lifecycle, refresh, restore, and transaction processing are no-ops and never contact StoreKit.
 
-Read features with `@EntitledFeature(AppFeature.export)`, entitlements with `@Entitled(AppEntitlement.pro)`, and valued capabilities with `@EntitledCapability(WorkspaceLimit())`. Each wrapper also provides a labeled designated initializer (`init(feature:)`, `init(entitlement:)`, and `init(capability:)`) so constrained app extensions that add concrete `init(_:)` defaults can delegate without recursing. Check access with `export.isEntitled` (or `export.isEntitled(given:)` when the feature declares an `AlternativeCondition`); `@EntitledCapability` projects `Capability.Value` directly.
+Read features with `@EntitledFeature(AppFeature.export)`, entitlements with `@Entitled(AppEntitlement.plus)`, and valued capabilities with `@EntitledCapability(WorkspaceLimit())`. Each wrapper also provides a labeled designated initializer (`init(feature:)`, `init(entitlement:)`, and `init(capability:)`) so constrained app extensions that add concrete `init(_:)` defaults can delegate without recursing. Check access with `export.isEntitled` (or `export.isEntitled(given:)` when the feature declares an `AlternativeCondition`); `@EntitledCapability` projects `Capability.Value` directly.
 
 `.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)` accepts any `StoreSubscriptionGroupIdentifier` and forwards it to StoreKit. It compiles for iOS, iPadOS, Mac Catalyst, and visionOS and is unavailable on native macOS, tvOS, and watchOS; macOS 26 does not display the sheet in Mac Catalyst or when `ProcessInfo.processInfo.isiOSAppOnMac` is `true` (see [Compatibility](#compatibility)).
 
@@ -448,13 +488,13 @@ final class ExportViewController: UIViewController {
 
         var configuration = UIContentUnavailableConfiguration.empty()
         configuration.image = UIImage(systemName: "lock.fill")
-        configuration.text = "Export Requires Pro"
+        configuration.text = "Export Requires Plus"
 
         var button = UIButton.Configuration.filled()
         if let price = entitlementAuthority.product(for: AppFeature.export)?.displayPrice {
-            button.title = "Upgrade to Pro — \(price)"
+            button.title = "Upgrade to Plus — \(price)"
         } else {
-            button.title = "Upgrade to Pro"
+            button.title = "Upgrade to Plus"
         }
         let isPurchasing = entitlementAuthority.isPurchasing(AppFeature.export)
         button.showsActivityIndicator = isPurchasing
@@ -462,12 +502,12 @@ final class ExportViewController: UIViewController {
         configuration.button = button
         configuration.buttonProperties.isEnabled = !isPurchasing
         configuration.buttonProperties.primaryAction = UIAction { [weak self] _ in
-            self?.purchasePro()
+            self?.purchasePlus()
         }
         contentUnavailableConfiguration = configuration
     }
 
-    private func purchasePro() {
+    private func purchasePlus() {
         guard purchaseTask == nil else { return }
 
         let authority = entitlementAuthority
@@ -524,7 +564,7 @@ if !ProcessInfo.processInfo.isiOSAppOnMac,
     Task { @MainActor in
         try? await AppStore.showManageSubscriptions(
             in: windowScene,
-            subscriptionGroupID: AppSubscriptionGroup.pro
+            subscriptionGroupID: AppSubscriptionGroup.membership
         )
     }
 }
