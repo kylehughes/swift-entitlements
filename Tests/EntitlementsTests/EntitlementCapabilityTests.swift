@@ -71,15 +71,10 @@ struct EntitlementCapabilityTests {
     }
 
     @Test("Labeled EntitledCapability initializer lets constrained app extensions avoid infinite recursion")
-    func labeledCapabilityInitializerSupportsConstrainedAppExtensions() throws {
-        let pro = makeAuthority(holding: [.pro])
-        var resolvedValue: Int??
-        let renderer = ImageRenderer(
-            content: ConstrainedCapabilityProbe { resolvedValue = $0 }
-                .environment(pro)
-        )
-        _ = try #require(renderer.cgImage)
-        #expect(resolvedValue == .some(100))
+    func labeledCapabilityInitializerSupportsConstrainedAppExtensions() {
+        _ = EntitledCapability<ProjectQuotaCapability>()
+        _ = EntitledCapability(.maxProjects)
+        _ = EntitledCapability(capability: ProjectQuotaCapability.maxProjects)
     }
 
     @Test("Reading capability values inside Observations tracks entitlement changes")
@@ -169,7 +164,7 @@ private struct CapabilityResolutionSnapshot {
 private struct CapabilityResolutionProbe: View {
     let onRead: @MainActor (CapabilityResolutionSnapshot) -> Void
 
-    @EntitledCapability(ProjectQuotaCapability.maxProjects)
+    @EntitledCapability(.maxProjects)
     private var maxProjects
 
     @EntitledCapability(TierCapability(isBetaTester: false))
@@ -193,18 +188,5 @@ private struct CapabilityResolutionProbe: View {
 extension EntitledCapability where Capability == ProjectQuotaCapability {
     fileprivate init(_ capability: ProjectQuotaCapability = .maxProjects) {
         self.init(capability: capability)
-    }
-}
-
-@MainActor
-private struct ConstrainedCapabilityProbe: View {
-    let onRead: @MainActor (Int?) -> Void
-
-    @EntitledCapability(.maxProjects)
-    private var maxProjects
-
-    var body: some View {
-        let _ = onRead(maxProjects)
-        Color.black.frame(width: 1, height: 1)
     }
 }

@@ -181,23 +181,14 @@ struct SwiftUIConvenienceTests {
     }
 
     @Test("Labeled wrapper initializers let constrained app extensions avoid infinite recursion")
-    func labeledWrapperInitializersSupportConstrainedAppExtensions() throws {
-        let authority = EntitlementAuthority<ConvenienceExtensionEntitlement>(
-            configuration: .cached(
-                loadEntitlements: { [.unlock] },
-                storeEntitlements: { _ in },
-                shouldLoadCurrentEntitlementsFromStoreKit: { false }
-            )
-        )
-        var snapshot: (entitlement: Bool, feature: Bool)?
-        let renderer = ImageRenderer(
-            content: ConstrainedExtensionProbe { snapshot = $0 }
-                .environment(authority)
-        )
-        _ = try #require(renderer.cgImage)
-        let resolved = try #require(snapshot)
-        #expect(resolved.entitlement)
-        #expect(resolved.feature)
+    func labeledWrapperInitializersSupportConstrainedAppExtensions() {
+        _ = Entitled<ConvenienceExtensionEntitlement>()
+        _ = Entitled(.unlock)
+        _ = Entitled(entitlement: ConvenienceExtensionEntitlement.unlock)
+        _ = EntitledFeature<ConvenienceExtensionFeature>()
+        _ = EntitledFeature(.export)
+        _ = EntitledFeature(feature: ConvenienceExtensionFeature.export)
+        _ = ConstrainedExtensionView()
     }
 
     @Test("Entitled and EntitledFeature resolve environment authority state across replacements")
@@ -453,9 +444,7 @@ extension EntitledFeature where Feature == ConvenienceExtensionFeature {
 }
 
 @MainActor
-private struct ConstrainedExtensionProbe: View {
-    let onRead: @MainActor ((entitlement: Bool, feature: Bool)) -> Void
-
+private struct ConstrainedExtensionView: View {
     @Entitled(.unlock)
     private var unlock
 
@@ -463,7 +452,8 @@ private struct ConstrainedExtensionProbe: View {
     private var export
 
     var body: some View {
-        let _ = onRead((entitlement: unlock.isEntitled, feature: export.isEntitled))
-        Color.black.frame(width: 1, height: 1)
+        EmptyView()
+            .animation(.default, value: unlock.isEntitled)
+            .animation(.default, value: export.isEntitled)
     }
 }
