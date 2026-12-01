@@ -1,0 +1,70 @@
+name: Deploy Documentation
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  pages: write
+
+concurrency:
+  group: "deploy-documentation"
+  cancel-in-progress: false
+
+jobs:
+  deploy-documentation:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+      - name: Set Up GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Build Documentation
+        run: |
+          xcodebuild docbuild \
+            -scheme swift-entitlements-Package \
+            -derivedDataPath /tmp/DerivedData \
+            -destination 'generic/platform=iOS'
+          xcrun docc merge \
+            /tmp/DerivedData/Build/Products/Debug-iphoneos/Entitlements.doccarchive \
+            /tmp/DerivedData/Build/Products/Debug-iphoneos/EntitlementsUI.doccarchive \
+            --synthesized-landing-page-name "Entitlements" \
+            --synthesized-landing-page-kind "Package" \
+            --output-path /tmp/Merged.doccarchive
+          mkdir -p _site
+          xcrun docc process-archive transform-for-static-hosting \
+            /tmp/Merged.doccarchive \
+            --hosting-base-path swift-entitlements \
+            --output-path _site
+      - name: Create index.html
+        run: |
+          cat <<'EOF' > _site/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=/swift-entitlements/documentation/">
+            <title>Entitlements Documentation</title>
+          </head>
+          <body>
+            <script>window.location.replace("/swift-entitlements/documentation/");</script>
+            <p>Redirecting to <a href="/swift-entitlements/documentation/">Entitlements documentation</a>...</p>
+          </body>
+          </html>
+          EOF
+      - name: Upload Documentation Artifact to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
