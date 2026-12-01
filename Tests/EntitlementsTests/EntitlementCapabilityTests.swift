@@ -49,21 +49,21 @@ struct EntitlementCapabilityTests {
         }
 
         let renderer = ImageRenderer(content: makeContent(for: locked))
-        _ = try #require(renderer.cgImage)
+        renderer.render { _, _ in }
         let lockedSnapshot = try #require(snapshots.last)
         #expect(lockedSnapshot.maxProjects == 3)
         #expect(lockedSnapshot.standardTier == .free)
         #expect(lockedSnapshot.betaTier == .beta)
 
         renderer.content = makeContent(for: pro)
-        _ = try #require(renderer.cgImage)
+        renderer.render { _, _ in }
         let proSnapshot = try #require(snapshots.last)
         #expect(proSnapshot.maxProjects == 100)
         #expect(proSnapshot.standardTier == .pro)
         #expect(proSnapshot.betaTier == .pro)
 
         renderer.content = makeContent(for: lifetime)
-        _ = try #require(renderer.cgImage)
+        renderer.render { _, _ in }
         let lifetimeSnapshot = try #require(snapshots.last)
         #expect(lifetimeSnapshot.maxProjects == nil)
         #expect(lifetimeSnapshot.standardTier == .lifetime)

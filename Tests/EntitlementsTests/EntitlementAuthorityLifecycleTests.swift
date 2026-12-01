@@ -149,11 +149,11 @@ struct EntitlementAuthorityLifecycleTests {
                         .onDisappear { disappeared = true }
                 )
             )
-            _ = try #require(renderer.cgImage)
+            renderer.render { _, _ in }
             #expect(appeared)
 
             renderer.content = AnyView(Color.blue.frame(width: 1, height: 1))
-            _ = try #require(renderer.cgImage)
+            renderer.render { _, _ in }
             #expect(disappeared)
         }
 
@@ -251,13 +251,13 @@ private final class HostedViewWindow {
         #elseif os(iOS)
         let renderer = ImageRenderer(content: AnyView(rootView))
         self.renderer = renderer
-        _ = renderer.cgImage
+        renderer.render { _, _ in }
         #endif
     }
 
     func renderIfNeeded() {
         #if os(iOS)
-        _ = renderer?.cgImage
+        renderer?.render { _, _ in }
         #endif
     }
 
@@ -268,7 +268,7 @@ private final class HostedViewWindow {
         window.close()
         #elseif os(iOS)
         renderer?.content = AnyView(EmptyView())
-        _ = renderer?.cgImage
+        renderer?.render { _, _ in }
         renderer = nil
         #endif
     }

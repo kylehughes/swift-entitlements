@@ -204,7 +204,7 @@ struct SwiftUIConvenienceTests {
         }
 
         let renderer = ImageRenderer(content: makeContent(for: locked))
-        _ = try #require(renderer.cgImage)
+        renderer.render { _, _ in }
         let lockedSnapshot = try #require(snapshots.last)
         #expect(lockedSnapshot.proEntitlement == .pro)
         #expect(!lockedSnapshot.proIsEntitled)
@@ -218,7 +218,7 @@ struct SwiftUIConvenienceTests {
         #expect(!lockedSnapshot.archiveIsEntitled)
 
         renderer.content = makeContent(for: pro)
-        _ = try #require(renderer.cgImage)
+        renderer.render { _, _ in }
         let proSnapshot = try #require(snapshots.last)
         #expect(proSnapshot.proIsEntitled)
         #expect(proSnapshot.syncStoreEntitled)
@@ -228,7 +228,7 @@ struct SwiftUIConvenienceTests {
         #expect(!proSnapshot.archiveIsEntitled)
 
         renderer.content = makeContent(for: lifetime)
-        _ = try #require(renderer.cgImage)
+        renderer.render { _, _ in }
         let lifetimeSnapshot = try #require(snapshots.last)
         #expect(!lifetimeSnapshot.proIsEntitled)
         #expect(!lifetimeSnapshot.syncStoreEntitled)
