@@ -141,7 +141,7 @@ dependencies: [
 | Product | Use |
 | --- | --- |
 | `Entitlements` | Core protocols (`StoreProductIdentifier`, `StoreSubscriptionGroupIdentifier`, `StoreEntitlement`, `EntitlementFeature`, `EntitlementCapability`), `EntitlementAuthority`, `EntitlementSubscriptionStatus`, typed `Transaction` helpers, and configuration, with no UI framework dependency. Re-exports `AsyncResult`. Link in model or SwiftUI-free targets. |
-| `EntitlementsUI` | SwiftUI property wrappers (`@EntitledFeature`, `@Entitled`, `@EntitledCapability`), modifiers, typed `ProductView`, `StoreView`, and `SubscriptionStoreView` initializers, `PurchaseAction` overloads, localized error alerts across 38 locales, refund request helpers, OS 27 offer-code redemption helpers, UIKit helpers, and native macOS AppKit helpers. Does not re-export `Entitlements`, so modular apps can define their own `EntitlementAuthority` typealiases without colliding in SwiftUI views. |
+| `EntitlementsUI` | SwiftUI property wrappers (`@EntitledFeature`, `@Entitled`, `@EntitledCapability`), modifiers, typed `ProductView`, `StoreView`, and `SubscriptionStoreView` initializers, `PurchaseAction` overloads, localized error alerts across 38 locales, refund request helpers, OS 27 offer-code redemption helpers, UIKit helpers, and native macOS AppKit helpers. Does not re-export `Entitlements`, so modular apps can define their own `EntitlementAuthority` typealiases without colliding in SwiftUI views; import `Entitlements` alongside `EntitlementsUI` in files that reference `EntitlementAuthority`, `.preview(...)`, or core protocols directly. |
 
 In Xcode, choose File > Add Package Dependencies, enter `https://github.com/kylehughes/swift-entitlements.git`, select Up to Next Major Version from `2.0.0`, and link the products your targets use. `Entitlements` depends on [AsyncResult](https://github.com/kylehughes/swift-async-result) (`1.0.0` up to next major).
 
@@ -316,7 +316,7 @@ Install one matching `EntitlementAuthority` in the environment above any view re
 
 - Use `.entitlementAuthority(authority)` when SwiftUI owns lifecycle. It counts mounted views sharing an authority so multi-window scenes start it on the first mount and stop it on the last unmount, and cancels a scheduled startup if all mounts disappear before startup runs. Replacing the authority on a visible view unmounts the old authority before mounting the new one without resetting content identity.
 - Use `.environment(authority)` when an app delegate, scene controller, or root model calls `start()` and `stop()`.
-- In `#Preview` blocks wrapped in `#if DEBUG` (because `#Preview` bodies compile in Release builds), pass an inert preview authority directly through `.entitlementAuthority(.preview(entitlements: [.pro]))` — lifecycle, refresh, restore, and transaction processing are no-ops and never contact StoreKit.
+- In `#Preview` blocks wrapped in `#if DEBUG` (because `#Preview` bodies compile in Release builds), pass an inert preview authority directly through `.entitlementAuthority(.preview(entitlements: [.pro]))` (importing `Entitlements` alongside `EntitlementsUI` when calling `.preview(...)` directly under `MemberImportVisibility`) — lifecycle, refresh, restore, and transaction processing are no-ops and never contact StoreKit.
 
 Read features with `@EntitledFeature(AppFeature.export)`, entitlements with `@Entitled(AppEntitlement.pro)`, and valued capabilities with `@EntitledCapability(WorkspaceLimit())`. Each wrapper also provides a labeled designated initializer (`init(feature:)`, `init(entitlement:)`, and `init(capability:)`) so constrained app extensions that add concrete `init(_:)` defaults can delegate without recursing. Check access with `export.isEntitled` (or `export.isEntitled(given:)` when the feature declares an `AlternativeCondition`); `@EntitledCapability` projects `Capability.Value` directly.
 
@@ -569,7 +569,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do throws(EntitlementPurchaseError) {
                 try await entitlementAuthority.purchase(AppFeature.export, confirmIn: window)
             } catch {
-                NSAlert.purchaseError(error).beginSheetModal(for: window)
+                _ = await NSAlert.purchaseError(error).beginSheetModal(for: window)
             }
         }
     }

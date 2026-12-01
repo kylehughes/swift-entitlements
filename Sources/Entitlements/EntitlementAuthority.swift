@@ -109,10 +109,13 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         return storedAccess.hasConfirmedEntitlements
     }
 
-    /// Whether any purchase routed through this authority is currently in flight.
+    /// Whether any purchase routed through `EntitlementsUI`'s purchase helpers is currently in flight for this
+    /// authority.
     ///
-    /// Participates in Observation on its own key path so purchase activity does not invalidate entitlement or product
-    /// observers.
+    /// Tracks SwiftUI `PurchaseAction` and UIKit/AppKit `purchase(_:confirmIn:options:)` calls while awaiting StoreKit
+    /// and `process(_:)`. Native StoreKit merchandising views (`ProductView`, `StoreView`, `SubscriptionStoreView`),
+    /// offer-code redemption, and direct `Product.purchase(...)` calls do not update this property. Participates in
+    /// Observation on its own key path so purchase activity does not invalidate entitlement or product observers.
     public var isPurchasing: Bool {
         !activePurchaseCounts.isEmpty
     }
@@ -136,8 +139,8 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
     /// The currently loaded StoreKit products.
     ///
     /// Starts as `.inProgress` for `init(configuration:)`. Once products load during a session, they remain available
-    /// across later in-flight or failed refreshes. Product lookup returns `nil` before an initial load succeeds or
-    /// after a failed initial load.
+    /// across later in-flight or failed refreshes. `product(for:)` returns `nil` and `products(for:)` returns an empty
+    /// array before an initial load succeeds or after a failed initial load.
     public private(set) var products: AsyncResult<[Product], any Swift.Error> {
         get {
             access(keyPath: keyPaths.products)
@@ -347,8 +350,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         return ownerships.contains(.familyShared) && !ownerships.contains(.purchased)
     }
 
-    /// Returns whether a purchase of the entitlement's preferred product is currently in flight through this authority.
+    /// Returns whether a purchase of the entitlement's preferred product is currently in flight through
+    /// `EntitlementsUI`'s purchase helpers.
     ///
+    /// Tracks SwiftUI `PurchaseAction` and UIKit/AppKit `purchase(_:confirmIn:options:)` calls; native StoreKit
+    /// merchandising views, offer-code redemption, and direct `Product.purchase(...)` calls do not update this state.
     /// Reads participate in Observation on the authority's in-flight purchase state.
     ///
     /// - Parameter entitlement: The entitlement whose preferred product to evaluate.
@@ -357,9 +363,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         isPurchasing(entitlement.preferredProductIdentifier)
     }
 
-    /// Returns whether a purchase of the feature's preferred entitlement's product is currently in flight through this
-    /// authority.
+    /// Returns whether a purchase of the feature's preferred entitlement's product is currently in flight through
+    /// `EntitlementsUI`'s purchase helpers.
     ///
+    /// Tracks SwiftUI `PurchaseAction` and UIKit/AppKit `purchase(_:confirmIn:options:)` calls; native StoreKit
+    /// merchandising views, offer-code redemption, and direct `Product.purchase(...)` calls do not update this state.
     /// Reads participate in Observation on the authority's in-flight purchase state.
     ///
     /// - Parameter feature: The feature whose preferred entitlement determines the product.
@@ -368,8 +376,11 @@ public final class EntitlementAuthority<Entitlement> where Entitlement: StoreEnt
         isPurchasing(feature.entitlementRequirement.preferredEntitlement)
     }
 
-    /// Returns whether a purchase of the supplied product identifier is currently in flight through this authority.
+    /// Returns whether a purchase of the supplied product identifier is currently in flight through
+    /// `EntitlementsUI`'s purchase helpers.
     ///
+    /// Tracks SwiftUI `PurchaseAction` and UIKit/AppKit `purchase(_:confirmIn:options:)` calls; native StoreKit
+    /// merchandising views, offer-code redemption, and direct `Product.purchase(...)` calls do not update this state.
     /// Reads participate in Observation on the authority's in-flight purchase state.
     ///
     /// - Parameter productIdentifier: The product identifier to evaluate.
@@ -1963,11 +1974,12 @@ extension EntitlementAuthority {
 
     /// Creates an inert debug authority with fixed state that never observes or reconciles StoreKit.
     ///
-    /// Available only in `DEBUG` builds. Safe to install with `View.entitlementAuthority(_:)` or `.environment(_:)`
-    /// inside `#Preview` blocks (wrap `#Preview` in `#if DEBUG` because preview bodies compile in Release builds).
-    /// Calling `start()`, `stop()`, `refreshProducts()`, `refreshEntitlements()`, `restorePurchases()`, or
-    /// `process(_:)` is a no-op that never queries StoreKit, mutates `isStarted` or `products`, or alters seeded
-    /// entitlements, purchases, or subscription statuses.
+    /// Available only in `DEBUG` builds. Preview authorities start with `hasConfirmedEntitlements == true`,
+    /// `isStarted == false`, and `products == .completed(.success([]))`. Safe to install with
+    /// `View.entitlementAuthority(_:)` or `.environment(_:)` inside `#Preview` blocks (wrap `#Preview` in `#if DEBUG`
+    /// because preview bodies compile in Release builds). Calling `start()`, `stop()`, `refreshProducts()`,
+    /// `refreshEntitlements()`, `restorePurchases()`, or `process(_:)` is a no-op that never queries StoreKit, mutates
+    /// `isStarted` or `products`, or alters seeded entitlements, purchases, or subscription statuses.
     ///
     /// - Parameter entitlements: Entitlements to make active in addition to those granted by `purchases`. Defaults to
     ///   an empty set.

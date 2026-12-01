@@ -101,11 +101,13 @@ extension EntitlementSubscriptionStatus {
         /// Creates verified renewal details for a subscription status.
         ///
         /// - Parameter willAutoRenew: Whether the subscription is set to auto-renew.
-        /// - Parameter autoRenewPreferenceProductID: The raw product identifier for the next renewal, if any.
-        /// - Parameter renewalDate: The scheduled renewal date, if any.
-        /// - Parameter gracePeriodExpirationDate: The billing grace period expiration date, if any.
-        /// - Parameter isInBillingRetry: Whether StoreKit is retrying billing for the subscription.
-        /// - Parameter expirationReason: The reported expiration reason, if any.
+        /// - Parameter autoRenewPreferenceProductID: The raw product identifier for the next renewal, if any. Defaults
+        ///   to `nil`.
+        /// - Parameter renewalDate: The scheduled renewal date, if any. Defaults to `nil`.
+        /// - Parameter gracePeriodExpirationDate: The billing grace period expiration date, if any. Defaults to `nil`.
+        /// - Parameter isInBillingRetry: Whether StoreKit is retrying billing for the subscription. Defaults to
+        ///   `false`.
+        /// - Parameter expirationReason: The reported expiration reason, if any. Defaults to `nil`.
         public init(
             willAutoRenew: Bool,
             autoRenewPreferenceProductID: String? = nil,

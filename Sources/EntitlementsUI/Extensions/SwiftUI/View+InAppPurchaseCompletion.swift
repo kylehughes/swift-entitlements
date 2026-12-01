@@ -18,8 +18,9 @@ extension View {
     /// Because installing `onInAppPurchaseCompletion(perform:)` suppresses StoreKit's built-in failure alert, this
     /// modifier presents `.purchaseErrorAlert(for:)` automatically when `presentsErrorAlert` is `true` (except for
     /// `CancellationError`). Pass `presentsErrorAlert: false` to handle failure presentation in `onCompletion` instead.
-    /// Place this modifier on a container that remains mounted when entitlements change so completion handling and
-    /// error alerts stay active.
+    /// StoreKit `.success(.unverified(...))` outcomes complete as `.success` without presenting an alert; inspect
+    /// `onCompletion` if your app surfaces a recovery message for unverified transactions. Place this modifier on a
+    /// container that remains mounted when entitlements change so completion handling and error alerts stay active.
     ///
     /// - Parameter entitlementAuthority: The `EntitlementAuthority` that processes completed purchases.
     /// - Parameter presentsErrorAlert: Whether to present a localized alert on purchase failures. Defaults to `true`.

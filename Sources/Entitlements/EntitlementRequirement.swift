@@ -24,8 +24,8 @@ public struct EntitlementRequirement<Entitlement>: Hashable, Sendable where Enti
 
     /// Creates a requirement unlocked by a preferred entitlement and any additional entitlements.
     ///
-    /// `preferredEntitlement` is always included in `entitlements`, guaranteeing that purchasing the preferred option
-    /// unlocks the feature.
+    /// `preferredEntitlement` is always included in `entitlements`, guaranteeing that the preferred entitlement belongs
+    /// to the unlocking set.
     ///
     /// - Parameter preferredEntitlement: The preferred entitlement to display or purchase for the feature.
     /// - Parameter otherEntitlements: Additional entitlements that also unlock the feature. Defaults to an empty set.

@@ -24,3 +24,7 @@ App Store Connect setup, persistence, stock paywall UI, logging, consumable deli
 - ``EntitlementAuthority``
 - ``EntitlementAuthorityConfiguration``
 - ``EntitlementSubscriptionStatus``
+
+### StoreKit Transactions
+
+- ``StoreKit/Transaction``
