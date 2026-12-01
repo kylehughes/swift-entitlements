@@ -127,23 +127,27 @@ The following are intentionally excluded by design:
 
 ### EntitlementsUI
 
-`EntitlementsUI` builds on and re-exports the core target (`Exports.swift`) and may import SwiftUI, StoreKit UI APIs,
+`EntitlementsUI` builds on `Entitlements` (without `@_exported`, so modular apps can define their own
+`EntitlementAuthority` typealiases without colliding in SwiftUI view files) and may import SwiftUI, StoreKit UI APIs,
 UIKit (under `#if os(iOS) || os(tvOS) || os(visionOS)` or `#if os(iOS) || os(visionOS)` matching StoreKit's platform
 matrix), and AppKit (under `#if os(macOS)`). Keep UI conveniences thin. They should translate typed package values into
 native StoreKit, SwiftUI, UIKit, and AppKit APIs without adding app policy. The target exposes these main surfaces.
 
 - `@EntitledFeature`: Resolves features from the SwiftUI environment via `EntitledFeature.Resolver` (`isEntitled`
-  property when `AlternativeCondition == Never`, or `isEntitled(given:)`).
-- `@Entitled`: Resolves entitlements from the SwiftUI environment via `Entitled.Resolver` (`isEntitled` property).
+  property when `AlternativeCondition == Never`, or `isEntitled(given:)`), with both `init(_:)` and labeled
+  `init(feature:)`.
+- `@Entitled`: Resolves entitlements from the SwiftUI environment via `Entitled.Resolver` (`isEntitled` property), with
+  both `init(_:)` and labeled `init(entitlement:)`.
 - `@EntitledCapability`: Resolves valued `EntitlementCapability` types directly to `Capability.Value` from the SwiftUI
-  environment.
+  environment, with both `init(_:)` and labeled `init(capability:)`.
 - `View.entitlementAuthority(_:)`: Installs an authority in the environment with counted multi-window lifecycle
   mounting (`start()` on first mount, `stop()` on last unmount), also safe with `#if DEBUG` `.preview(...)`.
 - `View.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)`: Presents the system subscription management sheet
   for a `StoreSubscriptionGroupIdentifier`. Compiles for iOS, iPadOS, Mac Catalyst, and visionOS, and is unavailable on
   native macOS, tvOS, and watchOS.
-- `ProductView(for:)`: Typed StoreKit product view initializers (12 `nonisolated` overloads) for entitlements,
-  features, and product identifiers (including `prefersPromotionalIcon: Bool = false`).
+- `ProductView(for:)`: Typed StoreKit product view initializers (20 `nonisolated` overloads) for entitlements,
+  features, product identifiers, and `@Entitled` / `@EntitledFeature` resolvers (including
+  `prefersPromotionalIcon: Bool = false`).
 - `StoreView(for:)`: Typed StoreKit store view initializers for collections of `StoreProductIdentifier`.
 - `SubscriptionStoreView(groupID:visibleRelationships:)` / `SubscriptionStoreView(for:)`: Typed StoreKit subscription
   store view initializers (with optional `marketingContent:`).

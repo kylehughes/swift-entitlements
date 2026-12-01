@@ -57,6 +57,38 @@ extension ProductView where Icon == EmptyView, PlaceholderIcon == EmptyView {
     ) {
         self.init(id: productIdentifier.rawValue, prefersPromotionalIcon: prefersPromotionalIcon)
     }
+
+    /// Creates a product view for an entitlement resolver's preferred product.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The entitlement resolver whose preferred product is displayed.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    @inlinable
+    public nonisolated init<Entitlement>(
+        for resolver: Entitled<Entitlement>.Resolver,
+        prefersPromotionalIcon: Bool = false
+    ) where Entitlement: StoreEntitlement {
+        self.init(for: resolver.entitlement, prefersPromotionalIcon: prefersPromotionalIcon)
+    }
+
+    /// Creates a product view for a feature resolver's preferred entitlement product.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The feature resolver whose preferred entitlement determines the displayed product.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    @inlinable
+    public nonisolated init<Feature>(
+        for resolver: EntitledFeature<Feature>.Resolver,
+        prefersPromotionalIcon: Bool = false
+    ) where Feature: EntitlementFeature {
+        self.init(for: resolver.feature, prefersPromotionalIcon: prefersPromotionalIcon)
+    }
 }
 
 extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
@@ -121,6 +153,50 @@ extension ProductView where PlaceholderIcon == AutomaticProductPlaceholderIcon {
     ) {
         self.init(
             id: productIdentifier.rawValue,
+            prefersPromotionalIcon: prefersPromotionalIcon,
+            icon: icon
+        )
+    }
+
+    /// Creates a product view for an entitlement resolver's preferred product with a custom icon.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The entitlement resolver whose preferred product is displayed.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    /// - Parameter icon: The icon to display for the product.
+    @inlinable
+    public nonisolated init<Entitlement>(
+        for resolver: Entitled<Entitlement>.Resolver,
+        prefersPromotionalIcon: Bool = false,
+        @ViewBuilder icon: () -> Icon
+    ) where Entitlement: StoreEntitlement {
+        self.init(
+            for: resolver.entitlement,
+            prefersPromotionalIcon: prefersPromotionalIcon,
+            icon: icon
+        )
+    }
+
+    /// Creates a product view for a feature resolver's preferred entitlement product with a custom icon.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The feature resolver whose preferred entitlement determines the displayed product.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    /// - Parameter icon: The icon to display for the product.
+    @inlinable
+    public nonisolated init<Feature>(
+        for resolver: EntitledFeature<Feature>.Resolver,
+        prefersPromotionalIcon: Bool = false,
+        @ViewBuilder icon: () -> Icon
+    ) where Feature: EntitlementFeature {
+        self.init(
+            for: resolver.feature,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon
         )
@@ -261,6 +337,101 @@ extension ProductView {
     ) {
         self.init(
             id: productIdentifier.rawValue,
+            prefersPromotionalIcon: prefersPromotionalIcon,
+            icon: icon,
+            placeholderIcon: placeholderIcon
+        )
+    }
+
+    /// Creates a product view for an entitlement resolver's preferred product with a phase-based icon and custom
+    /// placeholder.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The entitlement resolver whose preferred product is displayed.
+    /// - Parameter icon: The icon builder called for each StoreKit product icon loading phase.
+    /// - Parameter placeholderIcon: The icon to display while product information loads.
+    @inlinable
+    public nonisolated init<Entitlement>(
+        for resolver: Entitled<Entitlement>.Resolver,
+        @ViewBuilder icon: @escaping (ProductIconPhase) -> Icon,
+        @ViewBuilder placeholderIcon: () -> PlaceholderIcon
+    ) where Entitlement: StoreEntitlement {
+        self.init(
+            for: resolver.entitlement,
+            icon: icon,
+            placeholderIcon: placeholderIcon
+        )
+    }
+
+    /// Creates a product view for an entitlement resolver's preferred product with custom icon and placeholder views.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The entitlement resolver whose preferred product is displayed.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    /// - Parameter icon: The icon to display for the product.
+    /// - Parameter placeholderIcon: The icon to display while product information loads.
+    @inlinable
+    public nonisolated init<Entitlement>(
+        for resolver: Entitled<Entitlement>.Resolver,
+        prefersPromotionalIcon: Bool = false,
+        @ViewBuilder icon: () -> Icon,
+        @ViewBuilder placeholderIcon: () -> PlaceholderIcon
+    ) where Entitlement: StoreEntitlement {
+        self.init(
+            for: resolver.entitlement,
+            prefersPromotionalIcon: prefersPromotionalIcon,
+            icon: icon,
+            placeholderIcon: placeholderIcon
+        )
+    }
+
+    /// Creates a product view for a feature resolver's preferred entitlement product with a phase-based icon and custom
+    /// placeholder.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The feature resolver whose preferred entitlement determines the displayed product.
+    /// - Parameter icon: The icon builder called for each StoreKit product icon loading phase.
+    /// - Parameter placeholderIcon: The icon to display while product information loads.
+    @inlinable
+    public nonisolated init<Feature>(
+        for resolver: EntitledFeature<Feature>.Resolver,
+        @ViewBuilder icon: @escaping (ProductIconPhase) -> Icon,
+        @ViewBuilder placeholderIcon: () -> PlaceholderIcon
+    ) where Feature: EntitlementFeature {
+        self.init(
+            for: resolver.feature,
+            icon: icon,
+            placeholderIcon: placeholderIcon
+        )
+    }
+
+    /// Creates a product view for a feature resolver's preferred entitlement product with custom icon and placeholder
+    /// views.
+    ///
+    /// Attach `View.onInAppPurchaseCompletion(for:)` or `View.onInAppPurchaseCompletion(with:)` on an ancestor
+    /// container to process completed purchases immediately through your `EntitlementAuthority`.
+    ///
+    /// - Parameter resolver: The feature resolver whose preferred entitlement determines the displayed product.
+    /// - Parameter prefersPromotionalIcon: Whether StoreKit should prefer promotional artwork when available. Defaults
+    ///   to `false`.
+    /// - Parameter icon: The icon to display for the product.
+    /// - Parameter placeholderIcon: The icon to display while product information loads.
+    @inlinable
+    public nonisolated init<Feature>(
+        for resolver: EntitledFeature<Feature>.Resolver,
+        prefersPromotionalIcon: Bool = false,
+        @ViewBuilder icon: () -> Icon,
+        @ViewBuilder placeholderIcon: () -> PlaceholderIcon
+    ) where Feature: EntitlementFeature {
+        self.init(
+            for: resolver.feature,
             prefersPromotionalIcon: prefersPromotionalIcon,
             icon: icon,
             placeholderIcon: placeholderIcon

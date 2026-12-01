@@ -22,6 +22,17 @@ public struct Entitled<Entitlement>: DynamicProperty, Sendable where Entitlement
     /// - Parameter entitlement: The entitlement to resolve from the environment.
     @inlinable
     public init(_ entitlement: Entitlement) {
+        self.init(entitlement: entitlement)
+    }
+
+    /// Creates a property wrapper for an entitlement using an explicit parameter label.
+    ///
+    /// Prefer `init(_:)` at call sites. This labeled initializer gives constrained app extensions that define a
+    /// concrete `init(_:)` convenience a non-recursive delegation target.
+    ///
+    /// - Parameter entitlement: The entitlement to resolve from the environment.
+    @inlinable
+    public init(entitlement: Entitlement) {
         self.entitlement = entitlement
     }
 

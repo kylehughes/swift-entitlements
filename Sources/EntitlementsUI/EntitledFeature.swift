@@ -22,6 +22,17 @@ public struct EntitledFeature<Feature>: DynamicProperty, Sendable where Feature:
     /// - Parameter feature: The feature to resolve from the environment.
     @inlinable
     public init(_ feature: Feature) {
+        self.init(feature: feature)
+    }
+
+    /// Creates a property wrapper for an entitlement-backed feature using an explicit parameter label.
+    ///
+    /// Prefer `init(_:)` at call sites. This labeled initializer gives constrained app extensions that define a
+    /// concrete `init(_:)` convenience a non-recursive delegation target.
+    ///
+    /// - Parameter feature: The feature to resolve from the environment.
+    @inlinable
+    public init(feature: Feature) {
         self.feature = feature
     }
 

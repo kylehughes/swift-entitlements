@@ -11,18 +11,28 @@ import Testing
 @MainActor
 @Suite("SwiftUI Conveniences")
 struct SwiftUIConvenienceTests {
-    @Test("Product views can be initialized from entitlements, features, and product identifiers")
+    @Test("Product views can be initialized from entitlements, features, product identifiers, and resolvers")
     func productViewsCanBeInitializedFromTypedInputs() {
+        let entitlementResolver = makeEntitlementResolver(for: .pro)
+        let featureResolver = makeFeatureResolver(for: TestFeature.sync)
+
         _ = ProductView(for: TestFeature.sync)
         _ = ProductView(for: TestFeature.sync, prefersPromotionalIcon: true)
         _ = ProductView(for: TestEntitlement.pro)
         _ = ProductView(for: TestEntitlement.pro, prefersPromotionalIcon: true)
         _ = ProductView(for: TestProductIdentifier.yearly)
         _ = ProductView(for: TestProductIdentifier.yearly, prefersPromotionalIcon: true)
+        _ = ProductView(for: entitlementResolver)
+        _ = ProductView(for: entitlementResolver, prefersPromotionalIcon: true)
+        _ = ProductView(for: featureResolver)
+        _ = ProductView(for: featureResolver, prefersPromotionalIcon: true)
     }
 
-    @Test("Product views can use custom icons from entitlements, features, and product identifiers")
+    @Test("Product views can use custom icons from entitlements, features, product identifiers, and resolvers")
     func productViewsCanUseCustomIcons() {
+        let entitlementResolver = makeEntitlementResolver(for: .pro)
+        let featureResolver = makeFeatureResolver(for: TestFeature.sync)
+
         _ = ProductView(for: TestFeature.sync) {
             Text("Icon")
         }
@@ -58,6 +68,32 @@ struct SwiftUIConvenienceTests {
             Text("Placeholder")
         }
         _ = ProductView(for: TestProductIdentifier.yearly) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: entitlementResolver) {
+            Text("Icon")
+        }
+        _ = ProductView(for: entitlementResolver, prefersPromotionalIcon: true) {
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: entitlementResolver) { _ in
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: featureResolver) {
+            Text("Icon")
+        }
+        _ = ProductView(for: featureResolver, prefersPromotionalIcon: true) {
+            Text("Icon")
+        } placeholderIcon: {
+            Text("Placeholder")
+        }
+        _ = ProductView(for: featureResolver) { _ in
             Text("Icon")
         } placeholderIcon: {
             Text("Placeholder")
@@ -142,6 +178,26 @@ struct SwiftUIConvenienceTests {
     @Test("Wrappers support inferred features and explicit entitlements")
     func wrappersSupportInferredFeaturesAndExplicitEntitlements() {
         _ = WrapperConvenienceView()
+    }
+
+    @Test("Labeled wrapper initializers let constrained app extensions avoid infinite recursion")
+    func labeledWrapperInitializersSupportConstrainedAppExtensions() throws {
+        let authority = EntitlementAuthority<ConvenienceExtensionEntitlement>(
+            configuration: .cached(
+                loadEntitlements: { [.unlock] },
+                storeEntitlements: { _ in },
+                shouldLoadCurrentEntitlementsFromStoreKit: { false }
+            )
+        )
+        var snapshot: (entitlement: Bool, feature: Bool)?
+        let renderer = ImageRenderer(
+            content: ConstrainedExtensionProbe { snapshot = $0 }
+                .environment(authority)
+        )
+        _ = try #require(renderer.cgImage)
+        let resolved = try #require(snapshot)
+        #expect(resolved.entitlement)
+        #expect(resolved.feature)
     }
 
     @Test("Entitled and EntitledFeature resolve environment authority state across replacements")
@@ -360,6 +416,54 @@ private struct WrapperResolutionProbe: View {
                 archiveIsEntitled: archiveFeature.isEntitled
             )
         )
+        Color.black.frame(width: 1, height: 1)
+    }
+}
+
+private enum ConvenienceExtensionEntitlement: StoreEntitlement {
+    case unlock
+
+    init?(transaction: StoreKit.Transaction) {
+        nil
+    }
+
+    var preferredProductIdentifier: TestProductIdentifier {
+        .lifetime
+    }
+}
+
+private enum ConvenienceExtensionFeature: EntitlementFeature {
+    case export
+
+    var entitlementRequirement: EntitlementRequirement<ConvenienceExtensionEntitlement> {
+        .init(.unlock)
+    }
+}
+
+extension Entitled where Entitlement == ConvenienceExtensionEntitlement {
+    fileprivate init(_ entitlement: ConvenienceExtensionEntitlement = .unlock) {
+        self.init(entitlement: entitlement)
+    }
+}
+
+extension EntitledFeature where Feature == ConvenienceExtensionFeature {
+    fileprivate init(_ feature: ConvenienceExtensionFeature = .export) {
+        self.init(feature: feature)
+    }
+}
+
+@MainActor
+private struct ConstrainedExtensionProbe: View {
+    let onRead: @MainActor ((entitlement: Bool, feature: Bool)) -> Void
+
+    @Entitled(.unlock)
+    private var unlock
+
+    @EntitledFeature(.export)
+    private var export
+
+    var body: some View {
+        let _ = onRead((entitlement: unlock.isEntitled, feature: export.isEntitled))
         Color.black.frame(width: 1, height: 1)
     }
 }

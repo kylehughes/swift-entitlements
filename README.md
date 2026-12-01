@@ -6,7 +6,7 @@
 
 Entitlements lets Apple-platform apps check StoreKit access by capability, such as exporting documents or raising a workspace quota, instead of raw product identifier strings. You declare your product identifiers, subscription group identifiers, entitlements, features, and valued capabilities as Swift types. `EntitlementAuthority` loads products, reconciles current entitlements, seeds and observes subscription status and storefront updates, observes transactions, and restores launch state through your cache closures.
 
-Link `Entitlements` alone for UI-free models or custom UI code, or add `EntitlementsUI` (which re-exports `Entitlements`) for SwiftUI property wrappers, typed StoreKit views (`ProductView`, `StoreView`, `SubscriptionStoreView`), SwiftUI, UIKit, and AppKit purchase helpers, localized error alerts across 38 locales, refund requests, and offer-code redemption. App Store Connect setup, persistence, stock paywall UI, logging, consumable delivery, promoted purchases, StoreKit messages, and server policy remain in your app.
+Link `Entitlements` alone for UI-free models or custom UI code, or add `EntitlementsUI` for SwiftUI property wrappers, typed StoreKit views (`ProductView`, `StoreView`, `SubscriptionStoreView`), SwiftUI, UIKit, and AppKit purchase helpers, localized error alerts across 38 locales, refund requests, and offer-code redemption. App Store Connect setup, persistence, stock paywall UI, logging, consumable delivery, promoted purchases, StoreKit messages, and server policy remain in your app.
 
 [Quick start](#quick-start) · [Installation](#installation) · [SwiftUI](#swiftui) · [UIKit](#uikit) · [AppKit and manual observation](#appkit-and-manual-observation) · [StoreKit semantics](#storekit-semantics)
 
@@ -33,15 +33,19 @@ struct ContentView: View {
             ExportView()
         } else {
             Button("Upgrade to Pro") {
-                Task { @MainActor in
-                    do throws(EntitlementPurchaseError) {
-                        try await purchase(export)
-                    } catch {
-                        purchaseError = error
-                    }
+                Task {
+                    await upgrade()
                 }
             }
             .purchaseErrorAlert(for: $purchaseError)
+        }
+    }
+
+    private func upgrade() async {
+        do {
+            try await purchase(export)
+        } catch {
+            purchaseError = error
         }
     }
 }
@@ -88,6 +92,7 @@ enum AppFeature: EntitlementFeature {
 Next, create one `EntitlementAuthority` on your `App` struct and install it at the root of your SwiftUI hierarchy. Here `EntitlementCache` is an app-defined `@MainActor` store exposing `shared` and `var entitlements: Set<AppEntitlement>?`.
 
 ```swift
+import Entitlements
 import EntitlementsUI
 import SwiftUI
 
@@ -122,7 +127,7 @@ Add the package to `Package.swift`, then link the products your targets need.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kylehughes/swift-entitlements.git", from: "1.0.0"),
+    .package(url: "https://github.com/kylehughes/swift-entitlements.git", from: "2.0.0"),
 ]
 ```
 
@@ -136,9 +141,9 @@ dependencies: [
 | Product | Use |
 | --- | --- |
 | `Entitlements` | Core protocols (`StoreProductIdentifier`, `StoreSubscriptionGroupIdentifier`, `StoreEntitlement`, `EntitlementFeature`, `EntitlementCapability`), `EntitlementAuthority`, `EntitlementSubscriptionStatus`, typed `Transaction` helpers, and configuration, with no UI framework dependency. Re-exports `AsyncResult`. Link in model or SwiftUI-free targets. |
-| `EntitlementsUI` | SwiftUI property wrappers (`@EntitledFeature`, `@Entitled`, `@EntitledCapability`), modifiers, typed `ProductView`, `StoreView`, and `SubscriptionStoreView` initializers, `PurchaseAction` overloads, localized error alerts across 38 locales, refund request helpers, OS 27 offer-code redemption helpers, UIKit helpers, and native macOS AppKit helpers. Re-exports `Entitlements`. |
+| `EntitlementsUI` | SwiftUI property wrappers (`@EntitledFeature`, `@Entitled`, `@EntitledCapability`), modifiers, typed `ProductView`, `StoreView`, and `SubscriptionStoreView` initializers, `PurchaseAction` overloads, localized error alerts across 38 locales, refund request helpers, OS 27 offer-code redemption helpers, UIKit helpers, and native macOS AppKit helpers. Does not re-export `Entitlements`, so modular apps can define their own `EntitlementAuthority` typealiases without colliding in SwiftUI views. |
 
-In Xcode, choose File > Add Package Dependencies, enter `https://github.com/kylehughes/swift-entitlements.git`, select Up to Next Major Version from `1.0.0`, and link the products your targets use. `Entitlements` depends on [AsyncResult](https://github.com/kylehughes/swift-async-result) (`1.0.0` up to next major).
+In Xcode, choose File > Add Package Dependencies, enter `https://github.com/kylehughes/swift-entitlements.git`, select Up to Next Major Version from `2.0.0`, and link the products your targets use. `Entitlements` depends on [AsyncResult](https://github.com/kylehughes/swift-async-result) (`1.0.0` up to next major).
 
 ### Compatibility
 
@@ -313,7 +318,7 @@ Install one matching `EntitlementAuthority` in the environment above any view re
 - Use `.environment(authority)` when an app delegate, scene controller, or root model calls `start()` and `stop()`.
 - In `#Preview` blocks wrapped in `#if DEBUG` (because `#Preview` bodies compile in Release builds), pass an inert preview authority directly through `.entitlementAuthority(.preview(entitlements: [.pro]))` — lifecycle, refresh, restore, and transaction processing are no-ops and never contact StoreKit.
 
-Read features with `@EntitledFeature(AppFeature.export)`, entitlements with `@Entitled(AppEntitlement.pro)`, and valued capabilities with `@EntitledCapability(WorkspaceLimit())`. Check access with `export.isEntitled` (or `export.isEntitled(given:)` when the feature declares an `AlternativeCondition`); `@EntitledCapability` projects `Capability.Value` directly.
+Read features with `@EntitledFeature(AppFeature.export)`, entitlements with `@Entitled(AppEntitlement.pro)`, and valued capabilities with `@EntitledCapability(WorkspaceLimit())`. Each wrapper also provides a labeled designated initializer (`init(feature:)`, `init(entitlement:)`, and `init(capability:)`) so constrained app extensions that add concrete `init(_:)` defaults can delegate without recursing. Check access with `export.isEntitled` (or `export.isEntitled(given:)` when the feature declares an `AlternativeCondition`); `@EntitledCapability` projects `Capability.Value` directly.
 
 `.manageSubscriptionsSheet(isPresented:subscriptionGroupID:)` accepts any `StoreSubscriptionGroupIdentifier` and forwards it to StoreKit. It compiles for iOS, iPadOS, Mac Catalyst, and visionOS and is unavailable on native macOS, tvOS, and watchOS; macOS 26 does not display the sheet in Mac Catalyst or when `ProcessInfo.processInfo.isiOSAppOnMac` is `true` (see [Compatibility](#compatibility)).
 
@@ -325,7 +330,7 @@ In SwiftUI, handle purchases with either StoreKit's native merchandising views (
 
 `EntitlementsUI` adds typed initializers for all three StoreKit views:
 
-- `ProductView(for:)` accepts an entitlement, feature, or `StoreProductIdentifier` (with `prefersPromotionalIcon`, icon, `placeholderIcon`, and `ProductIconPhase` overloads).
+- `ProductView(for:)` accepts an entitlement, feature, `StoreProductIdentifier`, or `@Entitled` / `@EntitledFeature` resolver (with `prefersPromotionalIcon`, icon, `placeholderIcon`, and `ProductIconPhase` overloads).
 - `StoreView(for:)` accepts any collection of `StoreProductIdentifier` (with icon, `prefersPromotionalIcon`, `placeholderIcon`, and `ProductIconPhase` overloads).
 - `SubscriptionStoreView(groupID:visibleRelationships:)` accepts a `StoreSubscriptionGroupIdentifier`, and `SubscriptionStoreView(for:)` accepts a collection of `StoreProductIdentifier` (both with optional `marketingContent:`).
 
@@ -363,6 +368,8 @@ do throws(EntitlementPurchaseError) {
 }
 ```
 
+Inside a named `async` method (as in [Quick start](#quick-start)), a plain `do { ... } catch` infers `EntitlementPurchaseError` automatically; inline `Task` closures require `do throws(EntitlementPurchaseError)` in Swift 6.4.
+
 When the product is loaded and StoreKit returns a `Product.PurchaseResult`, the overload awaits `entitlementAuthority.process(_:)` before returning. For a verified, eligible purchase, that publishes access (and writes your cache if the active entitlement set changed) before returning even while observation is stopped, schedules `Transaction.finish()`, and reconciles against `Transaction.currentEntitlements` when StoreKit loading is enabled. If the product is missing or StoreKit throws, no purchase result is processed.
 
 - A missing product throws `EntitlementPurchaseError.productUnavailable(productID:)`, whose localized `failureReason` is `"This purchase isn't available right now."` without exposing raw product IDs in UI.
@@ -384,6 +391,7 @@ On iOS 26.0+, UIKit automatic Observation tracking is enabled by default with no
 This self-contained controller reuses `AppEntitlement` and `AppFeature` from [Quick start](#quick-start), with `runExport()` as a placeholder for your app's unlocked action.
 
 ```swift
+import Entitlements
 import EntitlementsUI
 import StoreKit
 import UIKit
@@ -540,6 +548,7 @@ Create one app-scoped `EntitlementAuthority` in `NSApplicationDelegate` (or an a
 
 ```swift
 import AppKit
+import Entitlements
 import EntitlementsUI
 import StoreKit
 

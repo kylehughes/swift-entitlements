@@ -2,14 +2,14 @@
 //  Copyright © 2026 Kyle Hughes. All rights reserved.
 //
 
-import EntitlementsUI
+import Entitlements
 import Testing
 
 @MainActor
 @Suite("Module Re-exports")
 struct ReexportImportTests {
-    @Test("Importing only EntitlementsUI exposes Entitlements and AsyncResult under MemberImportVisibility")
-    func importingEntitlementsUIExposesCoreAndAsyncResult() {
+    @Test("Importing only Entitlements exposes AsyncResult under MemberImportVisibility")
+    func importingEntitlementsExposesAsyncResult() {
         let authority = EntitlementAuthority<TestEntitlement>()
 
         #expect(authority.entitlements.isInProgress)
