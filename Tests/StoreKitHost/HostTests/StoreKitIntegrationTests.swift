@@ -372,6 +372,8 @@ struct StoreKitIntegrationTests {
             #expect(transaction.environment == .xcode)
             #expect(authority.has(.lifetime))
             #expect(authority.hasActivePurchase(of: .lifetime))
+            try #require(await waitForFinishedTransaction(transaction.id))
+            try #require(await waitForStoreEntitlement(productID, present: true))
 
             let refundWaiter = ObservationWaiter(authority: authority) {
                 !$0.has(.lifetime) && !$0.hasActivePurchase(of: .lifetime)
